@@ -1,20 +1,307 @@
 import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+import { createFileSystemSlice } from './slices/createFileSystemSlice';
 
-export const useStore = create((set) => ({
-  // UI States
-  isBibleOpen: true,
-  isPrivacyActive: true,
-  
-  // Editor States
-  wordCount: 4521, // Default from your mockup
-  activeFormats: {}, // Bold, Italic, etc status
-  isDarkMode: false, // Default to light
+export const useStore = create(
+  persist(
+    (set, get) => ({
+      // Combine Slices
+      ...createFileSystemSlice(set, get),
 
-  
-  // Actions
-  toggleBible: () => set((state) => ({ isBibleOpen: !state.isBibleOpen })),
-  togglePrivacy: () => set((state) => ({ isPrivacyActive: !state.isPrivacyActive })),
-  setWordCount: (count) => set({ wordCount: count }),
-  setActiveFormats: (formats) => set({ activeFormats: formats }),
-  
-}));
+      // UI States
+      isBibleOpen: true,
+      isBinderOpen: true,
+      isPrivacyActive: true,
+      windowWidth: typeof window !== 'undefined' ? window.innerWidth : 1200,
+
+      // Tab System
+      openTabs: ['file-ch1'], // Array of open file IDs
+      activeTabId: 'file-ch1', // Currently focused tab
+      
+      // Split View
+      isSplitView: false,
+      splitTabs: { left: 'file-ch1', right: null },
+      activeSplitPane: 'left', // 'left' or 'right'
+      splitPaneRatio: 50, // Percentage width of left pane
+      
+      // Notes in Story Bible
+      openNotes: [], // Array of note IDs currently displayed in Story Bible
+
+      // Focus & Typewriter Mode
+      isFocusMode: false,
+      isTypewriterMode: false,
+
+      // Modal State (Keep UI Modals here for now, or move to uiSlice later)
+      isCreateModalOpen: false,
+      createModalParentId: 'root',
+
+      // Sidebar widths
+      binderWidth: 256,
+      bibleWidth: 320,
+
+      // Editor States
+      wordCount: 0,
+      activeFormats: {},
+
+      // Font Settings
+      fontSize: 18,
+      fontFamily: 'Georgia',
+      
+      // Theme State
+      theme: 'system',
+
+      // Actions
+      setWindowWidth: (width) => {
+        const state = get();
+        const updates = { windowWidth: width };
+        
+        // Below 900px: exclusive sidebar mode - close bible if binder is open
+        if (width < 900 && state.isBibleOpen && state.isBinderOpen) {
+          updates.isBibleOpen = false;
+        }
+        // Below 768px: close all sidebars
+        if (width < 768) {
+          updates.isBibleOpen = false;
+          updates.isBinderOpen = false;
+        }
+        
+        set(updates);
+      },
+
+      // Open sidebar (below 900px, close the other one; always exit focus mode)
+      openBinder: () => set((state) => ({
+        isBinderOpen: true,
+        isBibleOpen: state.windowWidth < 900 ? false : state.isBibleOpen,
+        isFocusMode: false,
+      })),
+      openBible: () => set((state) => ({
+        isBibleOpen: true,
+        isBinderOpen: state.windowWidth < 900 ? false : state.isBinderOpen,
+        isFocusMode: false,
+      })),
+
+      toggleBible: () => set((state) => {
+        const opening = !state.isBibleOpen;
+        return {
+          isBibleOpen: opening,
+          // Below 900px: close binder when opening bible
+          isBinderOpen: opening && state.windowWidth < 900 ? false : state.isBinderOpen,
+          isFocusMode: opening ? false : state.isFocusMode,
+        };
+      }),
+      toggleBinder: () => set((state) => {
+        const opening = !state.isBinderOpen;
+        return {
+          isBinderOpen: opening,
+          // Below 900px: close bible when opening binder
+          isBibleOpen: opening && state.windowWidth < 900 ? false : state.isBinderOpen,
+          isFocusMode: opening ? false : state.isFocusMode,
+        };
+      }),
+
+      togglePrivacy: () => set((state) => ({ isPrivacyActive: !state.isPrivacyActive })),
+      
+      toggleFocusMode: () => set((state) => ({
+        isFocusMode: !state.isFocusMode,
+        // Close sidebars when entering focus mode
+        isBibleOpen: state.isFocusMode ? state.isBibleOpen : false,
+        isBinderOpen: state.isFocusMode ? state.isBinderOpen : false,
+      })),
+      
+      toggleTypewriterMode: () => set((state) => ({ isTypewriterMode: !state.isTypewriterMode })),
+
+      setWordCount: (count) => set({ wordCount: count }),
+      setActiveFormats: (formats) => set({ activeFormats: formats }),
+      setTheme: (newTheme) => set({ theme: newTheme }),
+      setFontSize: (size) => set({ fontSize: size }),
+      setFontFamily: (family) => set({ fontFamily: family }),
+      setBinderWidth: (width) => set({ binderWidth: width }),
+      setBibleWidth: (width) => set({ bibleWidth: width }),
+
+      // Modal Actions
+      openCreateModal: (parentId = 'root') => set({ isCreateModalOpen: true, createModalParentId: parentId }),
+      closeCreateModal: () => set({ isCreateModalOpen: false }),
+
+      // Close all sidebars (for clicking overlay)
+      closeAllSidebars: () => set({ isBibleOpen: false, isBinderOpen: false }),
+
+      // Tab Actions
+      openTab: (id) => set((state) => {
+        const item = state.items[id];
+        if (!item) return state;
+        
+        // Notes don't open as tabs - they show in Story Bible
+        if (item.type === 'note') return state;
+        
+        // Only files can be opened as tabs
+        if (item.type !== 'file') return state;
+        
+        const isAlreadyOpen = state.openTabs.includes(id);
+        
+        // Find child notes for this file
+        const childNotes = (item.children || []).filter(childId => {
+          const child = state.items[childId];
+          return child && child.type === 'note';
+        });
+        
+        return {
+          openTabs: isAlreadyOpen ? state.openTabs : [...state.openTabs, id],
+          activeTabId: id,
+          selectedItemId: id,
+          openNotes: childNotes, // Auto-populate Story Bible with file's notes
+          // If in split view, update the active pane
+          splitTabs: state.isSplitView ? {
+            ...state.splitTabs,
+            [state.activeSplitPane]: id
+          } : state.splitTabs
+        };
+      }),
+
+      closeTab: (id) => set((state) => {
+        const newTabs = state.openTabs.filter(tabId => tabId !== id);
+        
+        // If closing active tab, switch to previous, next, or null
+        let newActiveId = state.activeTabId;
+        if (state.activeTabId === id) {
+          if (newTabs.length === 0) {
+            newActiveId = null;
+          } else {
+            const closedIndex = state.openTabs.indexOf(id);
+            newActiveId = newTabs[Math.min(closedIndex, newTabs.length - 1)];
+          }
+        }
+
+        // Update split tabs if needed
+        let newSplitTabs = { ...state.splitTabs };
+        let newIsSplitView = state.isSplitView;
+        
+        if (state.isSplitView) {
+          // STRICT AUTO-CLOSE: If eithier the left or right tab is closed, exit split view
+          if (id === newSplitTabs.left || id === newSplitTabs.right) {
+             newIsSplitView = false;
+             newSplitTabs = { left: null, right: null };
+             
+             // If we closed the left tab, switch active to right (if it exists)
+             // If we closed the right tab, switch active to left (which should exist)
+             if (id === state.splitTabs.left) {
+                newActiveId = state.splitTabs.right;
+             } else {
+                newActiveId = state.splitTabs.left;
+             }
+             
+             // If the remaining tab is also closed (e.g. was same file), fallback to calculated newActiveId
+             if (!newTabs.includes(newActiveId)) {
+                if (newTabs.length > 0) newActiveId = newTabs[newTabs.length - 1];
+                else newActiveId = null;
+             }
+          }
+        }
+
+        return {
+          openTabs: newTabs,
+          activeTabId: newActiveId,
+          selectedItemId: newActiveId,
+          splitTabs: newSplitTabs,
+          isSplitView: newIsSplitView,
+        };
+      }),
+
+      setActiveTab: (id) => set((state) => {
+        if (!state.openTabs.includes(id)) return state;
+        // Find child notes for this file to sync Story Bible
+        const item = state.items[id];
+        const childNotes = item ? (item.children || []).filter(childId => {
+          const child = state.items[childId];
+          return child && child.type === 'note';
+        }) : [];
+
+        return { 
+          activeTabId: id, 
+          selectedItemId: id,
+          openNotes: childNotes, // Sync notes
+          // If in split view, update the active pane
+          splitTabs: state.isSplitView ? {
+            ...state.splitTabs,
+            [state.activeSplitPane]: id
+          } : state.splitTabs
+        };
+      }),
+
+      // Split View Actions
+      toggleSplitView: () => set((state) => {
+        // Guard: Logic requires at least one active file to start split view
+        if (!state.activeTabId) return state;
+
+        const enabling = !state.isSplitView;
+        if (enabling) {
+          // When enabling, pick a second tab for the right pane
+          const rightTab = state.openTabs.find(t => t !== state.activeTabId) || null;
+          return {
+            isSplitView: true,
+            splitTabs: { left: state.activeTabId, right: rightTab },
+            // Close sidebars in split view
+            isBibleOpen: false,
+            isBinderOpen: false,
+          };
+        } else {
+          return { isSplitView: false };
+        }
+      }),
+
+      setSplitTab: (side, id) => set((state) => ({
+        splitTabs: { ...state.splitTabs, [side]: id },
+        activeTabId: id,
+        activeSplitPane: side,
+        // Sync notes for the new active tab
+        openNotes: (state.items[id] && state.items[id].children) 
+          ? state.items[id].children.filter(childId => state.items[childId]?.type === 'note')
+          : state.openNotes
+      })),
+
+      setActiveSplitPane: (side) => set((state) => ({ 
+        activeSplitPane: side,
+        // When switching active pane, also switch active tab to match
+        activeTabId: state.splitTabs[side] || state.activeTabId,
+        selectedItemId: state.splitTabs[side] || state.selectedItemId,
+        // Sync notes for the new active tab
+        openNotes: (state.splitTabs[side] && state.items[state.splitTabs[side]]) 
+          ? (state.items[state.splitTabs[side]].children || []).filter(childId => state.items[childId]?.type === 'note')
+          : state.openNotes
+      })),
+
+      setSplitPaneRatio: (ratio) => set({ splitPaneRatio: ratio }),
+      
+      // Note Actions (Story Bible)
+      closeNote: (noteId) => set((state) => ({
+        openNotes: state.openNotes.filter(id => id !== noteId),
+      })),
+      
+      addOpenNote: (noteId) => set((state) => ({
+        openNotes: state.openNotes.includes(noteId) 
+          ? state.openNotes 
+          : [...state.openNotes, noteId],
+      })),
+      
+      updateItemPriority: (id, priority) => set((state) => ({
+        items: {
+          ...state.items,
+          [id]: { ...state.items[id], priority }
+        }
+      })),
+    }),
+    {
+      name: 'writing-app-storage',
+      partialize: (state) => ({
+        theme: state.theme,
+        fontSize: state.fontSize,
+        fontFamily: state.fontFamily,
+        binderWidth: state.binderWidth,
+        bibleWidth: state.bibleWidth,
+        items: state.items,
+        selectedItemId: state.selectedItemId,
+        openTabs: state.openTabs,
+        activeTabId: state.activeTabId,
+      }),
+    }
+  )
+);

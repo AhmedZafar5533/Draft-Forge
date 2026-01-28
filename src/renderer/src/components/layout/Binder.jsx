@@ -1,41 +1,658 @@
-import React from 'react';
-import { Users, MapPin, ChevronDown } from 'lucide-react';
+import React, { useState, useCallback, useRef } from 'react';
+import { 
+  Users, MapPin, ChevronDown, ChevronRight, PanelLeftClose, PanelLeft, 
+  Folder, FileText, Book, Lightbulb, Box, Trash, Plus,
+  FolderPlus, FilePlus, StickyNote, FolderOpen, FolderInput, NotebookPen
+} from 'lucide-react';
+import { 
+  DndContext, 
+  DragOverlay, 
+  useDraggable, 
+  useDroppable, 
+  useSensor, 
+  useSensors, 
+  MouseSensor, 
+  TouchSensor,
+  closestCenter,
+  rectIntersection 
+} from '@dnd-kit/core';
+import { CSS } from '@dnd-kit/utilities';
+import { createPortal } from 'react-dom';
+
+import { useStore } from '../../store/store';
+import CreateItemModal from '../ui/CreateItemModal';
+import FileContextMenu from '../ui/FileContextMenu';
+
+// Icon mapping
+const ICON_MAP = {
+  folder: Folder,
+  'folder-open': FolderOpen,
+  book: Book,
+  users: Users,
+  map: MapPin,
+  idea: Lightbulb,
+  box: Box,
+  trash: Trash,
+  file: FileText,
+  'sticky-note': StickyNote
+};
+
+const CreationInput = ({ type, onSubmit, onCancel, initialValue = '' }) => {
+  const [value, setValue] = useState(initialValue);
+  const inputRef = useRef(null);
+
+  React.useEffect(() => {
+    if (inputRef.current) {
+      inputRef.current.focus();
+      if (initialValue) inputRef.current.select();
+    }
+  }, [initialValue]);
+
+  const handleKeyDown = (e) => {
+    e.stopPropagation(); 
+    if (e.key === 'Enter') {
+      onSubmit(value || 'Untitled');
+    } else if (e.key === 'Escape') {
+      onCancel();
+    }
+  };
+
+  // Determine icon based on type
+  const getIcon = () => {
+    if (type === 'folder') return <Folder size={14} className="opacity-50" />;
+    if (type === 'note') return <StickyNote size={14} className="opacity-50 text-purple-500" />;
+    return <FileText size={14} className="opacity-50" />;
+  };
+  
+  // Determine placeholder based on type
+  const getPlaceholder = () => {
+    if (type === 'folder') return "Folder Name";
+    if (type === 'note') return "Note Name";
+    return "File Name";
+  };
+
+  return (
+    <div className="flex items-center gap-2 py-0.5" onClick={e => e.stopPropagation()}>
+      {getIcon()}
+      <input
+        ref={inputRef}
+        type="text"
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={handleKeyDown}
+        onBlur={() => onSubmit(value || initialValue || 'Untitled')}
+        className="bg-white dark:bg-neutral-800 border border-blue-500 rounded px-1 py-0 text-sm w-32 outline-none text-gray-900 dark:text-gray-100 placeholder-gray-400 leading-none"
+        placeholder={getPlaceholder()}
+      />
+    </div>
+  );
+};
+
+// Pure presentation component for File Item
+const FileItemContent = ({ item, isSelected, isOpen, hasChildren, onToggle, onClick, onAddNote, onAddFile, onAddFolder, style, className }) => {
+  const Icon = ICON_MAP[item.icon] || Folder;
+  const isFile = item.type === 'file';
+  const isNote = item.type === 'note';
+  const isFolder = item.type === 'folder';
+  const canHaveChildren = !isNote; // Files and folders can have children, notes cannot
+
+  return (
+      <div 
+        onClick={onClick}
+        style={style}
+        className={`
+          flex items-center py-1.5 pr-2 my-0.5 cursor-pointer text-sm transition-all duration-150 rounded-r-lg group relative select-none
+          ${isSelected 
+            ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 font-medium border-l-[3px] border-blue-500' 
+            : 'text-gray-600 dark:text-neutral-400 hover:text-gray-900 dark:hover:text-gray-100 border-l-[3px] border-transparent hover:bg-gray-100 dark:hover:bg-neutral-800'
+          }
+          ${className || ''}
+        `}
+      >
+        {/* Toggle Arrow - show for folders OR files with children */}
+        <span 
+          className="mr-2 flex-shrink-0 w-3 flex justify-center opacity-60 hover:opacity-100 cursor-pointer" 
+          onMouseDown={e => e.stopPropagation()}
+          onClick={(e) => { e.stopPropagation(); onToggle && onToggle(); }}
+        >
+          {(canHaveChildren && (hasChildren || !isFile)) && (
+            isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />
+          )}
+        </span>
+        
+        <Icon size={14} className={`mr-2.5 flex-shrink-0 ${isSelected ? 'opacity-100' : 'opacity-60'}`} />
+        <span className="truncate flex-1">{item.name}</span>
+        
+        {/* Hover Actions - different for each item type */}
+        <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 transition-all">
+          {/* Folder actions: New Folder, New File, New Note */}
+          {isFolder && (
+            <>
+              <button
+                onClick={(e) => { e.stopPropagation(); onAddFolder && onAddFolder(item.id); }}
+                onMouseDown={(e) => e.stopPropagation()}
+                className="p-1 rounded hover:bg-amber-100 dark:hover:bg-amber-900/50 text-gray-400 hover:text-amber-600 dark:hover:text-amber-400 transition-all"
+                title="New Folder"
+              >
+                <FolderPlus size={12} />
+              </button>
+              <button
+                onClick={(e) => { e.stopPropagation(); onAddFile && onAddFile(item.id); }}
+                onMouseDown={(e) => e.stopPropagation()}
+                className="p-1 rounded hover:bg-green-100 dark:hover:bg-green-900/50 text-gray-400 hover:text-green-600 dark:hover:text-green-400 transition-all"
+                title="New File"
+              >
+                <FilePlus size={12} />
+              </button>
+              <button
+                onClick={(e) => { e.stopPropagation(); onAddNote && onAddNote(item.id); }}
+                onMouseDown={(e) => e.stopPropagation()}
+                className="p-1 rounded hover:bg-purple-100 dark:hover:bg-purple-900/50 text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 transition-all"
+                title="New Note"
+              >
+                <StickyNote size={12} />
+              </button>
+            </>
+          )}
+          
+          {/* File actions: New Note only */}
+          {isFile && onAddNote && (
+            <button
+              onClick={(e) => { e.stopPropagation(); onAddNote(item.id); }}
+              onMouseDown={(e) => e.stopPropagation()}
+              className="p-1 rounded hover:bg-purple-100 dark:hover:bg-purple-900/50 text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 transition-all"
+              title="Add Note"
+            >
+              <StickyNote size={12} />
+            </button>
+          )}
+          
+          {/* Notes: no actions */}
+        </div>
+      </div>
+  );
+};
+
+
+// Draggable Item
+const DraggableFileItem = ({ 
+    item, level, selectedId, openFolders, onSelect, onToggle, 
+    onContextMenu, children, handleCreateClick, isRenaming, renameAction, cancelRename, onAddNote, onAddFile, onAddFolder 
+}) => {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: item.id,
+    data: { type: item.type, item }
+  });
+
+  const { setNodeRef: setDropRef, isOver } = useDroppable({
+    id: item.id,
+    data: { type: item.type, item },
+    disabled: item.type === 'file'
+  });
+
+  const isSelected = selectedId === item.id;
+  const isOpen = openFolders[item.id];
+  const hasChildren = item.children && item.children.length > 0;
+  const isFile = item.type === 'file';
+
+  // Merge refs?
+  const setRef = (node) => {
+    setNodeRef(node);
+    setDropRef(node);
+  };
+
+  const style = {
+    paddingLeft: `${level * 16 + 20}px`,
+    opacity: isDragging ? 0.3 : 1,
+  };
+
+  return (
+    <div ref={setRef} >
+      {isRenaming ? (
+         <div style={{ paddingLeft: `${level * 16 + 23}px` }} className="pr-4 py-1.5 my-0.5">
+           <CreationInput 
+             type={item.type}
+             initialValue={item.name}
+             onSubmit={renameAction}
+             onCancel={cancelRename}
+           />
+         </div>
+      ) : (
+        <div {...listeners} {...attributes} onContextMenu={(e) => onContextMenu(e, item.id)}>
+          <FileItemContent
+            item={item}
+            isSelected={isSelected}
+            isOpen={isOpen}
+            hasChildren={hasChildren}
+            onToggle={() => onToggle(item.id)}
+            onClick={(e) => {
+               e.stopPropagation();
+               // Notes and files select; folders toggle
+               // Files with children: select, arrow handles toggle
+               if (isFile || item.type === 'note') {
+                 onSelect(item.id);
+               } else {
+                 onToggle(item.id);
+               }
+            }}
+            onAddNote={onAddNote}
+            onAddFile={onAddFile}
+            onAddFolder={onAddFolder}
+            style={style}
+            className={isOver && !isFile ? 'bg-blue-100 dark:bg-blue-900/50 ring-1 ring-blue-400 z-10' : ''}
+          />
+        </div>
+      )}
+
+      {/* Hover Buttons (Separate from drag handle) */}
+      {!isFile && !isDragging && !isRenaming && (
+          // Hacky positioning: absolute over the row? No, simpler to just put it in content 
+          // But 'listeners' on parent makes buttons draggable. 
+          // Solution: e.stopPropagation on buttons (handled in Binder main logic mostly)
+          null 
+      )}
+
+      {/* Children (folders and files with notes) */}
+      {isOpen && children}
+    </div>
+  );
+};
+
+// Non-draggable Project Root (VS Code style)
+const ProjectRootItem = ({ 
+  item, openFolders, onToggle, onAddNote, onAddFile, onAddFolder, children 
+}) => {
+  const isOpen = openFolders[item.id] ?? true; // Default to open
+  const hasChildren = item.children && item.children.length > 0;
+  const Icon = ICON_MAP[item.icon] || FolderOpen;
+
+  return (
+    <div className="select-none">
+      {/* Root folder header */}
+      <div 
+        onClick={() => onToggle(item.id)}
+        className="flex items-center py-2 px-3 cursor-pointer text-sm font-medium text-gray-700 dark:text-neutral-200 hover:bg-gray-100 dark:hover:bg-neutral-800 transition-colors group"
+      >
+        {/* Toggle Arrow */}
+        <span className="mr-2 flex-shrink-0 w-4 flex justify-center opacity-70">
+          {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+        </span>
+        
+        <Icon size={16} className="mr-2 flex-shrink-0 text-gray-500 dark:text-neutral-400" />
+        <span className="truncate flex-1 uppercase tracking-wide text-xs">{item.name}</span>
+        
+        {/* Hover actions */}
+        <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 transition-all">
+          <button
+            onClick={(e) => { e.stopPropagation(); onAddFolder && onAddFolder(item.id); }}
+            className="p-1 rounded hover:bg-amber-100 dark:hover:bg-amber-900/50 text-gray-400 hover:text-amber-600 dark:hover:text-amber-400 transition-all"
+            title="New Folder"
+          >
+            <FolderPlus size={13} />
+          </button>
+          <button
+            onClick={(e) => { e.stopPropagation(); onAddFile && onAddFile(item.id); }}
+            className="p-1 rounded hover:bg-green-100 dark:hover:bg-green-900/50 text-gray-400 hover:text-green-600 dark:hover:text-green-400 transition-all"
+            title="New File"
+          >
+            <FilePlus size={13} />
+          </button>
+          <button
+            onClick={(e) => { e.stopPropagation(); onAddNote && onAddNote(item.id); }}
+            className="p-1 rounded hover:bg-purple-100 dark:hover:bg-purple-900/50 text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 transition-all"
+            title="New Note"
+          >
+            <StickyNote size={13} />
+          </button>
+        </div>
+      </div>
+      
+      {/* Children */}
+      {isOpen && (
+        <div className="border-l border-gray-200 dark:border-neutral-700 ml-4">
+          {children}
+        </div>
+      )}
+    </div>
+  );
+};
+
 
 const Binder = () => {
+  const { 
+    isBinderOpen, toggleBinder, binderWidth, setBinderWidth, windowWidth,
+    items, selectedItemId, openTab, openCreateModal,
+    creationState, setCreationState, addItem, cancelCreation,
+    renamingId, renameItem, setRenamingId, moveItem,
+    isSplitView, addOpenNote, toggleBible, isBibleOpen
+  } = useStore();
+  
+  const [isResizing, setIsResizing] = useState(false);
+  const [openFolders, setOpenFolders] = useState({ 'root': true });
+  const [contextMenu, setContextMenu] = useState(null); 
+  const [activeDragId, setActiveDragId] = useState(null);
+
+  const sidebarRef = useRef(null);
+  const isCompactView = windowWidth < 900;
+
+  // Root Droppable for background and header
+  const { setNodeRef: setRootRef, isOver: isRootOver } = useDroppable({
+    id: 'root',
+    data: { type: 'folder', id: 'root' }
+  });
+
+  const { setNodeRef: setHeaderRef, isOver: isHeaderOver } = useDroppable({
+    id: 'root-header',
+    data: { type: 'folder', id: 'root' }
+  });
+
+  // Sensors
+  const sensors = useSensors(
+    useSensor(MouseSensor, {
+      activationConstraint: {
+        distance: 5,
+      },
+    }),
+    useSensor(TouchSensor, {
+      activationConstraint: {
+        delay: 250,
+        tolerance: 5,
+      },
+    })
+  );
+
+  const handleToggle = (id) => {
+    setOpenFolders(prev => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const handleCreateClick = (parentId, type) => {
+    if (!openFolders[parentId]) {
+      setOpenFolders(prev => ({ ...prev, [parentId]: true }));
+    }
+    if (type === 'file') {
+      setCreationState(parentId, 'file');
+    } else {
+      openCreateModal(parentId);
+    }
+  };
+
+  const handleContextMenu = (e, itemId) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setContextMenu({ x: e.clientX, y: e.clientY, itemId });
+  };
+  const closeContextMenu = () => setContextMenu(null);
+
+  // DnD Handlers
+  const handleDragStart = (event) => {
+    setActiveDragId(event.active.id);
+  };
+
+  const handleDragEnd = (event) => {
+    const { active, over } = event;
+    setActiveDragId(null);
+    
+    if (!over) return;
+    if (active.id === over.id) return;
+
+    // If dropped on header or background, target is 'root'
+    const targetId = (over.id === 'root' || over.id === 'root-header') ? 'root' : over.id;
+    
+    moveItem(active.id, targetId);
+    
+    // Auto-expand target
+    if (items[targetId]?.type === 'folder' && !openFolders[targetId]) {
+      setOpenFolders(prev => ({ ...prev, [targetId]: true }));
+    }
+  };
+
+  // Render Helper
+  const renderTree = (itemIds, level = 0) => {
+    if (!itemIds) return null;
+    return itemIds.map(id => {
+      const item = items[id];
+      if (!item) return null;
+  
+      const isCreatingChild = creationState.parentId === id;
+
+      // Special handling for project-root type (non-draggable, VS Code style)
+      if (item.type === 'project-root') {
+        return (
+          <ProjectRootItem
+            key={id}
+            item={item}
+            openFolders={openFolders}
+            onToggle={handleToggle}
+            onAddNote={(targetId) => {
+              setCreationState(targetId, 'note');
+              setOpenFolders(prev => ({ ...prev, [targetId]: true }));
+            }}
+            onAddFile={(targetId) => {
+              setCreationState(targetId, 'file');
+              setOpenFolders(prev => ({ ...prev, [targetId]: true }));
+            }}
+            onAddFolder={(targetId) => {
+              setCreationState(targetId, 'folder');
+              setOpenFolders(prev => ({ ...prev, [targetId]: true }));
+            }}
+          >
+            {/* Creation input for root */}
+            {isCreatingChild && (
+              <div className="py-1 px-2">
+                <CreationInput 
+                  type={creationState.type}
+                  onSubmit={(name) => addItem(id, creationState.type, name)}
+                  onCancel={cancelCreation}
+                />
+              </div>
+            )}
+            {/* Render children */}
+            {item.children && renderTree(item.children, level)}
+          </ProjectRootItem>
+        );
+      }
+
+      // Regular draggable items (folders, files, notes)
+      return (
+        <DraggableFileItem
+          key={id}
+          item={item}
+          level={level}
+          selectedId={selectedItemId}
+          openFolders={openFolders}
+          onSelect={(id) => {
+            const item = items[id];
+            if (item?.type === 'note') {
+              // Notes open in Story Bible, not as tabs
+              addOpenNote(id);
+              if (!isBibleOpen) toggleBible();
+            } else {
+              openTab(id);
+            }
+          }}
+          onToggle={handleToggle}
+          onContextMenu={handleContextMenu}
+          handleCreateClick={handleCreateClick}
+          isRenaming={renamingId === id}
+          renameAction={(name) => renameItem(id, name)}
+          cancelRename={() => setRenamingId(null)}
+          onAddNote={(targetId) => {
+            const targetItem = items[targetId];
+            if (!targetItem) return;
+            
+            // For files: create note as child of the file
+            // For folders: create note inside the folder
+            setCreationState(targetId, 'note');
+            
+            // Expand the target if it's a folder or file (so user sees the inline input)
+            setOpenFolders(prev => ({ ...prev, [targetId]: true }));
+          }}
+          onAddFile={(targetId) => {
+            setCreationState(targetId, 'file');
+            setOpenFolders(prev => ({ ...prev, [targetId]: true }));
+          }}
+          onAddFolder={(targetId) => {
+            setCreationState(targetId, 'folder');
+            setOpenFolders(prev => ({ ...prev, [targetId]: true }));
+          }}
+        >
+           {/* Render Children Area */}
+           <div className="border-l border-gray-100 dark:border-neutral-800 ml-[23px]">
+              {isCreatingChild && (
+                  <div style={{ paddingLeft: `${(level + 1) * 16}px` }} className="py-1">
+                     <CreationInput 
+                       type={creationState.type}
+                       onSubmit={(name) => addItem(id, creationState.type, name)}
+                       onCancel={cancelCreation}
+                     />
+                  </div>
+              )}
+              {item.children && renderTree(item.children, level + 1)}
+           </div>
+        </DraggableFileItem>
+      );
+    });
+  };
+
+  // Resizing logic
+  const startResizing = useCallback((e) => { e.preventDefault(); setIsResizing(true); }, []);
+  const stopResizing = useCallback(() => { setIsResizing(false); }, []);
+  const resize = useCallback((e) => {
+    if (isResizing && sidebarRef.current) {
+      const newWidth = e.clientX - sidebarRef.current.getBoundingClientRect().left;
+      if (newWidth >= 180 && newWidth <= 400) setBinderWidth(newWidth);
+    }
+  }, [isResizing, setBinderWidth]);
+
+  React.useEffect(() => {
+    if (isResizing) {
+      window.addEventListener('mousemove', resize);
+      window.addEventListener('mouseup', stopResizing);
+    }
+    return () => {
+      window.removeEventListener('mousemove', resize);
+      window.removeEventListener('mouseup', stopResizing);
+    };
+  }, [isResizing, resize, stopResizing]);
+
+  // In split view or compact, sidebars are overlays
+  const isOverlayMode = isCompactView || isSplitView;
+  const overlayStyles = isOverlayMode ? { position: 'fixed', left: 0, top: 0, height: '100vh', zIndex: 40 } : {};
+
   return (
-    <aside className="w-64 flex-shrink-0 flex flex-col border-r border-gray-200/40 bg-[#F9F9F9]/50 backdrop-blur-sm pt-8 pb-4 px-6 select-none">
-      <h2 className="text-xs font-bold tracking-widest text-gray-400 uppercase mb-8 ml-2">The Binder</h2>
-      <div className="space-y-6 flex-1 overflow-y-auto custom-scrollbar">
-        <div className="space-y-1">
-          <div className="flex items-center group cursor-pointer py-1 text-gray-500 hover:text-gray-900 transition-colors">
-            <Users size={14} className="mr-3 opacity-60" />
-            <span className="text-sm font-medium">Characters</span>
+    <DndContext 
+      sensors={sensors} 
+      collisionDetection={rectIntersection} 
+      onDragStart={handleDragStart} 
+      onDragEnd={handleDragEnd}
+    >
+      {/* Context Menu */}
+      {contextMenu && (
+        <FileContextMenu 
+          position={contextMenu} 
+          itemId={contextMenu.itemId} 
+          onClose={closeContextMenu} 
+        />
+      )}
+
+      {/* Render Toggle Button */}
+      {!isBinderOpen && (
+        <button
+          onClick={toggleBinder}
+          className="fixed left-0 top-1/2 -translate-y-1/2 z-50 bg-white dark:bg-neutral-800 border border-gray-200 dark:border-neutral-700 p-2.5 rounded-r-xl shadow-lg text-gray-500 hover:pr-3.5 transition-all"
+        >
+          <PanelLeft size={20} />
+        </button>
+      )}
+
+      {/* Sidebar */}
+      <aside
+        ref={sidebarRef}
+        style={{ width: isBinderOpen ? (isCompactView ? 280 : binderWidth) : 0, ...overlayStyles }}
+        className={`flex-shrink-0 flex flex-col relative border-r border-gray-200/40 dark:border-neutral-700/50 bg-[#F9F9F9] dark:bg-neutral-900 pt-8 pb-4 transition-all duration-300 ease-out select-none ${!isBinderOpen ? 'opacity-0 overflow-hidden px-0' : ''}`}
+      >
+        {/* Header with Binder Actions */}
+        <div 
+          ref={setHeaderRef}
+          className={`mb-4 px-3 py-2 transition-colors rounded-lg mx-2 ${isHeaderOver ? 'bg-blue-50 dark:bg-blue-900/40 ring-1 ring-blue-400' : ''}`}
+        >
+          {/* Title Row */}
+          <div className="flex items-center justify-between mb-3">
+            <h2 className={`text-xs font-bold tracking-widest uppercase ${isHeaderOver ? 'text-blue-600 dark:text-blue-400' : 'text-gray-400 dark:text-neutral-500'}`}>
+              {isHeaderOver ? 'Move to Root' : 'Binder'}
+            </h2>
+            <button onClick={toggleBinder} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 p-1 rounded hover:bg-gray-200 dark:hover:bg-neutral-700 transition-colors">
+              <PanelLeftClose size={16} />
+            </button>
           </div>
-          <div className="flex items-center group cursor-pointer py-1 text-gray-500 hover:text-gray-900 transition-colors">
-            <MapPin size={14} className="mr-3 opacity-60" />
-            <span className="text-sm font-medium">Locations</span>
+          
+          {/* Action Buttons Row */}
+          <div className="flex items-center gap-1 flex-wrap">
+            {/* New File */}
+            <button 
+              onClick={() => handleCreateClick('root', 'file')} 
+              className="flex items-center gap-1.5 px-2 py-1.5 text-xs text-gray-500 dark:text-neutral-400 hover:text-green-600 dark:hover:text-green-400 hover:bg-gray-100 dark:hover:bg-neutral-800 rounded transition-colors"
+              title="New File"
+            >
+              <FilePlus size={14} />
+            </button>
+            
+            {/* New Folder */}
+            <button 
+              onClick={() => handleCreateClick('root', 'folder')} 
+              className="flex items-center gap-1.5 px-2 py-1.5 text-xs text-gray-500 dark:text-neutral-400 hover:text-amber-600 dark:hover:text-amber-400 hover:bg-gray-100 dark:hover:bg-neutral-800 rounded transition-colors"
+              title="New Folder"
+            >
+              <FolderPlus size={14} />
+            </button>
+            
+            {/* New Note */}
+            <button 
+              onClick={() => handleCreateClick('root', 'note')} 
+              className="flex items-center gap-1.5 px-2 py-1.5 text-xs text-gray-500 dark:text-neutral-400 hover:text-purple-600 dark:hover:text-purple-400 hover:bg-gray-100 dark:hover:bg-neutral-800 rounded transition-colors"
+              title="New Note"
+            >
+              <StickyNote size={14} />
+            </button>
           </div>
         </div>
-        <div>
-          <div className="flex items-center text-gray-400 mb-2 ml-1">
-            <ChevronDown size={12} className="mr-2" />
-            <span className="text-xs font-semibold uppercase tracking-wider">Manuscript</span>
-          </div>
-          <ul className="space-y-1 ml-2 border-l border-gray-200 pl-4">
-            <li className="py-2 text-sm text-gray-500 hover:text-gray-900 cursor-pointer">Chapter 1: The Arrival</li>
-            <li className="relative group cursor-pointer">
-              <div className="absolute -left-[17px] top-1/2 -translate-y-1/2 w-0.5 h-4 bg-gray-800 rounded-full"></div>
-              <div className="py-2 text-sm font-semibold text-gray-900">Chapter 2: Static Noise</div>
-            </li>
-            <li className="py-2 text-sm text-gray-400 hover:text-gray-900 cursor-pointer">Chapter 3: (Untitled)</li>
-          </ul>
+
+        {/* Content with Background Droppable */}
+        <div 
+          ref={setRootRef} 
+          className={`flex-1 overflow-y-auto custom-scrollbar transition-colors relative h-full ${isRootOver ? 'bg-blue-50/30 dark:bg-blue-900/20' : ''}`}
+        >
+           {isRootOver && (
+             <div className="absolute inset-0 pointer-events-none border-2 border-dashed border-blue-400/30 rounded-lg m-2 z-0" />
+           )}
+           
+           <div className="relative z-10 min-h-[50px] pb-8"> {/* Min height and padding to ensure drop zone exists */}
+              {/* Render the root item itself (project folder) */}
+              {items['root'] && renderTree(['root'])}
+           </div>
         </div>
-      </div>
-      <div className="mt-auto pt-4 flex items-center gap-3 text-gray-400 cursor-pointer hover:text-gray-800">
-        <div className="w-6 h-6 rounded-full bg-gray-200"></div>
-        <span className="text-xs font-medium">Author Profile</span>
-      </div>
-    </aside>
+
+        {/* Resizer */}
+        {!isCompactView && (
+          <div onMouseDown={startResizing} className={`absolute top-0 right-0 w-1 h-full cursor-col-resize hover:bg-blue-500/50 transition-colors ${isResizing ? 'bg-blue-500' : 'bg-transparent'}`} />
+        )}
+      </aside>
+
+      {/* Drag Overlay */}
+      <DragOverlay dropAnimation={null}>
+        {activeDragId ? (
+           <div className="opacity-80 shadow-md rounded-md bg-white dark:bg-neutral-800 px-1.5 py-0.5 border border-blue-500/30 inline-flex items-center pointer-events-none transform scale-80 translate-x-6 origin-left">
+              <FileItemContent 
+                 item={items[activeDragId]} 
+                 isSelected={false} 
+                 isOpen={false} 
+                 className="bg-transparent border-0 p-0 text-[10px]"
+              />
+           </div>
+        ) : null}
+      </DragOverlay>
+
+    </DndContext>
   );
 };
 

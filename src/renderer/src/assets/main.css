@@ -1,2 +1,49 @@
 @import "tailwindcss";
 @plugin "@tailwindcss/typography";
+
+/* Enable class-based dark mode (Tailwind CSS 4 syntax) */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Custom Scrollbar Styles - Light Mode (Global) */
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: rgba(0, 0, 0, 0.05);
+  border-radius: 4px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: rgba(120, 120, 120, 0.4);
+  border-radius: 4px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 100, 100, 0.6);
+}
+
+/* Custom Scrollbar Styles - Dark Mode (Global) */
+.dark *::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.dark *::-webkit-scrollbar-thumb {
+  background: rgba(200, 200, 200, 0.3);
+}
+
+.dark *::-webkit-scrollbar-thumb:hover {
+  background: rgba(200, 200, 200, 0.5);
+}
+
+/* Global button cursor */
+button {
+  cursor: pointer;
+}
+
+/* Interactive elements cursor */
+[role="button"],
+.clickable {
+  cursor: pointer;
+}

@@ -1,71 +1,163 @@
-import React from 'react';
-import { useEditor } from '@tiptap/react';
-import StarterKit from '@tiptap/starter-kit';
-import Placeholder from '@tiptap/extension-placeholder';
-import Typography from '@tiptap/extension-typography';
-import Underline from '@tiptap/extension-underline';
-import TextAlign from '@tiptap/extension-text-align';
-import Image from '@tiptap/extension-image';
-import Link from '@tiptap/extension-link';
-import {TextStyle} from '@tiptap/extension-text-style'; // <--- New
-import {FontFamily} from '@tiptap/extension-font-family'; // <--- New
+import React, { useEffect, useState, useCallback, useRef} from 'react';
+import CreateItemModal from './components/ui/CreateItemModal';
+import DeleteConfirmationModal from './components/ui/DeleteConfirmationModal';
+import WelcomeScreen from './components/WelcomeScreen';
 
 import Binder from './components/layout/Binder';
 import StoryBible from './components/layout/StoryBible';
-import Header from './components/layout/Header';
 import StatusBar from './components/layout/StatusBar';
-import Toolbar from './components/editor/Toolbar';
-import Canvas from './components/editor/Canvas';
+import UnifiedToolbar from './components/editor/UnifiedToolbar';
+import TabBar from './components/editor/TabBar';
+import EditorPane from './components/editor/EditorPane';
+import { useStore } from './store/store';
+import { useProjectStore } from './store/projectStore';
 
 const App = () => {
-  const editor = useEditor({
-    extensions: [
-      StarterKit, 
-      Typography,
-      Underline,
-      Image,
-      TextStyle, 
-      FontFamily, // Enables font switching
-      Link.configure({
-        openOnClick: false, 
-        autolink: true,
-      }),
-      TextAlign.configure({
-        types: ['heading', 'paragraph'],
-      }),
-      Placeholder.configure({
-        placeholder: 'Type / to see commands...',
-      }),
-    ],
-    content: `
-      <h1>Chapter 1: The Signal</h1>
-      <p>The radio sat on the kitchen table, a heavy Bakelite box that hummed with a warmth contrasting the chill in the room.</p>
-      <blockquote>"It's just noise," he whispered to the empty room.</blockquote>
-    `,
-    editorProps: {
-      attributes: {
-        // Added 'prose-blockquote:not-italic' and specific styling for images
-        class: 'prose prose-lg prose-stone focus:outline-none max-w-none mx-auto py-10 px-8 min-h-[500px] prose-img:rounded-xl prose-img:shadow-lg',
-      },
-    },
-  });
+  const { 
+    theme,
+    isBinderOpen, isBibleOpen, windowWidth,
+    setWindowWidth, closeAllSidebars,
+    activeTabId, isSplitView, splitTabs, activeSplitPane, setActiveSplitPane,
+    splitPaneRatio, setSplitPaneRatio,
+    loadItemsFromManifest
+  } = useStore();
+
+  const isResizingApp = useRef(false); // Ref for resizing splitter
+
+  // Project state
+  const { isProjectLoaded, currentProject } = useProjectStore();
+
+  // Sync file system store with project manifest
+  useEffect(() => {
+    if (isProjectLoaded && currentProject?.manifest) {
+      loadItemsFromManifest(currentProject.manifest);
+    }
+  }, [isProjectLoaded, currentProject?.manifest, loadItemsFromManifest]);
+
+  // Editor references for toolbar
+  const [leftEditor, setLeftEditor] = useState(null);
+  const [rightEditor, setRightEditor] = useState(null);
+
+  // Compact view threshold (900px) or split view - sidebars become overlays
+  const isCompactView = windowWidth < 900 || isSplitView;
+
+  // Handle continuous responsiveness
+  useEffect(() => {
+    const handleResize = () => {
+      setWindowWidth(window.innerWidth);
+    };
+    handleResize();
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [setWindowWidth]);
+
+  // Apply theme class
+  useEffect(() => {
+    const root = document.documentElement;
+    const applyTheme = (isDark) => root.classList.toggle('dark', isDark);
+
+    if (theme === 'system') {
+      const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+      applyTheme(mediaQuery.matches);
+      const handler = (e) => applyTheme(e.matches);
+      mediaQuery.addEventListener('change', handler);
+      return () => mediaQuery.removeEventListener('change', handler);
+    } else {
+      applyTheme(theme === 'dark');
+    }
+  }, [theme]);
+
+  // Determine which editor is active for the toolbar
+  const activeEditor = isSplitView 
+    ? (activeSplitPane === 'left' ? leftEditor : rightEditor)
+    : leftEditor;
+
+  // Show overlay when sidebar is open in compact view
+  const showOverlay = isCompactView && (isBinderOpen || isBibleOpen);
+
+  // Callbacks for editor ready
+  const handleLeftEditorReady = useCallback((editor) => setLeftEditor(editor), []);
+  const handleRightEditorReady = useCallback((editor) => setRightEditor(editor), []);
+
+  // If no project is loaded, show welcome screen
+  if (!isProjectLoaded) {
+    return <WelcomeScreen />;
+  }
 
   return (
-    <div className="flex h-screen w-full bg-[#FAFAFA] text-gray-800 font-sans overflow-hidden">
+    <div className="flex h-screen w-full bg-[#FAFAFA] dark:bg-neutral-900 text-gray-800 dark:text-gray-100 font-sans overflow-hidden relative">
+      <CreateItemModal />
+      <DeleteConfirmationModal />
+      
+      {/* Overlay for sidebars in compact/split view */}
+      {showOverlay && (
+        <div 
+          className="fixed inset-0 bg-black/30 backdrop-blur-sm z-30"
+          onClick={closeAllSidebars}
+        />
+      )}
+
       <Binder />
-      <main className="flex-1 flex flex-col gap-y-5 relative min-w-0 bg-white shadow-xl shadow-gray-200/50 z-10  border border-gray-100 overflow-hidden">
-        <Header />
-        
-        {/* Editor Area */}
-        <div className="flex-1 flex flex-col overflow-hidden relative">
-             <Toolbar editor={editor} />
-             <div className="flex-1 overflow-y-auto custom-scrollbar bg-white">
-                <Canvas editor={editor} />
-             </div>
+
+      {/* Main Content Area */}
+      <main className="flex-1 flex flex-col relative min-w-0 bg-white dark:bg-neutral-800 shadow-xl shadow-gray-200/50 dark:shadow-black/30 z-10 border-x border-gray-100 dark:border-neutral-700 transition-all duration-300 ease-out">
+        <UnifiedToolbar editor={activeEditor} />
+        <div className="flex-1 flex min-h-0 relative" 
+          onMouseMove={(e) => {
+            if (isResizingApp.current && isSplitView) {
+              e.preventDefault();
+              const container = e.currentTarget.getBoundingClientRect();
+              const newRatio = ((e.clientX - container.left) / container.width) * 100;
+              // Limit ratio between 20% and 80%
+              if (newRatio >= 20 && newRatio <= 80) setSplitPaneRatio(newRatio);
+            }
+          }}
+          onMouseUp={() => { isResizingApp.current = false; }}
+          onMouseLeave={() => { isResizingApp.current = false; }}
+        >
+          {/* Left/Main Pane */}
+          <div 
+            className={`flex flex-col min-w-0 ${isSplitView ? 'border-r border-gray-200 dark:border-neutral-700' : 'flex-1'}`}
+            style={isSplitView ? { width: `${splitPaneRatio}%` } : {}}
+            onClick={() => isSplitView && setActiveSplitPane('left')}
+          >
+            <TabBar pane={isSplitView ? 'left' : null} />
+            <EditorPane 
+              fileId={isSplitView ? splitTabs.left : activeTabId}
+              isActive={!isSplitView || activeSplitPane === 'left'}
+              onEditorReady={handleLeftEditorReady}
+            />
+          </div>
+
+          {/* Resizer Handle (Split View Only) */}
+          {isSplitView && (
+            <div 
+              className="w-1 bg-transparent hover:bg-blue-400/50 active:bg-blue-500 cursor-col-resize absolute top-0 bottom-0 z-20 transition-colors"
+              style={{ left: `${splitPaneRatio}%`, transform: 'translateX(-50%)' }}
+              onMouseDown={(e) => { e.preventDefault(); isResizingApp.current = true; }}
+            />
+          )}
+
+          {/* Right Pane (Split View Only) */}
+          {isSplitView && (
+            <div 
+              className="flex flex-col min-w-0"
+              style={{ width: `${100 - splitPaneRatio}%` }}
+              onClick={() => setActiveSplitPane('right')}
+            >
+              <TabBar pane="right" />
+              <EditorPane 
+                fileId={splitTabs.right}
+                isActive={activeSplitPane === 'right'}
+                onEditorReady={handleRightEditorReady}
+              />
+            </div>
+          )}
         </div>
-        
+
         <StatusBar />
       </main>
+
       <StoryBible />
     </div>
   );

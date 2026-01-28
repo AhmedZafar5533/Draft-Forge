@@ -1,7 +1,15 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
+
+// Import services
+import { initDatabase, getRecentProjects, addRecentProject, removeRecentProject, closeDatabase } from './services/database.js'
+import * as fileManager from './services/fileManager.js'
+
+// Store current project path in memory
+let currentProjectPath = null;
+let currentManifest = null;
 
 function createWindow() {
   // Create the browser window.
@@ -18,6 +26,7 @@ function createWindow() {
   })
 
   mainWindow.on('ready-to-show', () => {
+    mainWindow.maximize() 
     mainWindow.show()
   })
 
@@ -35,40 +44,215 @@ function createWindow() {
   }
 }
 
+// Register IPC handlers
+function registerIPCHandlers() {
+  // ============================================
+  // PROJECT HANDLERS
+  // ============================================
+
+  // Get recent projects
+  ipcMain.handle('project:getRecent', async () => {
+    return getRecentProjects();
+  });
+
+  // Create new project
+  ipcMain.handle('project:create', async (event, { path, name }) => {
+    const result = fileManager.createProject(path, name);
+    if (result.success) {
+      currentProjectPath = path;
+      currentManifest = result.manifest;
+      addRecentProject(name, path);
+    }
+    return result;
+  });
+
+  // Open existing project
+  ipcMain.handle('project:open', async (event, { path }) => {
+    const result = fileManager.openProject(path);
+    if (result.success) {
+      currentProjectPath = path;
+      currentManifest = result.manifest;
+      addRecentProject(result.manifest.name, path);
+    }
+    return result;
+  });
+
+  // Save project manifest
+  ipcMain.handle('project:save', async () => {
+    if (!currentProjectPath || !currentManifest) {
+      return { success: false, error: 'No project loaded' };
+    }
+    return fileManager.saveProject(currentProjectPath, currentManifest);
+  });
+
+  // Close project
+  ipcMain.handle('project:close', async () => {
+    currentProjectPath = null;
+    currentManifest = null;
+    return { success: true };
+  });
+
+  // Show folder picker dialog
+  ipcMain.handle('dialog:showOpenFolder', async () => {
+    const result = await dialog.showOpenDialog({
+      properties: ['openDirectory', 'createDirectory']
+    });
+    return result.canceled ? null : result.filePaths[0];
+  });
+
+  // Show save folder dialog (for new project)
+  ipcMain.handle('dialog:showSaveFolder', async (event, { defaultName }) => {
+    const result = await dialog.showSaveDialog({
+      title: 'Create New Project',
+      defaultPath: defaultName || 'My Project',
+      properties: ['createDirectory']
+    });
+    return result.canceled ? null : result.filePath;
+  });
+
+  // Remove from recent projects
+  ipcMain.handle('project:removeRecent', async (event, { path }) => {
+    return removeRecentProject(path);
+  });
+
+  // ============================================
+  // FILE HANDLERS
+  // ============================================
+
+  // Create file
+  ipcMain.handle('file:create', async (event, { parentId, name }) => {
+    if (!currentProjectPath || !currentManifest) {
+      return { success: false, error: 'No project loaded' };
+    }
+    return fileManager.createFile(currentProjectPath, currentManifest, parentId, name);
+  });
+
+  // Create note
+  ipcMain.handle('note:create', async (event, { parentId, name, priority }) => {
+    if (!currentProjectPath || !currentManifest) {
+      return { success: false, error: 'No project loaded' };
+    }
+    return fileManager.createNote(currentProjectPath, currentManifest, parentId, name, priority);
+  });
+
+  // Create folder
+  ipcMain.handle('folder:create', async (event, { parentId, name }) => {
+    if (!currentProjectPath || !currentManifest) {
+      return { success: false, error: 'No project loaded' };
+    }
+    return fileManager.createFolder(currentProjectPath, currentManifest, parentId, name);
+  });
+
+  // Read file content
+  ipcMain.handle('file:read', async (event, { itemId }) => {
+    if (!currentProjectPath || !currentManifest) {
+      return { success: false, error: 'No project loaded' };
+    }
+    const item = currentManifest.tree[itemId];
+    if (!item) {
+      return { success: false, error: 'Item not found' };
+    }
+    return fileManager.readFile(currentProjectPath, item);
+  });
+
+  // Write file content
+  ipcMain.handle('file:write', async (event, { itemId, content }) => {
+    if (!currentProjectPath || !currentManifest) {
+      return { success: false, error: 'No project loaded' };
+    }
+    const item = currentManifest.tree[itemId];
+    if (!item) {
+      return { success: false, error: 'Item not found' };
+    }
+    return fileManager.writeFile(currentProjectPath, item, content);
+  });
+
+  // Delete item
+  ipcMain.handle('item:delete', async (event, { itemId }) => {
+    if (!currentProjectPath || !currentManifest) {
+      return { success: false, error: 'No project loaded' };
+    }
+    return fileManager.deleteItem(currentProjectPath, currentManifest, itemId);
+  });
+
+  // Rename item
+  ipcMain.handle('item:rename', async (event, { itemId, newName }) => {
+    if (!currentProjectPath || !currentManifest) {
+      return { success: false, error: 'No project loaded' };
+    }
+    return fileManager.renameItem(currentProjectPath, currentManifest, itemId, newName);
+  });
+
+  // Move item
+  ipcMain.handle('item:move', async (event, { itemId, newParentId, newIndex }) => {
+    if (!currentProjectPath || !currentManifest) {
+      return { success: false, error: 'No project loaded' };
+    }
+    return fileManager.moveItem(currentProjectPath, currentManifest, itemId, newParentId, newIndex);
+  });
+
+  // Update item priority
+  ipcMain.handle('item:updatePriority', async (event, { itemId, priority }) => {
+    if (!currentProjectPath || !currentManifest) {
+      return { success: false, error: 'No project loaded' };
+    }
+    return fileManager.updateItemPriority(currentProjectPath, currentManifest, itemId, priority);
+  });
+
+  // Get current manifest (for syncing)
+  ipcMain.handle('project:getManifest', async () => {
+    return {
+      success: !!currentManifest,
+      manifest: currentManifest,
+      path: currentProjectPath
+    };
+  });
+
+  // Update manifest tree from renderer
+  ipcMain.handle('project:updateTree', async (event, { tree }) => {
+    if (!currentProjectPath || !currentManifest) {
+      return { success: false, error: 'No project loaded' };
+    }
+    currentManifest.tree = tree;
+    return fileManager.saveProject(currentProjectPath, currentManifest);
+  });
+
+  console.log('[IPC] All handlers registered');
+}
+
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
-// Some APIs can only be used after this event occurs.
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   // Set app user model id for windows
   electronApp.setAppUserModelId('com.electron')
 
+  // Initialize database
+  await initDatabase();
+
+  // Register IPC handlers
+  registerIPCHandlers();
+
   // Default open or close DevTools by F12 in development
-  // and ignore CommandOrControl + R in production.
-  // see https://github.com/alex8088/electron-toolkit/tree/master/packages/utils
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)
   })
 
-  // IPC test
-  ipcMain.on('ping', () => console.log('pong'))
-
   createWindow()
 
   app.on('activate', function () {
-    // On macOS it's common to re-create a window in the app when the
-    // dock icon is clicked and there are no other windows open.
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
 })
 
-// Quit when all windows are closed, except on macOS. There, it's common
-// for applications and their menu bar to stay active until the user quits
-// explicitly with Cmd + Q.
+// Quit when all windows are closed, except on macOS.
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
+    closeDatabase();
     app.quit()
   }
 })
 
-// In this file you can include the rest of your app's specific main process
-// code. You can also put them in separate files and require them here.
+// Cleanup on quit
+app.on('will-quit', () => {
+  closeDatabase();
+});
