@@ -23,15 +23,14 @@ const Tooltip = ({ children, content, title, description, position = 'bottom' })
 
   // Render content: supports either simple content or title+description
   const renderContent = () => {
-    if (title && description) {
-      return (
-        <div className="text-center">
-          <div className="font-bold">{title}</div>
-          <div className="font-normal opacity-80">{description}</div>
-        </div>
-      );
-    }
-    return content;
+    if (content) return content;
+    
+    return (
+      <div className="text-center">
+        {title && <div className="font-bold">{title}</div>}
+        {description && <div className="font-normal opacity-80 text-[10px]">{description}</div>}
+      </div>
+    );
   };
 
   return (

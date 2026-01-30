@@ -64,17 +64,28 @@ export const createFileSystemSlice = (set, get) => ({
       } else if (type === 'note') {
         result = await window.api.note.create(parentId, name, 'low');
       } else if (type === 'folder') {
-        result = await window.api.folder.create(parentId, name);
+        result = await window.api.folder.create(parentId, name, icon);
       }
 
       if (result?.success) {
         // Sync manifest from main process
         const manifestResult = await window.api.project.getManifest();
         if (manifestResult.success) {
-          set({
-            items: manifestResult.manifest.tree,
-            selectedItemId: result.id,
-            creationState: { parentId: null, type: null },
+          set((state) => {
+             // Logic to auto-open file/note
+             const newOpenTabs = (type === 'file' && !state.openTabs.includes(result.id)) 
+               ? [...state.openTabs, result.id] 
+               : state.openTabs;
+             
+             const newActiveTabId = (type === 'file') ? result.id : state.activeTabId;
+
+             return {
+               items: manifestResult.manifest.tree,
+               selectedItemId: result.id,
+               creationState: { parentId: null, type: null },
+               openTabs: newOpenTabs,
+               activeTabId: newActiveTabId
+             };
           });
         }
         return result;

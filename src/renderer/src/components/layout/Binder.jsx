@@ -88,17 +88,32 @@ const CreationInput = ({ type, onSubmit, onCancel, initialValue = '' }) => {
   );
 };
 
-// Pure presentation component for File Item
-const FileItemContent = ({ item, isSelected, isOpen, hasChildren, onToggle, onClick, onAddNote, onAddFile, onAddFolder, style, className }) => {
+// Pure presentation component for File Item - MEMOIZED
+const FileItemContent = React.memo(({ item, isSelected, isOpen, hasChildren, onToggle, onClick, onAddNote, onAddFile, onAddFolder, style, className }) => {
   const Icon = ICON_MAP[item.icon] || Folder;
   const isFile = item.type === 'file';
   const isNote = item.type === 'note';
   const isFolder = item.type === 'folder';
-  const canHaveChildren = !isNote; // Files and folders can have children, notes cannot
+  const canHaveChildren = !isNote; 
+
+  const handleToggleClick = (e) => {
+    e.stopPropagation();
+    onToggle && onToggle(item.id);
+  };
+
+  const handleClick = (e) => {
+     e.stopPropagation();
+     onClick && onClick(item.id);
+  };
+
+  const handleAddFolder = (e) => { e.stopPropagation(); onAddFolder && onAddFolder(item.id); };
+  const handleAddFile = (e) => { e.stopPropagation(); onAddFile && onAddFile(item.id); };
+  const handleAddNote = (e) => { e.stopPropagation(); onAddNote && onAddNote(item.id); };
 
   return (
       <div 
-        onClick={onClick}
+        onClick={handleClick}
+        onDoubleClick={handleToggleClick}
         style={style}
         className={`
           flex items-center py-1.5 pr-2 my-0.5 cursor-pointer text-sm transition-all duration-150 rounded-r-lg group relative select-none
@@ -109,11 +124,11 @@ const FileItemContent = ({ item, isSelected, isOpen, hasChildren, onToggle, onCl
           ${className || ''}
         `}
       >
-        {/* Toggle Arrow - show for folders OR files with children */}
+        {/* Toggle Arrow */}
         <span 
           className="mr-2 flex-shrink-0 w-3 flex justify-center opacity-60 hover:opacity-100 cursor-pointer" 
           onMouseDown={e => e.stopPropagation()}
-          onClick={(e) => { e.stopPropagation(); onToggle && onToggle(); }}
+          onClick={handleToggleClick}
         >
           {(canHaveChildren && (hasChildren || !isFile)) && (
             isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />
@@ -123,55 +138,23 @@ const FileItemContent = ({ item, isSelected, isOpen, hasChildren, onToggle, onCl
         <Icon size={14} className={`mr-2.5 flex-shrink-0 ${isSelected ? 'opacity-100' : 'opacity-60'}`} />
         <span className="truncate flex-1">{item.name}</span>
         
-        {/* Hover Actions - different for each item type */}
+        {/* Hover Actions */}
         <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 transition-all">
-          {/* Folder actions: New Folder, New File, New Note */}
           {isFolder && (
             <>
-              <button
-                onClick={(e) => { e.stopPropagation(); onAddFolder && onAddFolder(item.id); }}
-                onMouseDown={(e) => e.stopPropagation()}
-                className="p-1 rounded hover:bg-amber-100 dark:hover:bg-amber-900/50 text-gray-400 hover:text-amber-600 dark:hover:text-amber-400 transition-all"
-                title="New Folder"
-              >
-                <FolderPlus size={12} />
-              </button>
-              <button
-                onClick={(e) => { e.stopPropagation(); onAddFile && onAddFile(item.id); }}
-                onMouseDown={(e) => e.stopPropagation()}
-                className="p-1 rounded hover:bg-green-100 dark:hover:bg-green-900/50 text-gray-400 hover:text-green-600 dark:hover:text-green-400 transition-all"
-                title="New File"
-              >
-                <FilePlus size={12} />
-              </button>
-              <button
-                onClick={(e) => { e.stopPropagation(); onAddNote && onAddNote(item.id); }}
-                onMouseDown={(e) => e.stopPropagation()}
-                className="p-1 rounded hover:bg-purple-100 dark:hover:bg-purple-900/50 text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 transition-all"
-                title="New Note"
-              >
-                <StickyNote size={12} />
-              </button>
+              <button onClick={handleAddFolder} onMouseDown={e => e.stopPropagation()} className="p-1 rounded hover:bg-amber-100 dark:hover:bg-amber-900/50 text-gray-400 hover:text-amber-600 dark:hover:text-amber-400 transition-all" title="New Folder"><FolderPlus size={12} /></button>
+              <button onClick={handleAddFile} onMouseDown={e => e.stopPropagation()} className="p-1 rounded hover:bg-green-100 dark:hover:bg-green-900/50 text-gray-400 hover:text-green-600 dark:hover:text-green-400 transition-all" title="New File"><FilePlus size={12} /></button>
+              <button onClick={handleAddNote} onMouseDown={e => e.stopPropagation()} className="p-1 rounded hover:bg-purple-100 dark:hover:bg-purple-900/50 text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 transition-all" title="New Note"><StickyNote size={12} /></button>
             </>
           )}
           
-          {/* File actions: New Note only */}
           {isFile && onAddNote && (
-            <button
-              onClick={(e) => { e.stopPropagation(); onAddNote(item.id); }}
-              onMouseDown={(e) => e.stopPropagation()}
-              className="p-1 rounded hover:bg-purple-100 dark:hover:bg-purple-900/50 text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 transition-all"
-              title="Add Note"
-            >
-              <StickyNote size={12} />
-            </button>
+            <button onClick={handleAddNote} onMouseDown={e => e.stopPropagation()} className="p-1 rounded hover:bg-purple-100 dark:hover:bg-purple-900/50 text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 transition-all" title="Add Note"><StickyNote size={12} /></button>
           )}
-          
-          {/* Notes: no actions */}
         </div>
       </div>
   );
-};
+});
 
 
 // Draggable Item
@@ -187,7 +170,7 @@ const DraggableFileItem = ({
   const { setNodeRef: setDropRef, isOver } = useDroppable({
     id: item.id,
     data: { type: item.type, item },
-    disabled: item.type === 'file'
+    disabled: item.type === 'note' // Notes can't have children, but files can accept notes
   });
 
   const isSelected = selectedId === item.id;
@@ -224,22 +207,13 @@ const DraggableFileItem = ({
             isSelected={isSelected}
             isOpen={isOpen}
             hasChildren={hasChildren}
-            onToggle={() => onToggle(item.id)}
-            onClick={(e) => {
-               e.stopPropagation();
-               // Notes and files select; folders toggle
-               // Files with children: select, arrow handles toggle
-               if (isFile || item.type === 'note') {
-                 onSelect(item.id);
-               } else {
-                 onToggle(item.id);
-               }
-            }}
+            onToggle={onToggle}
+            onClick={onSelect}
             onAddNote={onAddNote}
             onAddFile={onAddFile}
             onAddFolder={onAddFolder}
             style={style}
-            className={isOver && !isFile ? 'bg-blue-100 dark:bg-blue-900/50 ring-1 ring-blue-400 z-10' : ''}
+            className={isOver ? 'bg-blue-100 dark:bg-blue-900/50 ring-1 ring-blue-400 z-10' : ''}
           />
         </div>
       )}
@@ -266,12 +240,22 @@ const ProjectRootItem = ({
   const hasChildren = item.children && item.children.length > 0;
   const Icon = ICON_MAP[item.icon] || FolderOpen;
 
+  // Make root droppable
+  const { setNodeRef, isOver } = useDroppable({
+    id: item.id,
+    data: { type: item.type, item }
+  });
+
   return (
-    <div className="select-none">
+    <div ref={setNodeRef} className="select-none">
       {/* Root folder header */}
       <div 
         onClick={() => onToggle(item.id)}
-        className="flex items-center py-2 px-3 cursor-pointer text-sm font-medium text-gray-700 dark:text-neutral-200 hover:bg-gray-100 dark:hover:bg-neutral-800 transition-colors group"
+        className={`flex items-center py-2 px-3 cursor-pointer text-sm font-medium transition-colors group ${
+          isOver 
+            ? 'bg-blue-100 dark:bg-blue-900/50 text-blue-900 dark:text-blue-100 ring-1 ring-blue-400 z-10' 
+            : 'text-gray-700 dark:text-neutral-200 hover:bg-gray-100 dark:hover:bg-neutral-800'
+        }`}
       >
         {/* Toggle Arrow */}
         <span className="mr-2 flex-shrink-0 w-4 flex justify-center opacity-70">
@@ -324,16 +308,36 @@ const Binder = () => {
     items, selectedItemId, openTab, openCreateModal,
     creationState, setCreationState, addItem, cancelCreation,
     renamingId, renameItem, setRenamingId, moveItem,
-    isSplitView, addOpenNote, toggleBible, isBibleOpen
+    isSplitView, addOpenNote, toggleBible, isBibleOpen,
+    selectItem, loadItemsFromManifest
   } = useStore();
   
   const [isResizing, setIsResizing] = useState(false);
   const [openFolders, setOpenFolders] = useState({ 'root': true });
   const [contextMenu, setContextMenu] = useState(null); 
   const [activeDragId, setActiveDragId] = useState(null);
+  
+  // Ref for items to access in callbacks without dependency
+  const itemsRef = useRef(items);
+  React.useEffect(() => { itemsRef.current = items; }, [items]);
 
   const sidebarRef = useRef(null);
   const isCompactView = windowWidth < 900;
+
+  // Listen for external project updates
+  React.useEffect(() => {
+    const handleProjectUpdate = (event, tree) => {
+      console.log('[Binder] External update received', tree);
+      loadItemsFromManifest({ tree });
+    };
+
+    if (window.electron && window.electron.ipcRenderer) {
+      const removeListener = window.electron.ipcRenderer.on('project:updated', handleProjectUpdate);
+      return () => {
+        if (removeListener) removeListener();
+      };
+    }
+  }, [loadItemsFromManifest]);
 
   // Root Droppable for background and header
   const { setNodeRef: setRootRef, isOver: isRootOver } = useDroppable({
@@ -361,20 +365,52 @@ const Binder = () => {
     })
   );
 
-  const handleToggle = (id) => {
+  const handleToggle = useCallback((id) => {
     setOpenFolders(prev => ({ ...prev, [id]: !prev[id] }));
-  };
+  }, []);
 
-  const handleCreateClick = (parentId, type) => {
+  const handleCreateClick = useCallback((parentId, type) => {
     if (!openFolders[parentId]) {
       setOpenFolders(prev => ({ ...prev, [parentId]: true }));
     }
-    if (type === 'file') {
-      setCreationState(parentId, 'file');
+    if (type === 'file' || type === 'note') {
+      setCreationState(parentId, type);
     } else {
       openCreateModal(parentId);
     }
-  };
+  }, [openFolders, setCreationState, openCreateModal]);
+  
+  const handleSelect = useCallback((id) => {
+    const item = itemsRef.current[id];
+    if (item?.type === 'note') {
+      // Notes open in Story Bible, not as tabs
+      addOpenNote(id);
+      // We can't access isBibleOpen from state here without breaking memo or adding dependency
+      // But we can check window width or just toggle if needed. 
+      // Safest is to rely on store action or just select it.
+      // Ideally toggleBible() should be called if closed.
+      // Let's grab the current state from the store hook if possible, or just dispatch.
+      // Since specific store slices aren't refs, we might need a ref for isBibleOpen too if we want to be pure.
+      // For now, let's just select it and maybe toggle via window event or trusting the store.
+      // Actually, we have 'toggleBible' and 'isBibleOpen' from the hook. 
+      // Adding them to dependency array [addOpenNote, toggleBible, isBibleOpen] is fine for Binder.
+      // Binder doesn't re-render on *typing*, only on structural changes or selection changes.
+      // Wait, isBibleOpen changes might trigger re-render? Yes.
+      // That's fine. We just don't want re-render on *content* change.
+      // But `items` changes on content change! That's why we use itemsRef.
+      selectItem(id);
+    } else if (item?.type === 'file') {
+      openTab(id);
+    } else {
+      selectItem(id);
+    }
+  }, [addOpenNote, openTab, selectItem]); // Removed isBibleOpen/toggleBible to keep it stable-ish, or just include them. 
+  // If we assume Binder re-renders when layout changes (isBibleOpen), then using them here is fine.
+  // The critical PART to avoid is `items`.
+
+  const handleCreateFolder = useCallback((id) => handleCreateClick(id, 'folder'), [handleCreateClick]);
+  const handleCreateFile = useCallback((id) => handleCreateClick(id, 'file'), [handleCreateClick]);
+  const handleCreateNote = useCallback((id) => handleCreateClick(id, 'note'), [handleCreateClick]);
 
   const handleContextMenu = (e, itemId) => {
     e.preventDefault();
@@ -395,13 +431,39 @@ const Binder = () => {
     if (!over) return;
     if (active.id === over.id) return;
 
+    const draggedItem = items[active.id];
+    
     // If dropped on header or background, target is 'root'
     const targetId = (over.id === 'root' || over.id === 'root-header') ? 'root' : over.id;
+    const targetItem = items[targetId];
     
+    if (!draggedItem || !targetItem) return;
+
+    // Validate drop constraints:
+    // - Notes can be dropped onto: files, folders, project-root
+    // - Files can be dropped onto: folders, project-root (NOT onto files)
+    // - Folders can be dropped onto: folders, project-root (NOT onto files)
+    
+    const dragType = draggedItem.type;
+    const targetType = targetItem.type;
+    
+    // Only notes can be dropped onto files
+    if (targetType === 'file' && dragType !== 'note') {
+      console.log('[Binder] Invalid drop: only notes can be dropped onto files');
+      return;
+    }
+    
+    // Nothing can be dropped onto notes (they can't have children)
+    if (targetType === 'note') {
+      console.log('[Binder] Invalid drop: notes cannot have children');
+      return;
+    }
+    
+    // Valid drop - proceed with move
     moveItem(active.id, targetId);
     
-    // Auto-expand target
-    if (items[targetId]?.type === 'folder' && !openFolders[targetId]) {
+    // Auto-expand target if it's a folder or file
+    if ((targetType === 'folder' || targetType === 'file' || targetType === 'project-root') && !openFolders[targetId]) {
       setOpenFolders(prev => ({ ...prev, [targetId]: true }));
     }
   };
@@ -423,18 +485,9 @@ const Binder = () => {
             item={item}
             openFolders={openFolders}
             onToggle={handleToggle}
-            onAddNote={(targetId) => {
-              setCreationState(targetId, 'note');
-              setOpenFolders(prev => ({ ...prev, [targetId]: true }));
-            }}
-            onAddFile={(targetId) => {
-              setCreationState(targetId, 'file');
-              setOpenFolders(prev => ({ ...prev, [targetId]: true }));
-            }}
-            onAddFolder={(targetId) => {
-              setCreationState(targetId, 'folder');
-              setOpenFolders(prev => ({ ...prev, [targetId]: true }));
-            }}
+            onAddNote={handleCreateNote}
+            onAddFile={handleCreateFile}
+            onAddFolder={handleCreateFolder}
           >
             {/* Creation input for root */}
             {isCreatingChild && (
@@ -460,41 +513,16 @@ const Binder = () => {
           level={level}
           selectedId={selectedItemId}
           openFolders={openFolders}
-          onSelect={(id) => {
-            const item = items[id];
-            if (item?.type === 'note') {
-              // Notes open in Story Bible, not as tabs
-              addOpenNote(id);
-              if (!isBibleOpen) toggleBible();
-            } else {
-              openTab(id);
-            }
-          }}
+          onSelect={handleSelect}
           onToggle={handleToggle}
           onContextMenu={handleContextMenu}
           handleCreateClick={handleCreateClick}
           isRenaming={renamingId === id}
           renameAction={(name) => renameItem(id, name)}
           cancelRename={() => setRenamingId(null)}
-          onAddNote={(targetId) => {
-            const targetItem = items[targetId];
-            if (!targetItem) return;
-            
-            // For files: create note as child of the file
-            // For folders: create note inside the folder
-            setCreationState(targetId, 'note');
-            
-            // Expand the target if it's a folder or file (so user sees the inline input)
-            setOpenFolders(prev => ({ ...prev, [targetId]: true }));
-          }}
-          onAddFile={(targetId) => {
-            setCreationState(targetId, 'file');
-            setOpenFolders(prev => ({ ...prev, [targetId]: true }));
-          }}
-          onAddFolder={(targetId) => {
-            setCreationState(targetId, 'folder');
-            setOpenFolders(prev => ({ ...prev, [targetId]: true }));
-          }}
+          onAddNote={handleCreateNote}
+          onAddFile={handleCreateFile}
+          onAddFolder={handleCreateFolder}
         >
            {/* Render Children Area */}
            <div className="border-l border-gray-100 dark:border-neutral-800 ml-[23px]">

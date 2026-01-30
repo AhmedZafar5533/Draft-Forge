@@ -11,6 +11,7 @@ export const useStore = create(
       // UI States
       isBibleOpen: true,
       isBinderOpen: true,
+      lastSidebarState: { isBinderOpen: true, isBibleOpen: true }, // For restoring state
       isPrivacyActive: true,
       windowWidth: typeof window !== 'undefined' ? window.innerWidth : 1200,
 
@@ -44,7 +45,7 @@ export const useStore = create(
       activeFormats: {},
 
       // Font Settings
-      fontSize: 18,
+      fontSize: 14,
       fontFamily: 'Georgia',
       
       // Theme State
@@ -101,12 +102,29 @@ export const useStore = create(
 
       togglePrivacy: () => set((state) => ({ isPrivacyActive: !state.isPrivacyActive })),
       
-      toggleFocusMode: () => set((state) => ({
-        isFocusMode: !state.isFocusMode,
-        // Close sidebars when entering focus mode
-        isBibleOpen: state.isFocusMode ? state.isBibleOpen : false,
-        isBinderOpen: state.isFocusMode ? state.isBinderOpen : false,
-      })),
+      toggleFocusMode: () => set((state) => {
+        const enabling = !state.isFocusMode;
+        if (enabling) {
+          // Verify we aren't already in a suppressed state (like split view) that closed sidebars
+          // If split view is active, presumably sidebars are already closed or controlled.
+          // But to be safe, if we are enabled, we save current visible state.
+          return {
+            isFocusMode: true,
+            // Only save state if we aren't already potentially suppressing them via another mode?
+            // Simplest logic: Save current state. If they were closed, we save closed.
+            lastSidebarState: { isBinderOpen: state.isBinderOpen, isBibleOpen: state.isBibleOpen },
+            isBibleOpen: false,
+            isBinderOpen: false,
+          };
+        } else {
+          // Restoring
+          return {
+            isFocusMode: false,
+            isBinderOpen: state.lastSidebarState?.isBinderOpen ?? true,
+            isBibleOpen: state.lastSidebarState?.isBibleOpen ?? true,
+          };
+        }
+      }),
       
       toggleTypewriterMode: () => set((state) => ({ isTypewriterMode: !state.isTypewriterMode })),
 
@@ -239,12 +257,19 @@ export const useStore = create(
           return {
             isSplitView: true,
             splitTabs: { left: state.activeTabId, right: rightTab },
+            // Save state before closing
+            lastSidebarState: { isBinderOpen: state.isBinderOpen, isBibleOpen: state.isBibleOpen },
             // Close sidebars in split view
             isBibleOpen: false,
             isBinderOpen: false,
           };
         } else {
-          return { isSplitView: false };
+          return { 
+            isSplitView: false,
+            // Restore state
+            isBinderOpen: state.lastSidebarState?.isBinderOpen ?? true,
+            isBibleOpen: state.lastSidebarState?.isBibleOpen ?? true,
+          };
         }
       }),
 
@@ -297,6 +322,7 @@ export const useStore = create(
         fontFamily: state.fontFamily,
         binderWidth: state.binderWidth,
         bibleWidth: state.bibleWidth,
+        lastSidebarState: state.lastSidebarState,
         items: state.items,
         selectedItemId: state.selectedItemId,
         openTabs: state.openTabs,

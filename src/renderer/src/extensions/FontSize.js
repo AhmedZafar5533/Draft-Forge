@@ -1,62 +1,51 @@
-import { Mark, mergeAttributes } from '@tiptap/core';
+import { Extension } from '@tiptap/core';
 
 /**
  * Custom FontSize extension for TipTap
- * Allows selection-based font sizing (not just global)
+ * Extends 'textStyle' mark to add font-size attribute
  */
-export const FontSize = Mark.create({
+ const FontSize = Extension.create({
   name: 'fontSize',
 
   addOptions() {
     return {
-      HTMLAttributes: {},
+      types: ['textStyle'],
     };
   },
 
-  addAttributes() {
-    return {
-      size: {
-        default: null,
-        parseHTML: element => element.style.fontSize?.replace('px', '') || null,
-        renderHTML: attributes => {
-          if (!attributes.size) {
-            return {};
-          }
-          return {
-            style: `font-size: ${attributes.size}px`,
-          };
-        },
-      },
-    };
-  },
-
-  parseHTML() {
+  addGlobalAttributes() {
     return [
       {
-        tag: 'span',
-        getAttrs: element => {
-          const size = element.style.fontSize;
-          if (!size) return false;
-          return { size: size.replace('px', '') };
+        types: this.options.types,
+        attributes: {
+          fontSize: {
+            default: null,
+            parseHTML: element => element.style.fontSize?.replace('px', '') || null,
+            renderHTML: attributes => {
+              if (!attributes.fontSize) {
+                return {};
+              }
+              return {
+                style: `font-size: ${attributes.fontSize}px`,
+              };
+            },
+          },
         },
       },
     ];
   },
 
-  renderHTML({ HTMLAttributes }) {
-    return ['span', mergeAttributes(this.options.HTMLAttributes, HTMLAttributes), 0];
-  },
-
   addCommands() {
     return {
-      setFontSize: (size) => ({ chain }) => {
+      setFontSize: (fontSize) => ({ chain }) => {
         return chain()
-          .setMark(this.name, { size })
+          .setMark('textStyle', { fontSize })
           .run();
       },
       unsetFontSize: () => ({ chain }) => {
         return chain()
-          .unsetMark(this.name)
+          .setMark('textStyle', { fontSize: null })
+          .removeEmptyTextStyle()
           .run();
       },
     };
@@ -64,3 +53,4 @@ export const FontSize = Mark.create({
 });
 
 export default FontSize;
+  

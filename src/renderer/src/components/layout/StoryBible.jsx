@@ -4,11 +4,13 @@ import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import { useStore } from '../../store/store';
+import SearchableDropdown from '../ui/SearchableDropdown';
 
-// Mini editor component for a single note
-const NoteEditor = ({ noteId }) => {
-  const { items, updateItemContent } = useStore();
-  const note = items[noteId];
+// Mini editor component for a single note - Optimized Selector
+const NoteEditor = React.memo(({ noteId }) => {
+  const content = useStore(useCallback(state => state.items[noteId]?.content || '', [noteId]));
+  const updateItemContent = useStore(state => state.updateItemContent);
+  
   const saveTimeoutRef = useRef(null);
   const lastSavedContent = useRef('');
   
@@ -17,7 +19,7 @@ const NoteEditor = ({ noteId }) => {
       StarterKit,
       Placeholder.configure({ placeholder: 'Write your note...' }),
     ],
-    content: note?.content || '',
+    content: content,
     editable: true,
     immediatelyRender: false,
     editorProps: {
@@ -29,13 +31,12 @@ const NoteEditor = ({ noteId }) => {
   
   // Load content when note changes
   useEffect(() => {
-    if (!editor || !note) return;
-    const content = note.content || '';
+    if (!editor) return;
     if (lastSavedContent.current !== content && editor.getHTML() !== content) {
       editor.commands.setContent(content);
       lastSavedContent.current = content;
     }
-  }, [editor, note?.content]);
+  }, [editor, content]);
   
   // Save on edit with debounce
   useEffect(() => {
@@ -60,11 +61,12 @@ const NoteEditor = ({ noteId }) => {
     };
   }, [editor, noteId, updateItemContent]);
   
-  if (!note) return null;
+
   
   return <EditorContent editor={editor} />;
-};
+});
 
+// Priority Definitions
 // Priority Definitions
 const PRIORITIES = {
   low: { label: 'Low', color: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 border-green-200 dark:border-green-800' },
@@ -73,10 +75,13 @@ const PRIORITIES = {
   critical: { label: 'Critical', color: 'bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800' },
 };
 
-// Note card component
-const NoteCard = ({ noteId }) => {
-  const { items, closeNote, deleteItem, updateItemPriority } = useStore();
-  const note = items[noteId];
+// Note card component - Optimized Selector
+const NoteCard = React.memo(({ noteId }) => {
+  const note = useStore(useCallback(state => state.items[noteId], [noteId]));
+  const closeNote = useStore(state => state.closeNote);
+  const deleteItem = useStore(state => state.deleteItem);
+  const updateItemPriority = useStore(state => state.updateItemPriority);
+  
   const [isExpanded, setIsExpanded] = useState(true);
   
   if (!note) return null;
@@ -85,9 +90,9 @@ const NoteCard = ({ noteId }) => {
   const priorityStyle = PRIORITIES[priority];
   
   return (
-    <div className={`rounded-lg border mb-3 overflow-hidden ${priorityStyle.color} bg-opacity-50 dark:bg-opacity-20`}>
+    <div className={`rounded-lg border mb-3 ${priorityStyle.color} bg-opacity-50 dark:bg-opacity-20`}>
       {/* Header */}
-      <div className={`flex items-center justify-between px-3 py-2 border-b ${priorityStyle.color} bg-opacity-30 dark:bg-opacity-30`}>
+      <div className={`flex items-center justify-between px-3 py-2 border-b rounded-t-lg ${priorityStyle.color} bg-opacity-30 dark:bg-opacity-30`}>
         <div className="flex items-center gap-2">
           <button 
             onClick={() => setIsExpanded(!isExpanded)}
@@ -103,16 +108,18 @@ const NoteCard = ({ noteId }) => {
         
         <div className="flex items-center gap-2">
           {/* Priority Selector */}
-          <select 
+          <SearchableDropdown
             value={priority}
-            onChange={(e) => updateItemPriority(noteId, e.target.value)}
-            className={`text-xs p-1 rounded cursor-pointer bg-white/50 dark:bg-black/20 border-0 focus:ring-1 focus:ring-offset-0 focus:ring-gray-400`}
-            title="Change Priority"
-          >
-            {Object.entries(PRIORITIES).map(([key, config]) => (
-              <option key={key} value={key}>{config.label}</option>
-            ))}
-          </select>
+            options={Object.entries(PRIORITIES).map(([key, config]) => ({ value: key, label: config.label }))}
+            onChange={(val) => updateItemPriority(noteId, val)}
+            width="w-24"
+            renderValue={(opt) => (
+              <span className={`px-1.5 py-0.5 rounded text-xs font-medium ${PRIORITIES[opt.value]?.color.split(' ')[0]} ${PRIORITIES[opt.value]?.color.split(' ')[1]}`}>
+                {opt.label}
+              </span>
+            )}
+            placeholder="Priority"
+          />
 
           <div className="flex items-center gap-1">
           <button 
@@ -136,25 +143,23 @@ const NoteCard = ({ noteId }) => {
       
       {/* Editor */}
       {isExpanded && (
-        <div className="p-3 bg-white/50 dark:bg-black/10">
+        <div className="p-3 bg-white/50 dark:bg-black/10 rounded-b-lg">
           <NoteEditor noteId={noteId} />
         </div>
       )}
     </div>
   );
-};
+});
 
 
 const StoryBible = () => {
   const { 
     isBibleOpen, toggleBible, bibleWidth, setBibleWidth, windowWidth, isSplitView,
-    openNotes, items, activeTabId, updateItemPriority // destructured new action
+    openNotes, items, activeTabId, updateItemPriority
   } = useStore();
   
-  // Use 900px as the exclusive/compact threshold, or always overlay in split view
   const isCompactView = windowWidth < 900;
   const isOverlayMode = isCompactView || isSplitView;
-  const isMobileView = windowWidth < 768;
   const [isResizing, setIsResizing] = useState(false);
   const sidebarRef = useRef(null);
 
@@ -221,15 +226,14 @@ const StoryBible = () => {
           onClick={toggleBible}
           className={`
             ${isCompactView ? 'fixed' : 'absolute'} right-0 top-1/2 -translate-y-1/2 z-50 
-            bg-white dark:bg-neutral-800 border border-stone-200 dark:border-neutral-700 
-            p-2.5 rounded-l-xl shadow-lg 
-            text-stone-400 dark:text-neutral-500 hover:text-stone-600 dark:hover:text-neutral-300 
+            bg-white dark:bg-[#1C1C1C] border border-[var(--color-notion-border)] dark:border-[var(--color-notion-dark-border)]
+            p-2.5 rounded-l-md shadow-sm 
+            text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 
             hover:pl-3.5 transition-all duration-200
-            hover:bg-gray-50 dark:hover:bg-neutral-700
           `}
           aria-label="Open Story Bible"
         >
-          <FileText size={20} />
+          <FileText size={18} />
         </button>
       )}
 
@@ -252,38 +256,29 @@ const StoryBible = () => {
         `}
       >
         {/* Header */}
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-xs font-bold tracking-widest text-stone-400 dark:text-neutral-500 uppercase">Story Bible</h2>
-          <button onClick={toggleBible} className="text-stone-400 dark:text-neutral-500 hover:text-stone-600 dark:hover:text-neutral-300 transition-colors">
+        <div className="flex items-center justify-between mb-4 px-1">
+          <div className="flex items-center gap-2">
+             <FileText size={14} className="text-gray-400" />
+             <h2 className="text-[12px] font-semibold text-[var(--color-notion-text-dim)] uppercase tracking-wide">Story Bible</h2>
+          </div>
+          <button onClick={toggleBible} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors p-1 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-[3px]">
             <PanelRightClose size={16} />
           </button>
         </div>
 
         {/* Active File Context */}
         {activeFile && (
-          <div className="mb-4 px-3 py-2 bg-stone-100 dark:bg-neutral-800 rounded-lg">
-            <div className="flex items-center gap-2">
-              <FileText size={14} className="text-stone-400 dark:text-neutral-500" />
-              <span className="text-xs font-medium text-stone-500 dark:text-neutral-400 truncate">
-                {activeFile.name}
-              </span>
-            </div>
+          <div className="mb-4 text-[12px] text-gray-500 dark:text-gray-400 px-1">
+             Context: <span className="font-medium text-gray-800 dark:text-gray-200">{activeFile.name}</span>
           </div>
         )}
 
         {/* Scene Notes Section */}
         <div className="flex-1 overflow-y-auto custom-scrollbar">
-          <h3 className="text-xs font-bold tracking-widest text-stone-400 dark:text-neutral-500 uppercase mb-3">
-            Scene Notes {openNotes.length > 0 && `(${openNotes.length})`}
-          </h3>
-          
           {openNotes.length === 0 ? (
-            <div className="p-4 bg-stone-100/50 dark:bg-neutral-800/50 rounded-lg border border-stone-200/50 dark:border-neutral-700/50">
-              <div className="text-sm text-stone-500 dark:text-neutral-500 italic text-center">
-                No notes for this file.
-                <br />
-                <span className="text-xs">Click the 📝 button on a file to add one.</span>
-              </div>
+            <div className="p-8 flex flex-col items-center justify-center text-center opacity-40">
+              <StickyNote size={32} className="mb-2" />
+              <div className="text-sm">No notes connected</div>
             </div>
           ) : (
             sortedNotes.map(noteId => (

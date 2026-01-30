@@ -95,7 +95,7 @@ const WelcomeScreen = () => {
             <PenLine size={32} className="text-white" />
           </div>
           <h1 className="text-3xl font-semibold text-gray-800 dark:text-white mb-2 font-serif">
-            Writing App
+            Zen Writer
           </h1>
           <p className="text-gray-500 dark:text-neutral-400 text-sm">
             Your distraction-free writing sanctuary

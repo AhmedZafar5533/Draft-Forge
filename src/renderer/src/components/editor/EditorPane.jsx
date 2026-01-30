@@ -12,6 +12,10 @@ import { FontFamily } from '@tiptap/extension-font-family';
 import FontSize from '../../extensions/FontSize';
 import FocusContext from '../../extensions/FocusContext';
 import ResizableImage from '../../extensions/ResizableImage';
+import { Table } from '@tiptap/extension-table';
+import { TableRow } from '@tiptap/extension-table-row';
+import { TableCell } from '@tiptap/extension-table-cell';
+import { TableHeader } from '@tiptap/extension-table-header';
 import { useStore } from '../../store/store';
 
 const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
@@ -21,7 +25,8 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
     fontFamily, 
     fontSize,
     isTypewriterMode,
-    isFocusMode
+    isFocusMode,
+    setWordCount
   } = useStore();
 
   const lastSavedContent = useRef('');
@@ -46,12 +51,18 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
       }),
       TextAlign.configure({ types: ['heading', 'paragraph'] }),
       Placeholder.configure({ placeholder: 'Start writing your story...' }),
+      Table.configure({
+        resizable: true,
+      }),
+      TableRow,
+      TableHeader,
+      TableCell,
     ],
     content: '',
     editorProps: {
       attributes: {
-        class: 'prose prose-lg prose-stone dark:prose-invert focus:outline-none max-w-none min-h-[70vh] prose-img:rounded-xl prose-headings:font-serif',
-        style: `font-family: "${fontFamily}", serif; font-size: ${fontSize}px; line-height: 1.8;`,
+        class: 'prose prose-lg prose-slate dark:prose-invert focus:outline-none max-w-none min-h-[50vh] prose-img:rounded-xl prose-headings:font-medium prose-p:leading-relaxed prose-a:no-underline hover:prose-a:underline',
+        style: `font-family: "${fontFamily}", sans-serif; font-size: ${fontSize}px;`,
       },
     },
   });
@@ -113,33 +124,52 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
     };
     
     loadContent();
-  }, [editor, fileId, items]);
+  }, [editor, fileId]);
 
   // Debounced save function
-  const saveContent = useCallback((content) => {
-    if (!fileId) return;
+  const saveContent = useCallback(() => {
+    if (!fileId || !editor) return;
     
     // Clear pending save
     if (saveTimeoutRef.current) {
       clearTimeout(saveTimeoutRef.current);
     }
     
-    // Debounce: save after 500ms of no typing
+    // Debounce: save after 1000ms of no typing (increased for better perf)
     saveTimeoutRef.current = setTimeout(() => {
-      if (content !== lastSavedContent.current) {
+      const content = editor.getJSON();
+      // Simple equality check might fail for objects, but that's okay, we'll save.
+      // Ideally should check distinctness but JSON generation is the heavy part we moved here.
+      if (content) {
         updateItemContent(fileId, content);
         lastSavedContent.current = content;
       }
-    }, 500);
-  }, [fileId, updateItemContent]);
+    }, 1000);
+  }, [fileId, editor, updateItemContent]);
+  
+  // Debounced Word Count
+  const updateWordCount = useCallback(() => {
+    if (!editor) return;
+    const text = editor.getText();
+    const words = text.trim().split(/\s+/).filter(w => w.length > 0).length;
+    setWordCount(words);
+  }, [editor, setWordCount]);
+  
+  // Debounce ref for word count
+  const wordCountTimeoutRef = useRef(null);
+  
+  const debouncedUpdateWordCount = useCallback(() => {
+     if (wordCountTimeoutRef.current) clearTimeout(wordCountTimeoutRef.current);
+     wordCountTimeoutRef.current = setTimeout(updateWordCount, 1000);
+  }, [updateWordCount]);
 
   // Listen for editor updates
   useEffect(() => {
     if (!editor) return;
     
     const handleUpdate = () => {
-      const content = editor.getHTML();
-      saveContent(content);
+      saveContent();
+      debouncedUpdateWordCount();
     };
 
     editor.on('update', handleUpdate);
@@ -153,27 +183,43 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
   }, [editor, saveContent]);
 
   // Typewriter mode scroll effect
+  // Typewriter mode scroll effect - Optimized with rAF
   useEffect(() => {
     if (!editor || !isTypewriterMode || !editorContainerRef.current) return;
 
+    let rafId;
+
     const handleSelectionUpdate = () => {
-      const { view } = editor;
-      const { from } = view.state.selection;
-      const coords = view.coordsAtPos(from);
-      const container = editorContainerRef.current;
+      if (rafId) cancelAnimationFrame(rafId);
       
-      if (container && coords) {
-        const containerRect = container.getBoundingClientRect();
-        const targetY = containerRect.height / 2;
-        const currentY = coords.top - containerRect.top;
-        const scrollDiff = currentY - targetY;
+      rafId = requestAnimationFrame(() => {
+        const { view } = editor;
+        const { from } = view.state.selection;
         
-        container.scrollBy({ top: scrollDiff, behavior: 'smooth' });
-      }
+        // Safety check if view is still valid
+        if (!view || !view.dom) return;
+
+        const coords = view.coordsAtPos(from);
+        const container = editorContainerRef.current;
+        
+        if (container && coords) {
+          const containerRect = container.getBoundingClientRect();
+          const targetY = containerRect.height / 2;
+          const currentY = coords.top - containerRect.top;
+          const scrollDiff = currentY - targetY;
+          
+          if (Math.abs(scrollDiff) > 5) { // Threshold to prevent micro-jitters
+             container.scrollBy({ top: scrollDiff, behavior: 'smooth' });
+          }
+        }
+      });
     };
 
     editor.on('selectionUpdate', handleSelectionUpdate);
-    return () => editor.off('selectionUpdate', handleSelectionUpdate);
+    return () => {
+        editor.off('selectionUpdate', handleSelectionUpdate);
+        if (rafId) cancelAnimationFrame(rafId);
+    };
   }, [editor, isTypewriterMode]);
 
   if (!editor) return null;

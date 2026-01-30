@@ -1,7 +1,8 @@
-import React, { useEffect, useState, useCallback, useRef} from 'react';
-import CreateItemModal from './components/ui/CreateItemModal';
-import DeleteConfirmationModal from './components/ui/DeleteConfirmationModal';
-import WelcomeScreen from './components/WelcomeScreen';
+import { Suspense, lazy, useRef, useEffect, useState, useCallback } from 'react';
+// Lazy load non-critical modals
+const CreateItemModal = lazy(() => import('./components/ui/CreateItemModal'));
+const DeleteConfirmationModal = lazy(() => import('./components/ui/DeleteConfirmationModal'));
+const WelcomeScreen = lazy(() => import('./components/WelcomeScreen'));
 
 import Binder from './components/layout/Binder';
 import StoryBible from './components/layout/StoryBible';
@@ -81,13 +82,19 @@ const App = () => {
 
   // If no project is loaded, show welcome screen
   if (!isProjectLoaded) {
-    return <WelcomeScreen />;
+    return (
+      <Suspense fallback={<div className="h-screen w-full bg-neutral-900"/>}>
+        <WelcomeScreen />
+      </Suspense>
+    );
   }
 
   return (
-    <div className="flex h-screen w-full bg-[#FAFAFA] dark:bg-neutral-900 text-gray-800 dark:text-gray-100 font-sans overflow-hidden relative">
-      <CreateItemModal />
-      <DeleteConfirmationModal />
+    <div className="flex h-screen w-full bg-[var(--color-notion-bg)] dark:bg-[var(--color-notion-dark-bg)] text-[var(--color-notion-text)] dark:text-[var(--color-notion-dark-text)] font-sans overflow-hidden relative">
+      <Suspense fallback={null}>
+        <CreateItemModal />
+        <DeleteConfirmationModal />
+      </Suspense>
       
       {/* Overlay for sidebars in compact/split view */}
       {showOverlay && (

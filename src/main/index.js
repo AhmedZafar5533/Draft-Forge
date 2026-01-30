@@ -6,6 +6,7 @@ import icon from '../../resources/icon.png?asset'
 // Import services
 import { initDatabase, getRecentProjects, addRecentProject, removeRecentProject, closeDatabase } from './services/database.js'
 import * as fileManager from './services/fileManager.js'
+import { startWatcher, stopWatcher } from './services/watcherService.js'
 
 // Store current project path in memory
 let currentProjectPath = null;
@@ -44,6 +45,23 @@ function createWindow() {
   }
 }
 
+// Helper to notify renderer
+const broadcastUpdate = (channel, data) => {
+  const windows = BrowserWindow.getAllWindows();
+  windows.forEach(w => w.webContents.send(channel, data));
+};
+
+// Handle Watcher Updates
+const onWatcherUpdate = ({ type, filePath, projectPath }) => {
+  if (currentManifest && currentProjectPath === projectPath) {
+    const result = fileManager.handleExternalChange(currentProjectPath, currentManifest, type, filePath);
+    if (result.success && !result.noop) {
+      // Notify renderer to reload manifest
+      broadcastUpdate('project:updated', currentManifest.tree);
+    }
+  }
+};
+
 // Register IPC handlers
 function registerIPCHandlers() {
   // ============================================
@@ -62,6 +80,7 @@ function registerIPCHandlers() {
       currentProjectPath = path;
       currentManifest = result.manifest;
       addRecentProject(name, path);
+      startWatcher(path, onWatcherUpdate);
     }
     return result;
   });
@@ -73,6 +92,7 @@ function registerIPCHandlers() {
       currentProjectPath = path;
       currentManifest = result.manifest;
       addRecentProject(result.manifest.name, path);
+      startWatcher(path, onWatcherUpdate);
     }
     return result;
   });
@@ -89,6 +109,7 @@ function registerIPCHandlers() {
   ipcMain.handle('project:close', async () => {
     currentProjectPath = null;
     currentManifest = null;
+    stopWatcher();
     return { success: true };
   });
 
@@ -136,11 +157,11 @@ function registerIPCHandlers() {
   });
 
   // Create folder
-  ipcMain.handle('folder:create', async (event, { parentId, name }) => {
+  ipcMain.handle('folder:create', async (event, { parentId, name, icon }) => {
     if (!currentProjectPath || !currentManifest) {
       return { success: false, error: 'No project loaded' };
     }
-    return fileManager.createFolder(currentProjectPath, currentManifest, parentId, name);
+    return fileManager.createFolder(currentProjectPath, currentManifest, parentId, name, icon);
   });
 
   // Read file content

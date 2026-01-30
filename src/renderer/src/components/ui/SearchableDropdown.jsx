@@ -106,7 +106,7 @@ const SearchableDropdown = ({
           />
         ) : (
           <span className="truncate text-sm">
-            {renderValue ? renderValue(selectedOption) : selectedOption?.label}
+            {renderValue ? renderValue(selectedOption) : (selectedOption?.label || placeholder)}
           </span>
         )}
         <ChevronDown size={12} className={`transition-transform duration-200 flex-shrink-0 ${isOpen ? 'rotate-180' : ''}`} />
