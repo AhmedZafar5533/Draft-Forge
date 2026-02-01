@@ -7,7 +7,7 @@ import {
   FileText, FolderOpen, Save, Search, Settings, Upload,
   Keyboard, Eye, Crosshair, PenLine,
   FolderInput, FolderPlus, FilePlus, StickyNote, Table,
-  ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Trash2
+  ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Trash2, Clock
 } from 'lucide-react';
 import LinkModal from '../ui/LinkModal';
 import SearchableDropdown from '../ui/SearchableDropdown';
@@ -108,6 +108,8 @@ const UnifiedToolbar = ({ editor }) => {
     fontSize: globalFontSize,
     fontFamily: globalFontFamily,
     selectedItemId, items,
+    toggleSnapshotSidebar, isSnapshotSidebarOpen,
+    activeSnapshot, closeSnapshotView
   } = useStore();
 
   // Project store for project management
@@ -346,101 +348,93 @@ const UnifiedToolbar = ({ editor }) => {
     </div>
   );
 
-  // EDITOR TAB - Formatting with stacked layout for less clutter
-  // EDITOR TAB
+  // EDITOR TAB - Formatting with organized layout
   const renderEditorTab = () => (
-    <div className="flex flex-col w-full gap-2">
-      {/* Top Row: History, Fonts, Styling */}
-      <div className="flex items-center gap-2 flex-wrap">
-        
-        {/* History */}
-        <div className="flex items-center gap-0.5 p-1 bg-gray-50 dark:bg-neutral-700/50 rounded-lg">
-           <IconButton icon={Undo} onClick={() => editor?.chain().focus().undo().run()} isDisabled={!editor?.can().undo()} title="Undo" size={16} />
-           <IconButton icon={Redo} onClick={() => editor?.chain().focus().redo().run()} isDisabled={!editor?.can().redo()} title="Redo" size={16} />
-        </div>
-
-        {/* Font Controls */}
-        <div className="flex items-center gap-1">
-          <SearchableDropdown
-            value={fontFamily}
-            options={FONT_FAMILIES}
-            onChange={applyFontFamily}
-            width="w-32"
-            placeholder="Font..."
-            renderOption={(opt) => <span style={{ fontFamily: opt.value }}>{opt.label}</span>}
-            renderValue={(opt) => <span style={{ fontFamily: opt?.value }}>{opt?.label}</span>}
-          />
-          <SearchableDropdown
-            value={fontSize}
-            options={FONT_SIZES}
-            onChange={applyFontSize}
-            width="w-16"
-            placeholder="Size"
-            allowCustom
-          />
-        </div>
-
-        <div className="w-px h-6 bg-gray-200 dark:bg-neutral-600" />
-
-        {/* Basic Styling */}
-        <div className="flex items-center gap-0.5 p-1 bg-gray-50 dark:bg-neutral-700/50 rounded-lg">
-          <IconButton icon={Bold} onClick={() => editor?.chain().focus().toggleBold().run()} isActive={editor?.isActive('bold')} title="Bold" size={16} />
-          <IconButton icon={Italic} onClick={() => editor?.chain().focus().toggleItalic().run()} isActive={editor?.isActive('italic')} title="Italic" size={16} />
-          <IconButton icon={Underline} onClick={() => editor?.chain().focus().toggleUnderline().run()} isActive={editor?.isActive('underline')} title="Underline" size={16} />
-          <IconButton icon={Strikethrough} onClick={() => editor?.chain().focus().toggleStrike().run()} isActive={editor?.isActive('strike')} title="Strike" size={16} />
-        </div>
-
-        {/* Headings */}
-        <div className="flex items-center gap-0.5 p-1 bg-gray-50 dark:bg-neutral-700/50 rounded-lg">
-          <IconButton icon={Heading1} onClick={() => editor?.chain().focus().toggleHeading({ level: 1 }).run()} isActive={editor?.isActive('heading', { level: 1 })} title="H1" size={16} />
-          <IconButton icon={Heading2} onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()} isActive={editor?.isActive('heading', { level: 2 })} title="H2" size={16} />
-          <IconButton icon={Heading3} onClick={() => editor?.chain().focus().toggleHeading({ level: 3 }).run()} isActive={editor?.isActive('heading', { level: 3 })} title="H3" size={16} />
-        </div>
+    <div className="flex items-center gap-2 flex-wrap w-full px-1">
+      {/* History */}
+      <div className="flex items-center gap-0.5 p-1 bg-gray-50 dark:bg-neutral-800/50 rounded-lg border border-gray-200 dark:border-neutral-700 shadow-sm">
+         <IconButton icon={Undo} onClick={() => editor?.chain().focus().undo().run()} isDisabled={!editor?.can().undo()} title="Undo" size={16} />
+         <IconButton icon={Redo} onClick={() => editor?.chain().focus().redo().run()} isDisabled={!editor?.can().redo()} title="Redo" size={16} />
+         <div className="w-px h-4 bg-gray-300 dark:bg-neutral-600 mx-1" />
+         <IconButton 
+            icon={Clock} 
+            onClick={() => {
+                if (activeSnapshot) closeSnapshotView();
+                toggleSnapshotSidebar();
+            }} 
+            isActive={isSnapshotSidebarOpen || !!activeSnapshot} 
+            title="Version History" 
+            size={16} 
+         />
       </div>
 
-      {/* Bottom Row: Align, Lists, Inserts */}
-      <div className="flex items-center gap-2 flex-wrap">
-        
-        {/* Alignment */}
-        <div className="flex items-center gap-0.5 p-1 bg-gray-50 dark:bg-neutral-700/50 rounded-lg">
-          <IconButton icon={AlignLeft} onClick={() => editor?.chain().focus().setTextAlign('left').run()} isActive={editor?.isActive({ textAlign: 'left' })} title="Left" size={16} />
-          <IconButton icon={AlignCenter} onClick={() => editor?.chain().focus().setTextAlign('center').run()} isActive={editor?.isActive({ textAlign: 'center' })} title="Center" size={16} />
-          <IconButton icon={AlignRight} onClick={() => editor?.chain().focus().setTextAlign('right').run()} isActive={editor?.isActive({ textAlign: 'right' })} title="Right" size={16} />
-        </div>
-
-        {/* Lists & Quote */}
-        <div className="flex items-center gap-0.5 p-1 bg-gray-50 dark:bg-neutral-700/50 rounded-lg">
-           <IconButton icon={List} onClick={() => editor?.chain().focus().toggleBulletList().run()} isActive={editor?.isActive('bulletList')} title="Bullet List" size={16} />
-           <IconButton icon={ListOrdered} onClick={() => editor?.chain().focus().toggleOrderedList().run()} isActive={editor?.isActive('orderedList')} title="Ordered List" size={16} />
-           <IconButton icon={Quote} onClick={() => editor?.chain().focus().toggleBlockquote().run()} isActive={editor?.isActive('blockquote')} title="Block Quote" size={16} />
-        </div>
-
-        <div className="w-px h-6 bg-gray-200 dark:bg-neutral-600" />
-
-        {/* Inserts */}
-        <div className="flex items-center gap-0.5 p-1 bg-gray-50 dark:bg-neutral-700/50 rounded-lg">
-           <IconButton icon={Table} onClick={() => editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} title="Table" size={16} />
-           <IconButton icon={Minus} onClick={() => editor?.chain().focus().setHorizontalRule().run()} title="Divider" size={16} />
-           <IconButton icon={LinkIcon} onClick={() => setShowLinkModal(true)} isActive={editor?.isActive('link')} title="Link" size={16} />
-           <IconButton icon={ImageIcon} onClick={() => fileInputRef.current?.click()} title="Image" size={16} />
-        </div>
-         
-         {/* Focus Mode */}
-        <ModeButton icon={Crosshair} label="Focus" onClick={toggleFocusMode} isActive={isFocusMode} title="Focus Mode" />
+      {/* Typography Group */}
+      <div className="flex items-center gap-1 p-1 bg-gray-50 dark:bg-neutral-800/50 rounded-lg border border-gray-200 dark:border-neutral-700 shadow-sm">
+        <SearchableDropdown
+          value={fontFamily}
+          options={FONT_FAMILIES}
+          onChange={applyFontFamily}
+          width="w-32"
+          placeholder="Font..."
+          renderOption={(opt) => <span style={{ fontFamily: opt.value }}>{opt.label}</span>}
+          renderValue={(opt) => <span style={{ fontFamily: opt?.value }}>{opt?.label}</span>}
+        />
+        <SearchableDropdown
+          value={fontSize}
+          options={FONT_SIZES}
+          onChange={applyFontSize}
+          width="w-16"
+          placeholder="Size"
+          allowCustom
+        />
+        <div className="w-px h-4 bg-gray-300 dark:bg-neutral-600 mx-1" />
+        <IconButton icon={Heading1} onClick={() => editor?.chain().focus().toggleHeading({ level: 1 }).run()} isActive={editor?.isActive('heading', { level: 1 })} title="H1" size={16} />
+        <IconButton icon={Heading2} onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()} isActive={editor?.isActive('heading', { level: 2 })} title="H2" size={16} />
+        <IconButton icon={Heading3} onClick={() => editor?.chain().focus().toggleHeading({ level: 3 }).run()} isActive={editor?.isActive('heading', { level: 3 })} title="H3" size={16} />
       </div>
 
-      {/* Conditional: Advanced Table Tools */}
+      {/* Formatting Group */}
+      <div className="flex items-center gap-0.5 p-1 bg-gray-50 dark:bg-neutral-800/50 rounded-lg border border-gray-200 dark:border-neutral-700 shadow-sm">
+        <IconButton icon={Bold} onClick={() => editor?.chain().focus().toggleBold().run()} isActive={editor?.isActive('bold')} title="Bold" size={16} />
+        <IconButton icon={Italic} onClick={() => editor?.chain().focus().toggleItalic().run()} isActive={editor?.isActive('italic')} title="Italic" size={16} />
+        <IconButton icon={Underline} onClick={() => editor?.chain().focus().toggleUnderline().run()} isActive={editor?.isActive('underline')} title="Underline" size={16} />
+        <IconButton icon={Strikethrough} onClick={() => editor?.chain().focus().toggleStrike().run()} isActive={editor?.isActive('strike')} title="Strike" size={16} />
+      </div>
+
+      {/* Paragraph Group */}
+      <div className="flex items-center gap-0.5 p-1 bg-gray-50 dark:bg-neutral-800/50 rounded-lg border border-gray-200 dark:border-neutral-700 shadow-sm">
+        <IconButton icon={AlignLeft} onClick={() => editor?.chain().focus().setTextAlign('left').run()} isActive={editor?.isActive({ textAlign: 'left' })} title="Left" size={16} />
+        <IconButton icon={AlignCenter} onClick={() => editor?.chain().focus().setTextAlign('center').run()} isActive={editor?.isActive({ textAlign: 'center' })} title="Center" size={16} />
+        <IconButton icon={AlignRight} onClick={() => editor?.chain().focus().setTextAlign('right').run()} isActive={editor?.isActive({ textAlign: 'right' })} title="Right" size={16} />
+        <div className="w-px h-4 bg-gray-300 dark:bg-neutral-600 mx-1" />
+        <IconButton icon={List} onClick={() => editor?.chain().focus().toggleBulletList().run()} isActive={editor?.isActive('bulletList')} title="Bullet List" size={16} />
+        <IconButton icon={ListOrdered} onClick={() => editor?.chain().focus().toggleOrderedList().run()} isActive={editor?.isActive('orderedList')} title="Ordered List" size={16} />
+        <IconButton icon={Quote} onClick={() => editor?.chain().focus().toggleBlockquote().run()} isActive={editor?.isActive('blockquote')} title="Block Quote" size={16} />
+      </div>
+
+      {/* Inserts Group */}
+      <div className="flex items-center gap-0.5 p-1 bg-gray-50 dark:bg-neutral-800/50 rounded-lg border border-gray-200 dark:border-neutral-700 shadow-sm">
+         <IconButton icon={LinkIcon} onClick={() => setShowLinkModal(true)} isActive={editor?.isActive('link')} title="Link" size={16} />
+         <IconButton icon={ImageIcon} onClick={() => fileInputRef.current?.click()} title="Image" size={16} />
+         <IconButton icon={Table} onClick={() => editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} title="Table" size={16} />
+         <IconButton icon={Minus} onClick={() => editor?.chain().focus().setHorizontalRule().run()} title="Divider" size={16} />
+      </div>
+       
+       {/* Focus Mode */}
+      <ModeButton icon={Crosshair} label="Focus" onClick={toggleFocusMode} isActive={isFocusMode} title="Focus Mode" />
+
+      {/* Conditional: Advanced Table Tools (Appears when table selected) */}
       {editor && editor.isActive('table') && (
-        <div className="flex items-center gap-2 flex-wrap p-1 bg-blue-50 dark:bg-blue-900/20 rounded-lg border border-blue-100 dark:border-blue-800 animate-in fade-in slide-in-from-top-2">
-            <span className="text-xs font-semibold text-blue-600 dark:text-blue-300 px-1">Table:</span>
+        <div className="flex items-center gap-1 p-1 bg-blue-50 dark:bg-blue-900/20 rounded-lg border border-blue-200 dark:border-blue-800 animate-in fade-in slide-in-from-top-2 ml-2">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400 px-1">Table</span>
              <IconButton icon={ArrowUp} onClick={() => editor.chain().focus().addRowBefore().run()} title="Add Row Above" size={14} />
              <IconButton icon={ArrowDown} onClick={() => editor.chain().focus().addRowAfter().run()} title="Add Row Below" size={14} />
              <IconButton icon={Trash2} onClick={() => editor.chain().focus().deleteRow().run()} title="Delete Row" size={14} className="text-red-500 hover:bg-red-50 dark:hover:bg-red-900/50" />
-             <div className="w-px h-4 bg-blue-200 dark:bg-blue-700" />
+             <div className="w-px h-4 bg-blue-200 dark:bg-blue-700 mx-0.5" />
              <IconButton icon={ArrowLeft} onClick={() => editor.chain().focus().addColumnBefore().run()} title="Add Col Left" size={14} />
              <IconButton icon={ArrowRight} onClick={() => editor.chain().focus().addColumnAfter().run()} title="Add Col Right" size={14} />
              <IconButton icon={Trash2} onClick={() => editor.chain().focus().deleteColumn().run()} title="Delete Col" size={14} className="text-red-500 hover:bg-red-50 dark:hover:bg-red-900/50" />
-             <div className="w-px h-4 bg-blue-200 dark:bg-blue-700" />
+             <div className="w-px h-4 bg-blue-200 dark:bg-blue-700 mx-0.5" />
              <IconButton icon={Trash2} onClick={() => editor.chain().focus().deleteTable().run()} title="Delete Table" size={14} className="text-red-600 hover:bg-red-100 dark:hover:bg-red-900/50" />
         </div>
       )}

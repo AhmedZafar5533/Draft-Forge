@@ -1,12 +1,14 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { createFileSystemSlice } from './slices/createFileSystemSlice';
+import { createSnapshotSlice } from './slices/createSnapshotSlice';
 
 export const useStore = create(
   persist(
     (set, get) => ({
       // Combine Slices
       ...createFileSystemSlice(set, get),
+    ...createSnapshotSlice(set, get),
 
       // UI States
       isBibleOpen: true,

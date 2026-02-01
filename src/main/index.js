@@ -7,6 +7,7 @@ import icon from '../../resources/icon.png?asset'
 import { initDatabase, getRecentProjects, addRecentProject, removeRecentProject, closeDatabase } from './services/database.js'
 import * as fileManager from './services/fileManager.js'
 import { startWatcher, stopWatcher } from './services/watcherService.js'
+import snapshotManager from './services/snapshotManager.js';
 
 // Store current project path in memory
 let currentProjectPath = null;
@@ -177,15 +178,14 @@ function registerIPCHandlers() {
   });
 
   // Write file content
-  ipcMain.handle('file:write', async (event, { itemId, content }) => {
+  ipcMain.handle('file:write', async (event, { fileId, content, options }) => {
     if (!currentProjectPath || !currentManifest) {
       return { success: false, error: 'No project loaded' };
     }
-    const item = currentManifest.tree[itemId];
-    if (!item) {
-      return { success: false, error: 'Item not found' };
-    }
-    return fileManager.writeFile(currentProjectPath, item, content);
+    const item = currentManifest.tree[fileId];
+    if (!item) return { success: false, error: 'File item not found' };
+    
+    return fileManager.writeFile(currentProjectPath, item, content, options);
   });
 
   // Delete item
@@ -236,6 +236,37 @@ function registerIPCHandlers() {
     }
     currentManifest.tree = tree;
     return fileManager.saveProject(currentProjectPath, currentManifest);
+  });
+
+  // ============================================
+  // SNAPSHOT HANDLERS
+  // ============================================
+  
+  // Note: snapshotManager imported at top level
+
+  ipcMain.handle('snapshot:saveDiff', async (event, { fileId, content }) => {
+    if (!currentProjectPath) return { success: false, error: 'No project' };
+    return snapshotManager.saveDiff(currentProjectPath, fileId, content);
+  });
+  
+  ipcMain.handle('snapshot:list', async (event, { fileId }) => {
+    if (!currentProjectPath) return [];
+    return snapshotManager.getSnapshots(currentProjectPath, fileId);
+  });
+
+  ipcMain.handle('snapshot:create', async (event, { fileId, content, label, isManual }) => {
+    if (!currentProjectPath) return { success: false, error: 'No project loaded' };
+    return snapshotManager.createSnapshot(currentProjectPath, fileId, content, label, isManual || false);
+  });
+
+  ipcMain.handle('snapshot:get', async (event, { fileId, snapshotId }) => {
+    if (!currentProjectPath) return { success: false, error: 'No project loaded' };
+    return snapshotManager.getSnapshotContent(currentProjectPath, fileId, snapshotId);
+  });
+
+  ipcMain.handle('snapshot:prune', async (event, { fileId }) => {
+    if (!currentProjectPath) return { success: false, error: 'No project loaded' };
+    return snapshotManager.pruneDuplicates(currentProjectPath, fileId);
   });
 
   console.log('[IPC] All handlers registered');

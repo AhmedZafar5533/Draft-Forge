@@ -25,7 +25,7 @@ const api = {
   file: {
     create: (parentId, name) => ipcRenderer.invoke('file:create', { parentId, name }),
     read: (itemId) => ipcRenderer.invoke('file:read', { itemId }),
-    write: (itemId, content) => ipcRenderer.invoke('file:write', { itemId, content }),
+    write: (fileId, content, options) => ipcRenderer.invoke('file:write', { fileId, content, options }),
   },
 
   // Note operations
@@ -35,7 +35,16 @@ const api = {
 
   // Folder operations
   folder: {
-    create: (parentId, name) => ipcRenderer.invoke('folder:create', { parentId, name }),
+    create: (parentId, name, icon) => ipcRenderer.invoke('folder:create', { parentId, name, icon }),
+  },
+
+  // Snapshot operations
+  snapshot: {
+    list: (fileId) => ipcRenderer.invoke('snapshot:list', { fileId }),
+    create: (fileId, content, label, isManual) => ipcRenderer.invoke('snapshot:create', { fileId, content, label, isManual }),
+    saveDiff: (fileId, content) => ipcRenderer.invoke('snapshot:saveDiff', { fileId, content }),
+    get: (fileId, snapshotId) => ipcRenderer.invoke('snapshot:get', { fileId, snapshotId }),
+    prune: (fileId) => ipcRenderer.invoke('snapshot:prune', { fileId }),
   },
 
   // Item operations (common to files, notes, folders)

@@ -64,7 +64,9 @@ export const createFileSystemSlice = (set, get) => ({
       } else if (type === 'note') {
         result = await window.api.note.create(parentId, name, 'low');
       } else if (type === 'folder') {
-        result = await window.api.folder.create(parentId, name, icon);
+        const iconToUse = icon || 'folder';
+        console.log('[Slice] creating folder with icon:', iconToUse);
+        result = await window.api.folder.create(parentId, name, iconToUse);
       }
 
       if (result?.success) {

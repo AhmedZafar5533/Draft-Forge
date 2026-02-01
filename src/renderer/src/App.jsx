@@ -6,6 +6,7 @@ const WelcomeScreen = lazy(() => import('./components/WelcomeScreen'));
 
 import Binder from './components/layout/Binder';
 import StoryBible from './components/layout/StoryBible';
+import VersionHistorySidebar from './components/layout/VersionHistorySidebar';
 import StatusBar from './components/layout/StatusBar';
 import UnifiedToolbar from './components/editor/UnifiedToolbar';
 import TabBar from './components/editor/TabBar';
@@ -20,7 +21,8 @@ const App = () => {
     setWindowWidth, closeAllSidebars,
     activeTabId, isSplitView, splitTabs, activeSplitPane, setActiveSplitPane,
     splitPaneRatio, setSplitPaneRatio,
-    loadItemsFromManifest
+    loadItemsFromManifest,
+    isSnapshotSidebarOpen
   } = useStore();
 
   const isResizingApp = useRef(false); // Ref for resizing splitter
@@ -164,8 +166,8 @@ const App = () => {
 
         <StatusBar />
       </main>
-
-      <StoryBible />
+      
+      {isSnapshotSidebarOpen ? <VersionHistorySidebar /> : <StoryBible />}
     </div>
   );
 };

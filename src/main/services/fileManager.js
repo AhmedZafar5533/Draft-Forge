@@ -15,6 +15,7 @@ import {
   rmSync
 } from 'fs';
 import { jsonToDocx, docxToHtml } from './docxService.js';
+import snapshotManager from './snapshotManager.js';
 import { webContents } from 'electron'; 
 
 // Helper: Find item by file path
@@ -424,12 +425,16 @@ export const readFile = async (projectPath, item) => {
 };
 
 /**
- * Write file content - JSON Cache + DOCX Canonical
+ * Write file content
+ * Now treats DOCX as canonical if applicable, but writes via JSON cache.
  */
-export const writeFile = async (projectPath, item, content) => {
+export const writeFile = async (projectPath, item, content, options = {}) => {
   try {
-    if (!item.filePath) return { success: false, error: 'No file path' };
+    if (!item.filePath) {
+      return { success: false, error: 'Item has no file path' };
+    }
     const fullPath = join(projectPath, item.filePath);
+    const { isRestore } = options;
 
     // 1. Legacy (.html/.json) - Write as is
     if (!item.filePath.endsWith('.docx')) {
@@ -458,6 +463,12 @@ export const writeFile = async (projectPath, item, content) => {
         jsonObject = content;
         jsonString = JSON.stringify(content);
       }
+
+      // --- SNAPSHOT CHECK REMOVED ---
+      // We rely on the frontend/renderer to explicitly call createSnapshot() based on its own
+      // logic (char count, time elapsed, idle). 
+      // Auto-triggering here on every save causes duplicate snapshots because "Save File" is frequent.
+
       
       // Save Canonical (DOCX) - Write FIRST
       try {
@@ -535,6 +546,13 @@ export const deleteItem = (projectPath, manifest, itemId) => {
              console.error('Failed to delete TXT backup:', e);
            }
         }
+      }
+
+      // 4. Delete Version History (Snapshots)
+      try {
+        snapshotManager.deleteSnapshots(projectPath, itemId);
+      } catch (e) {
+        console.error('[FileManager] Failed to delete snapshots:', e);
       }
     }
 
