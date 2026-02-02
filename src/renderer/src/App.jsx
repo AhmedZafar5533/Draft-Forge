@@ -1,94 +1,104 @@
-import { Suspense, lazy, useRef, useEffect, useState, useCallback } from 'react';
+import { Suspense, lazy, useRef, useEffect, useState, useCallback } from 'react'
 // Lazy load non-critical modals
-const CreateItemModal = lazy(() => import('./components/ui/CreateItemModal'));
-const DeleteConfirmationModal = lazy(() => import('./components/ui/DeleteConfirmationModal'));
-const WelcomeScreen = lazy(() => import('./components/WelcomeScreen'));
+const CreateItemModal = lazy(() => import('./components/ui/CreateItemModal'))
+const DeleteConfirmationModal = lazy(() => import('./components/ui/DeleteConfirmationModal'))
+const WelcomeScreen = lazy(() => import('./components/WelcomeScreen'))
 
-import Binder from './components/layout/Binder';
-import StoryBible from './components/layout/StoryBible';
-import VersionHistorySidebar from './components/layout/VersionHistorySidebar';
-import StatusBar from './components/layout/StatusBar';
-import UnifiedToolbar from './components/editor/UnifiedToolbar';
-import TabBar from './components/editor/TabBar';
-import EditorPane from './components/editor/EditorPane';
-import { useStore } from './store/store';
-import { useProjectStore } from './store/projectStore';
+import Binder from './components/layout/Binder'
+import StoryBible from './components/layout/StoryBible'
+import VersionHistorySidebar from './components/layout/VersionHistorySidebar'
+import StatusBar from './components/layout/StatusBar'
+import UnifiedToolbar from './components/editor/UnifiedToolbar'
+import TabBar from './components/editor/TabBar'
+import EditorPane from './components/editor/EditorPane'
+import { useStore } from './store/store'
+import { useProjectStore } from './store/projectStore'
 
 const App = () => {
-  const { 
+  const {
     theme,
-    isBinderOpen, isBibleOpen, windowWidth,
-    setWindowWidth, closeAllSidebars,
-    activeTabId, isSplitView, splitTabs, activeSplitPane, setActiveSplitPane,
-    splitPaneRatio, setSplitPaneRatio,
+    isBinderOpen,
+    isBibleOpen,
+    windowWidth,
+    setWindowWidth,
+    closeAllSidebars,
+    activeTabId,
+    isSplitView,
+    splitTabs,
+    activeSplitPane,
+    setActiveSplitPane,
+    splitPaneRatio,
+    setSplitPaneRatio,
     loadItemsFromManifest,
     isSnapshotSidebarOpen
-  } = useStore();
+  } = useStore()
 
-  const isResizingApp = useRef(false); // Ref for resizing splitter
+  const isResizingApp = useRef(false) // Ref for resizing splitter
 
   // Project state
-  const { isProjectLoaded, currentProject } = useProjectStore();
+  const { isProjectLoaded, currentProject } = useProjectStore()
 
   // Sync file system store with project manifest
   useEffect(() => {
     if (isProjectLoaded && currentProject?.manifest) {
-      loadItemsFromManifest(currentProject.manifest);
+      loadItemsFromManifest(currentProject.manifest)
     }
-  }, [isProjectLoaded, currentProject?.manifest, loadItemsFromManifest]);
+  }, [isProjectLoaded, currentProject?.manifest, loadItemsFromManifest])
 
   // Editor references for toolbar
-  const [leftEditor, setLeftEditor] = useState(null);
-  const [rightEditor, setRightEditor] = useState(null);
+  const [leftEditor, setLeftEditor] = useState(null)
+  const [rightEditor, setRightEditor] = useState(null)
 
   // Compact view threshold (900px) or split view - sidebars become overlays
-  const isCompactView = windowWidth < 900 || isSplitView;
+  const isCompactView = windowWidth < 900 || isSplitView
 
   // Handle continuous responsiveness
   useEffect(() => {
     const handleResize = () => {
-      setWindowWidth(window.innerWidth);
-    };
-    handleResize();
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, [setWindowWidth]);
+      setWindowWidth(window.innerWidth)
+    }
+    handleResize()
+    window.addEventListener('resize', handleResize)
+    return () => window.removeEventListener('resize', handleResize)
+  }, [setWindowWidth])
 
   // Apply theme class
   useEffect(() => {
-    const root = document.documentElement;
-    const applyTheme = (isDark) => root.classList.toggle('dark', isDark);
+    const root = document.documentElement
+    const applyTheme = (isDark) => root.classList.toggle('dark', isDark)
 
     if (theme === 'system') {
-      const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-      applyTheme(mediaQuery.matches);
-      const handler = (e) => applyTheme(e.matches);
-      mediaQuery.addEventListener('change', handler);
-      return () => mediaQuery.removeEventListener('change', handler);
+      const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
+      applyTheme(mediaQuery.matches)
+      const handler = (e) => applyTheme(e.matches)
+      mediaQuery.addEventListener('change', handler)
+      return () => mediaQuery.removeEventListener('change', handler)
     } else {
-      applyTheme(theme === 'dark');
+      applyTheme(theme === 'dark')
     }
-  }, [theme]);
+  }, [theme])
 
   // Determine which editor is active for the toolbar
-  const activeEditor = isSplitView 
-    ? (activeSplitPane === 'left' ? leftEditor : rightEditor)
-    : leftEditor;
+  const activeEditor = isSplitView
+    ? activeSplitPane === 'left'
+      ? leftEditor
+      : rightEditor
+    : leftEditor
 
   // Show overlay when sidebar is open in compact view
-  const showOverlay = isCompactView && (isBinderOpen || isBibleOpen);
+  const showOverlay = isCompactView && (isBinderOpen || isBibleOpen)
 
   // Callbacks for editor ready
-  const handleLeftEditorReady = useCallback((editor) => setLeftEditor(editor), []);
-  const handleRightEditorReady = useCallback((editor) => setRightEditor(editor), []);
+  const handleLeftEditorReady = useCallback((editor) => setLeftEditor(editor), [])
+  const handleRightEditorReady = useCallback((editor) => setRightEditor(editor), [])
 
   // If no project is loaded, show welcome screen
   if (!isProjectLoaded) {
     return (
-      <Suspense fallback={<div className="h-screen w-full bg-neutral-900"/>}>
+      <Suspense fallback={<div className="h-screen w-full bg-neutral-900" />}>
         <WelcomeScreen />
       </Suspense>
-    );
+    )
   }
 
   return (
@@ -97,10 +107,10 @@ const App = () => {
         <CreateItemModal />
         <DeleteConfirmationModal />
       </Suspense>
-      
+
       {/* Overlay for sidebars in compact/split view */}
       {showOverlay && (
-        <div 
+        <div
           className="fixed inset-0 bg-black/30 backdrop-blur-sm z-30"
           onClick={closeAllSidebars}
         />
@@ -111,27 +121,32 @@ const App = () => {
       {/* Main Content Area */}
       <main className="flex-1 flex flex-col relative min-w-0 bg-white dark:bg-neutral-800 shadow-xl shadow-gray-200/50 dark:shadow-black/30 z-10 border-x border-gray-100 dark:border-neutral-700 transition-all duration-300 ease-out">
         <UnifiedToolbar editor={activeEditor} />
-        <div className="flex-1 flex min-h-0 relative" 
+        <div
+          className="flex-1 flex min-h-0 relative"
           onMouseMove={(e) => {
             if (isResizingApp.current && isSplitView) {
-              e.preventDefault();
-              const container = e.currentTarget.getBoundingClientRect();
-              const newRatio = ((e.clientX - container.left) / container.width) * 100;
+              e.preventDefault()
+              const container = e.currentTarget.getBoundingClientRect()
+              const newRatio = ((e.clientX - container.left) / container.width) * 100
               // Limit ratio between 20% and 80%
-              if (newRatio >= 20 && newRatio <= 80) setSplitPaneRatio(newRatio);
+              if (newRatio >= 20 && newRatio <= 80) setSplitPaneRatio(newRatio)
             }
           }}
-          onMouseUp={() => { isResizingApp.current = false; }}
-          onMouseLeave={() => { isResizingApp.current = false; }}
+          onMouseUp={() => {
+            isResizingApp.current = false
+          }}
+          onMouseLeave={() => {
+            isResizingApp.current = false
+          }}
         >
           {/* Left/Main Pane */}
-          <div 
+          <div
             className={`flex flex-col min-w-0 ${isSplitView ? 'border-r border-gray-200 dark:border-neutral-700' : 'flex-1'}`}
             style={isSplitView ? { width: `${splitPaneRatio}%` } : {}}
             onClick={() => isSplitView && setActiveSplitPane('left')}
           >
             <TabBar pane={isSplitView ? 'left' : null} />
-            <EditorPane 
+            <EditorPane
               fileId={isSplitView ? splitTabs.left : activeTabId}
               isActive={!isSplitView || activeSplitPane === 'left'}
               onEditorReady={handleLeftEditorReady}
@@ -140,22 +155,25 @@ const App = () => {
 
           {/* Resizer Handle (Split View Only) */}
           {isSplitView && (
-            <div 
+            <div
               className="w-1 bg-transparent hover:bg-blue-400/50 active:bg-blue-500 cursor-col-resize absolute top-0 bottom-0 z-20 transition-colors"
               style={{ left: `${splitPaneRatio}%`, transform: 'translateX(-50%)' }}
-              onMouseDown={(e) => { e.preventDefault(); isResizingApp.current = true; }}
+              onMouseDown={(e) => {
+                e.preventDefault()
+                isResizingApp.current = true
+              }}
             />
           )}
 
           {/* Right Pane (Split View Only) */}
           {isSplitView && (
-            <div 
+            <div
               className="flex flex-col min-w-0"
               style={{ width: `${100 - splitPaneRatio}%` }}
               onClick={() => setActiveSplitPane('right')}
             >
               <TabBar pane="right" />
-              <EditorPane 
+              <EditorPane
                 fileId={splitTabs.right}
                 isActive={activeSplitPane === 'right'}
                 onEditorReady={handleRightEditorReady}
@@ -166,10 +184,10 @@ const App = () => {
 
         <StatusBar />
       </main>
-      
+
       {isSnapshotSidebarOpen ? <VersionHistorySidebar /> : <StoryBible />}
     </div>
-  );
-};
+  )
+}
 
-export default App;
+export default App

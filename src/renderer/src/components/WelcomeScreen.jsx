@@ -1,99 +1,102 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  FolderOpen, 
-  Plus, 
-  Clock, 
-  Trash2, 
-  ChevronRight, 
+import React, { useState, useEffect } from 'react'
+import {
+  FolderOpen,
+  Plus,
+  Clock,
+  Trash2,
+  ChevronRight,
   PenLine,
   BookOpen,
   Sparkles
-} from 'lucide-react';
-import { useProjectStore } from '../store/projectStore';
-import { useStore } from '../store/store';
+} from 'lucide-react'
+import { useProjectStore } from '../store/projectStore'
+import { useStore } from '../store/store'
+import Logo from '../assets/logo.svg'
 
 const WelcomeScreen = () => {
-  const { 
-    recentProjects, 
-    isLoading, 
+  const {
+    recentProjects,
+    isLoading,
     error,
-    loadRecentProjects, 
-    createProject, 
+    loadRecentProjects,
+    createProject,
     openProject,
     openProjectWithDialog,
     removeFromRecentProjects,
     clearError
-  } = useProjectStore();
+  } = useProjectStore()
 
-  const { theme } = useStore();
+  const { theme } = useStore()
 
-  const [newProjectName, setNewProjectName] = useState('');
-  const [showNewProjectInput, setShowNewProjectInput] = useState(false);
+  const [newProjectName, setNewProjectName] = useState('')
+  const [showNewProjectInput, setShowNewProjectInput] = useState(false)
 
   useEffect(() => {
-    loadRecentProjects();
-  }, [loadRecentProjects]);
+    loadRecentProjects()
+  }, [loadRecentProjects])
 
   // Apply theme class (same as App.jsx)
   useEffect(() => {
-    const root = document.documentElement;
-    const applyTheme = (isDark) => root.classList.toggle('dark', isDark);
+    const root = document.documentElement
+    const applyTheme = (isDark) => root.classList.toggle('dark', isDark)
 
     if (theme === 'system') {
-      const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-      applyTheme(mediaQuery.matches);
-      const handler = (e) => applyTheme(e.matches);
-      mediaQuery.addEventListener('change', handler);
-      return () => mediaQuery.removeEventListener('change', handler);
+      const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
+      applyTheme(mediaQuery.matches)
+      const handler = (e) => applyTheme(e.matches)
+      mediaQuery.addEventListener('change', handler)
+      return () => mediaQuery.removeEventListener('change', handler)
     } else {
-      applyTheme(theme === 'dark');
+      applyTheme(theme === 'dark')
     }
-  }, [theme]);
+  }, [theme])
 
   const handleCreateProject = async () => {
-    if (!newProjectName.trim()) return;
-    
-    const result = await createProject(newProjectName.trim());
+    if (!newProjectName.trim()) return
+
+    const result = await createProject(newProjectName.trim())
     if (result.success) {
-      setNewProjectName('');
-      setShowNewProjectInput(false);
+      setNewProjectName('')
+      setShowNewProjectInput(false)
     }
-  };
+  }
 
   const handleOpenRecent = async (path) => {
-    await openProject(path);
-  };
+    await openProject(path)
+  }
 
   const handleRemoveRecent = async (e, path) => {
-    e.stopPropagation();
-    await removeFromRecentProjects(path);
-  };
+    e.stopPropagation()
+    await removeFromRecentProjects(path)
+  }
 
   const formatDate = (dateString) => {
-    const date = new Date(dateString);
-    const now = new Date();
-    const diff = now - date;
-    
-    const minutes = Math.floor(diff / 60000);
-    const hours = Math.floor(diff / 3600000);
-    const days = Math.floor(diff / 86400000);
-    
-    if (minutes < 1) return 'Just now';
-    if (minutes < 60) return `${minutes}m ago`;
-    if (hours < 24) return `${hours}h ago`;
-    if (days < 7) return `${days}d ago`;
-    
-    return date.toLocaleDateString();
-  };
+    const date = new Date(dateString)
+    const now = new Date()
+    const diff = now - date
+
+    const minutes = Math.floor(diff / 60000)
+    const hours = Math.floor(diff / 3600000)
+    const days = Math.floor(diff / 86400000)
+
+    if (minutes < 1) return 'Just now'
+    if (minutes < 60) return `${minutes}m ago`
+    if (hours < 24) return `${hours}h ago`
+    if (days < 7) return `${days}d ago`
+
+    return date.toLocaleDateString()
+  }
 
   return (
     <div className="min-h-screen bg-[#FAFAFA] dark:bg-neutral-900 flex items-center justify-center p-8">
       <div className="w-full max-w-2xl">
         {/* Header */}
         <div className="text-center mb-10">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-gray-700 to-gray-900 dark:from-neutral-600 dark:to-neutral-800 rounded-2xl shadow-lg mb-5">
-            <PenLine size={32} className="text-white" />
-          </div>
+          <img
+            src={Logo}
+            alt="Zen Writer Logo"
+            className="w-24 h-24 mb-5 mx-auto hover:scale-105 transition-transform duration-500 drop-shadow-2xl"
+          />
           <h1 className="text-3xl font-semibold text-gray-800 dark:text-white mb-2 font-serif">
             Zen Writer
           </h1>
@@ -106,7 +109,12 @@ const WelcomeScreen = () => {
         {error && (
           <div className="mb-5 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-xl text-red-700 dark:text-red-300 text-sm flex items-center justify-between">
             <span>{error}</span>
-            <button onClick={clearError} className="text-red-500 hover:text-red-700 text-lg leading-none">×</button>
+            <button
+              onClick={clearError}
+              className="text-red-500 hover:text-red-700 text-lg leading-none"
+            >
+              ×
+            </button>
           </div>
         )}
 
@@ -150,7 +158,9 @@ const WelcomeScreen = () => {
         {showNewProjectInput && (
           <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
             <div className="bg-white dark:bg-neutral-800 rounded-xl p-6 w-full max-w-sm shadow-2xl border border-gray-200 dark:border-neutral-700">
-              <h3 className="text-lg font-medium text-gray-800 dark:text-white mb-4">Create New Project</h3>
+              <h3 className="text-lg font-medium text-gray-800 dark:text-white mb-4">
+                Create New Project
+              </h3>
               <input
                 type="text"
                 value={newProjectName}
@@ -159,8 +169,8 @@ const WelcomeScreen = () => {
                 className="w-full px-4 py-2.5 bg-gray-50 dark:bg-neutral-700 border border-gray-200 dark:border-neutral-600 rounded-lg text-gray-800 dark:text-white placeholder-gray-400 dark:placeholder-neutral-400 focus:outline-none focus:ring-2 focus:ring-gray-400 dark:focus:ring-neutral-500 mb-4 text-sm"
                 autoFocus
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleCreateProject();
-                  if (e.key === 'Escape') setShowNewProjectInput(false);
+                  if (e.key === 'Enter') handleCreateProject()
+                  if (e.key === 'Escape') setShowNewProjectInput(false)
                 }}
               />
               <div className="flex gap-3 justify-end">
@@ -199,7 +209,9 @@ const WelcomeScreen = () => {
             <div className="p-8 text-center">
               <Sparkles size={32} className="mx-auto text-gray-300 dark:text-neutral-600 mb-3" />
               <p className="text-gray-500 dark:text-neutral-400 text-sm">No recent projects</p>
-              <p className="text-xs text-gray-400 dark:text-neutral-500 mt-1">Create a new project to get started</p>
+              <p className="text-xs text-gray-400 dark:text-neutral-500 mt-1">
+                Create a new project to get started
+              </p>
             </div>
           ) : (
             <div className="divide-y divide-gray-100 dark:divide-neutral-700">
@@ -245,7 +257,7 @@ const WelcomeScreen = () => {
         </div>
       </div>
     </div>
-  );
-};
+  )
+}
 
-export default WelcomeScreen;
+export default WelcomeScreen

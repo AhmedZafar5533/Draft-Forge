@@ -12,48 +12,53 @@ const api = {
     close: () => ipcRenderer.invoke('project:close'),
     removeRecent: (path) => ipcRenderer.invoke('project:removeRecent', { path }),
     getManifest: () => ipcRenderer.invoke('project:getManifest'),
-    updateTree: (tree) => ipcRenderer.invoke('project:updateTree', { tree }),
+    updateTree: (tree) => ipcRenderer.invoke('project:updateTree', { tree })
   },
 
   // Dialog operations
   dialog: {
     showOpenFolder: () => ipcRenderer.invoke('dialog:showOpenFolder'),
-    showSaveFolder: (defaultName) => ipcRenderer.invoke('dialog:showSaveFolder', { defaultName }),
+    showSaveFolder: (defaultName) => ipcRenderer.invoke('dialog:showSaveFolder', { defaultName })
   },
 
   // File operations
   file: {
     create: (parentId, name) => ipcRenderer.invoke('file:create', { parentId, name }),
     read: (itemId) => ipcRenderer.invoke('file:read', { itemId }),
-    write: (fileId, content, options) => ipcRenderer.invoke('file:write', { fileId, content, options }),
+    write: (fileId, content, options) =>
+      ipcRenderer.invoke('file:write', { fileId, content, options })
   },
 
   // Note operations
   note: {
-    create: (parentId, name, priority) => ipcRenderer.invoke('note:create', { parentId, name, priority }),
+    create: (parentId, name, priority) =>
+      ipcRenderer.invoke('note:create', { parentId, name, priority })
   },
 
   // Folder operations
   folder: {
-    create: (parentId, name, icon) => ipcRenderer.invoke('folder:create', { parentId, name, icon }),
+    create: (parentId, name, icon) => ipcRenderer.invoke('folder:create', { parentId, name, icon })
   },
 
   // Snapshot operations
   snapshot: {
     list: (fileId) => ipcRenderer.invoke('snapshot:list', { fileId }),
-    create: (fileId, content, label, isManual) => ipcRenderer.invoke('snapshot:create', { fileId, content, label, isManual }),
+    create: (fileId, content, label, isManual) =>
+      ipcRenderer.invoke('snapshot:create', { fileId, content, label, isManual }),
     saveDiff: (fileId, content) => ipcRenderer.invoke('snapshot:saveDiff', { fileId, content }),
     get: (fileId, snapshotId) => ipcRenderer.invoke('snapshot:get', { fileId, snapshotId }),
-    prune: (fileId) => ipcRenderer.invoke('snapshot:prune', { fileId }),
+    prune: (fileId) => ipcRenderer.invoke('snapshot:prune', { fileId })
   },
 
   // Item operations (common to files, notes, folders)
   item: {
     delete: (itemId) => ipcRenderer.invoke('item:delete', { itemId }),
     rename: (itemId, newName) => ipcRenderer.invoke('item:rename', { itemId, newName }),
-    move: (itemId, newParentId, newIndex) => ipcRenderer.invoke('item:move', { itemId, newParentId, newIndex }),
-    updatePriority: (itemId, priority) => ipcRenderer.invoke('item:updatePriority', { itemId, priority }),
-  },
+    move: (itemId, newParentId, newIndex) =>
+      ipcRenderer.invoke('item:move', { itemId, newParentId, newIndex }),
+    updatePriority: (itemId, priority) =>
+      ipcRenderer.invoke('item:updatePriority', { itemId, priority })
+  }
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to

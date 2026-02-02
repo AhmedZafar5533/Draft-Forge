@@ -4,14 +4,20 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 
 // Import services
-import { initDatabase, getRecentProjects, addRecentProject, removeRecentProject, closeDatabase } from './services/database.js'
+import {
+  initDatabase,
+  getRecentProjects,
+  addRecentProject,
+  removeRecentProject,
+  closeDatabase
+} from './services/database.js'
 import * as fileManager from './services/fileManager.js'
 import { startWatcher, stopWatcher } from './services/watcherService.js'
-import snapshotManager from './services/snapshotManager.js';
+import snapshotManager from './services/snapshotManager.js'
 
 // Store current project path in memory
-let currentProjectPath = null;
-let currentManifest = null;
+let currentProjectPath = null
+let currentManifest = null
 
 function createWindow() {
   // Create the browser window.
@@ -20,7 +26,7 @@ function createWindow() {
     height: 670,
     show: false,
     autoHideMenuBar: true,
-    ...(process.platform === 'linux' ? { icon } : {}),
+    icon,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false
@@ -28,7 +34,7 @@ function createWindow() {
   })
 
   mainWindow.on('ready-to-show', () => {
-    mainWindow.maximize() 
+    mainWindow.maximize()
     mainWindow.show()
   })
 
@@ -48,20 +54,25 @@ function createWindow() {
 
 // Helper to notify renderer
 const broadcastUpdate = (channel, data) => {
-  const windows = BrowserWindow.getAllWindows();
-  windows.forEach(w => w.webContents.send(channel, data));
-};
+  const windows = BrowserWindow.getAllWindows()
+  windows.forEach((w) => w.webContents.send(channel, data))
+}
 
 // Handle Watcher Updates
 const onWatcherUpdate = ({ type, filePath, projectPath }) => {
   if (currentManifest && currentProjectPath === projectPath) {
-    const result = fileManager.handleExternalChange(currentProjectPath, currentManifest, type, filePath);
+    const result = fileManager.handleExternalChange(
+      currentProjectPath,
+      currentManifest,
+      type,
+      filePath
+    )
     if (result.success && !result.noop) {
       // Notify renderer to reload manifest
-      broadcastUpdate('project:updated', currentManifest.tree);
+      broadcastUpdate('project:updated', currentManifest.tree)
     }
   }
-};
+}
 
 // Register IPC handlers
 function registerIPCHandlers() {
@@ -71,56 +82,56 @@ function registerIPCHandlers() {
 
   // Get recent projects
   ipcMain.handle('project:getRecent', async () => {
-    return getRecentProjects();
-  });
+    return getRecentProjects()
+  })
 
   // Create new project
   ipcMain.handle('project:create', async (event, { path, name }) => {
-    const result = fileManager.createProject(path, name);
+    const result = fileManager.createProject(path, name)
     if (result.success) {
-      currentProjectPath = path;
-      currentManifest = result.manifest;
-      addRecentProject(name, path);
-      startWatcher(path, onWatcherUpdate);
+      currentProjectPath = path
+      currentManifest = result.manifest
+      addRecentProject(name, path)
+      startWatcher(path, onWatcherUpdate)
     }
-    return result;
-  });
+    return result
+  })
 
   // Open existing project
   ipcMain.handle('project:open', async (event, { path }) => {
-    const result = fileManager.openProject(path);
+    const result = fileManager.openProject(path)
     if (result.success) {
-      currentProjectPath = path;
-      currentManifest = result.manifest;
-      addRecentProject(result.manifest.name, path);
-      startWatcher(path, onWatcherUpdate);
+      currentProjectPath = path
+      currentManifest = result.manifest
+      addRecentProject(result.manifest.name, path)
+      startWatcher(path, onWatcherUpdate)
     }
-    return result;
-  });
+    return result
+  })
 
   // Save project manifest
   ipcMain.handle('project:save', async () => {
     if (!currentProjectPath || !currentManifest) {
-      return { success: false, error: 'No project loaded' };
+      return { success: false, error: 'No project loaded' }
     }
-    return fileManager.saveProject(currentProjectPath, currentManifest);
-  });
+    return fileManager.saveProject(currentProjectPath, currentManifest)
+  })
 
   // Close project
   ipcMain.handle('project:close', async () => {
-    currentProjectPath = null;
-    currentManifest = null;
-    stopWatcher();
-    return { success: true };
-  });
+    currentProjectPath = null
+    currentManifest = null
+    stopWatcher()
+    return { success: true }
+  })
 
   // Show folder picker dialog
   ipcMain.handle('dialog:showOpenFolder', async () => {
     const result = await dialog.showOpenDialog({
       properties: ['openDirectory', 'createDirectory']
-    });
-    return result.canceled ? null : result.filePaths[0];
-  });
+    })
+    return result.canceled ? null : result.filePaths[0]
+  })
 
   // Show save folder dialog (for new project)
   ipcMain.handle('dialog:showSaveFolder', async (event, { defaultName }) => {
@@ -128,14 +139,14 @@ function registerIPCHandlers() {
       title: 'Create New Project',
       defaultPath: defaultName || 'My Project',
       properties: ['createDirectory']
-    });
-    return result.canceled ? null : result.filePath;
-  });
+    })
+    return result.canceled ? null : result.filePath
+  })
 
   // Remove from recent projects
   ipcMain.handle('project:removeRecent', async (event, { path }) => {
-    return removeRecentProject(path);
-  });
+    return removeRecentProject(path)
+  })
 
   // ============================================
   // FILE HANDLERS
@@ -144,81 +155,81 @@ function registerIPCHandlers() {
   // Create file
   ipcMain.handle('file:create', async (event, { parentId, name }) => {
     if (!currentProjectPath || !currentManifest) {
-      return { success: false, error: 'No project loaded' };
+      return { success: false, error: 'No project loaded' }
     }
-    return fileManager.createFile(currentProjectPath, currentManifest, parentId, name);
-  });
+    return fileManager.createFile(currentProjectPath, currentManifest, parentId, name)
+  })
 
   // Create note
   ipcMain.handle('note:create', async (event, { parentId, name, priority }) => {
     if (!currentProjectPath || !currentManifest) {
-      return { success: false, error: 'No project loaded' };
+      return { success: false, error: 'No project loaded' }
     }
-    return fileManager.createNote(currentProjectPath, currentManifest, parentId, name, priority);
-  });
+    return fileManager.createNote(currentProjectPath, currentManifest, parentId, name, priority)
+  })
 
   // Create folder
   ipcMain.handle('folder:create', async (event, { parentId, name, icon }) => {
     if (!currentProjectPath || !currentManifest) {
-      return { success: false, error: 'No project loaded' };
+      return { success: false, error: 'No project loaded' }
     }
-    return fileManager.createFolder(currentProjectPath, currentManifest, parentId, name, icon);
-  });
+    return fileManager.createFolder(currentProjectPath, currentManifest, parentId, name, icon)
+  })
 
   // Read file content
   ipcMain.handle('file:read', async (event, { itemId }) => {
     if (!currentProjectPath || !currentManifest) {
-      return { success: false, error: 'No project loaded' };
+      return { success: false, error: 'No project loaded' }
     }
-    const item = currentManifest.tree[itemId];
+    const item = currentManifest.tree[itemId]
     if (!item) {
-      return { success: false, error: 'Item not found' };
+      return { success: false, error: 'Item not found' }
     }
-    return fileManager.readFile(currentProjectPath, item);
-  });
+    return fileManager.readFile(currentProjectPath, item)
+  })
 
   // Write file content
   ipcMain.handle('file:write', async (event, { fileId, content, options }) => {
     if (!currentProjectPath || !currentManifest) {
-      return { success: false, error: 'No project loaded' };
+      return { success: false, error: 'No project loaded' }
     }
-    const item = currentManifest.tree[fileId];
-    if (!item) return { success: false, error: 'File item not found' };
-    
-    return fileManager.writeFile(currentProjectPath, item, content, options);
-  });
+    const item = currentManifest.tree[fileId]
+    if (!item) return { success: false, error: 'File item not found' }
+
+    return fileManager.writeFile(currentProjectPath, item, content, options)
+  })
 
   // Delete item
   ipcMain.handle('item:delete', async (event, { itemId }) => {
     if (!currentProjectPath || !currentManifest) {
-      return { success: false, error: 'No project loaded' };
+      return { success: false, error: 'No project loaded' }
     }
-    return fileManager.deleteItem(currentProjectPath, currentManifest, itemId);
-  });
+    return fileManager.deleteItem(currentProjectPath, currentManifest, itemId)
+  })
 
   // Rename item
   ipcMain.handle('item:rename', async (event, { itemId, newName }) => {
     if (!currentProjectPath || !currentManifest) {
-      return { success: false, error: 'No project loaded' };
+      return { success: false, error: 'No project loaded' }
     }
-    return fileManager.renameItem(currentProjectPath, currentManifest, itemId, newName);
-  });
+    return fileManager.renameItem(currentProjectPath, currentManifest, itemId, newName)
+  })
 
   // Move item
   ipcMain.handle('item:move', async (event, { itemId, newParentId, newIndex }) => {
     if (!currentProjectPath || !currentManifest) {
-      return { success: false, error: 'No project loaded' };
+      return { success: false, error: 'No project loaded' }
     }
-    return fileManager.moveItem(currentProjectPath, currentManifest, itemId, newParentId, newIndex);
-  });
+    return fileManager.moveItem(currentProjectPath, currentManifest, itemId, newParentId, newIndex)
+  })
 
   // Update item priority
   ipcMain.handle('item:updatePriority', async (event, { itemId, priority }) => {
     if (!currentProjectPath || !currentManifest) {
-      return { success: false, error: 'No project loaded' };
+      return { success: false, error: 'No project loaded' }
     }
-    return fileManager.updateItemPriority(currentProjectPath, currentManifest, itemId, priority);
-  });
+    return fileManager.updateItemPriority(currentProjectPath, currentManifest, itemId, priority)
+  })
 
   // Get current manifest (for syncing)
   ipcMain.handle('project:getManifest', async () => {
@@ -226,50 +237,56 @@ function registerIPCHandlers() {
       success: !!currentManifest,
       manifest: currentManifest,
       path: currentProjectPath
-    };
-  });
+    }
+  })
 
   // Update manifest tree from renderer
   ipcMain.handle('project:updateTree', async (event, { tree }) => {
     if (!currentProjectPath || !currentManifest) {
-      return { success: false, error: 'No project loaded' };
+      return { success: false, error: 'No project loaded' }
     }
-    currentManifest.tree = tree;
-    return fileManager.saveProject(currentProjectPath, currentManifest);
-  });
+    currentManifest.tree = tree
+    return fileManager.saveProject(currentProjectPath, currentManifest)
+  })
 
   // ============================================
   // SNAPSHOT HANDLERS
   // ============================================
-  
+
   // Note: snapshotManager imported at top level
 
   ipcMain.handle('snapshot:saveDiff', async (event, { fileId, content }) => {
-    if (!currentProjectPath) return { success: false, error: 'No project' };
-    return snapshotManager.saveDiff(currentProjectPath, fileId, content);
-  });
-  
+    if (!currentProjectPath) return { success: false, error: 'No project' }
+    return snapshotManager.saveDiff(currentProjectPath, fileId, content)
+  })
+
   ipcMain.handle('snapshot:list', async (event, { fileId }) => {
-    if (!currentProjectPath) return [];
-    return snapshotManager.getSnapshots(currentProjectPath, fileId);
-  });
+    if (!currentProjectPath) return []
+    return snapshotManager.getSnapshots(currentProjectPath, fileId)
+  })
 
   ipcMain.handle('snapshot:create', async (event, { fileId, content, label, isManual }) => {
-    if (!currentProjectPath) return { success: false, error: 'No project loaded' };
-    return snapshotManager.createSnapshot(currentProjectPath, fileId, content, label, isManual || false);
-  });
+    if (!currentProjectPath) return { success: false, error: 'No project loaded' }
+    return snapshotManager.createSnapshot(
+      currentProjectPath,
+      fileId,
+      content,
+      label,
+      isManual || false
+    )
+  })
 
   ipcMain.handle('snapshot:get', async (event, { fileId, snapshotId }) => {
-    if (!currentProjectPath) return { success: false, error: 'No project loaded' };
-    return snapshotManager.getSnapshotContent(currentProjectPath, fileId, snapshotId);
-  });
+    if (!currentProjectPath) return { success: false, error: 'No project loaded' }
+    return snapshotManager.getSnapshotContent(currentProjectPath, fileId, snapshotId)
+  })
 
   ipcMain.handle('snapshot:prune', async (event, { fileId }) => {
-    if (!currentProjectPath) return { success: false, error: 'No project loaded' };
-    return snapshotManager.pruneDuplicates(currentProjectPath, fileId);
-  });
+    if (!currentProjectPath) return { success: false, error: 'No project loaded' }
+    return snapshotManager.pruneDuplicates(currentProjectPath, fileId)
+  })
 
-  console.log('[IPC] All handlers registered');
+  console.log('[IPC] All handlers registered')
 }
 
 // This method will be called when Electron has finished
@@ -279,10 +296,10 @@ app.whenReady().then(async () => {
   electronApp.setAppUserModelId('com.electron')
 
   // Initialize database
-  await initDatabase();
+  await initDatabase()
 
   // Register IPC handlers
-  registerIPCHandlers();
+  registerIPCHandlers()
 
   // Default open or close DevTools by F12 in development
   app.on('browser-window-created', (_, window) => {
@@ -299,12 +316,12 @@ app.whenReady().then(async () => {
 // Quit when all windows are closed, except on macOS.
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
-    closeDatabase();
+    closeDatabase()
     app.quit()
   }
 })
 
 // Cleanup on quit
 app.on('will-quit', () => {
-  closeDatabase();
-});
+  closeDatabase()
+})

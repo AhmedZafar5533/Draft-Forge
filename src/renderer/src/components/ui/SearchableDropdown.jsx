@@ -1,42 +1,42 @@
-import React, { useState, useRef } from 'react';
-import { ChevronDown, Check } from 'lucide-react';
+import React, { useState, useRef } from 'react'
+import { ChevronDown, Check } from 'lucide-react'
 
-const SearchableDropdown = ({ 
-  value, 
-  options, 
-  onChange, 
+const SearchableDropdown = ({
+  value,
+  options,
+  onChange,
   renderOption,
   renderValue,
   width = 'w-32',
   placeholder = 'Search...',
-  allowCustom = false,
+  allowCustom = false
 }) => {
-  const [isOpen, setIsOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const dropdownRef = useRef(null);
-  const inputRef = useRef(null);
+  const [isOpen, setIsOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const dropdownRef = useRef(null)
+  const inputRef = useRef(null)
 
   // Filter options
   const filteredOptions = React.useMemo(() => {
-    if (!searchQuery.trim()) return options;
-    const query = searchQuery.toLowerCase();
-    return options.filter(opt => 
-      opt.label.toLowerCase().includes(query) ||
-      String(opt.value).toLowerCase().includes(query)
-    );
-  }, [options, searchQuery]);
+    if (!searchQuery.trim()) return options
+    const query = searchQuery.toLowerCase()
+    return options.filter(
+      (opt) =>
+        opt.label.toLowerCase().includes(query) || String(opt.value).toLowerCase().includes(query)
+    )
+  }, [options, searchQuery])
 
   // Close on outside click
   React.useEffect(() => {
     const handleClickOutside = (event) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
-        setIsOpen(false);
-        setSearchQuery('');
+        setIsOpen(false)
+        setSearchQuery('')
       }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
 
   // Focus input when open - DISABLED to prevent stealing focus from editor
   // User must click input to search
@@ -45,35 +45,41 @@ const SearchableDropdown = ({
   // }, [isOpen]);
 
   const handleSelect = (option) => {
-    onChange(option.value);
-    setIsOpen(false);
-    setSearchQuery('');
-  };
+    onChange(option.value)
+    setIsOpen(false)
+    setSearchQuery('')
+  }
 
   const handleKeyDown = (e) => {
     if (e.key === 'Enter' && allowCustom && searchQuery) {
-      const customValue = parseInt(searchQuery);
+      const customValue = parseInt(searchQuery)
       if (!isNaN(customValue)) {
-        onChange(customValue);
-        setIsOpen(false);
-        setSearchQuery('');
+        onChange(customValue)
+        setIsOpen(false)
+        setSearchQuery('')
       }
     } else if (e.key === 'Escape') {
-      setIsOpen(false);
-      setSearchQuery('');
+      setIsOpen(false)
+      setSearchQuery('')
     }
-  };
+  }
 
-  const selectedOption = options.find(opt => opt.value === value);
+  const selectedOption = options.find((opt) => opt.value === value)
 
   const highlightMatch = (text, query) => {
-    if (!query.trim()) return text;
-    const regex = new RegExp(`(${query})`, 'gi');
-    const parts = String(text).split(regex);
-    return parts.map((part, i) => 
-      regex.test(part) ? <span key={i} className="bg-yellow-200 dark:bg-yellow-700 rounded">{part}</span> : part
-    );
-  };
+    if (!query.trim()) return text
+    const regex = new RegExp(`(${query})`, 'gi')
+    const parts = String(text).split(regex)
+    return parts.map((part, i) =>
+      regex.test(part) ? (
+        <span key={i} className="bg-yellow-200 dark:bg-yellow-700 rounded">
+          {part}
+        </span>
+      ) : (
+        part
+      )
+    )
+  }
 
   return (
     <div ref={dropdownRef} className={`relative ${width}`}>
@@ -81,7 +87,7 @@ const SearchableDropdown = ({
         onMouseDown={(e) => {
           // Prevent losing focus from editor when opening dropdown
           if (document.activeElement?.className?.includes('ProseMirror')) {
-             e.preventDefault();
+            e.preventDefault()
           }
         }}
         onClick={() => setIsOpen(true)}
@@ -106,20 +112,25 @@ const SearchableDropdown = ({
           />
         ) : (
           <span className="truncate text-sm">
-            {renderValue ? renderValue(selectedOption) : (selectedOption?.label || placeholder)}
+            {renderValue ? renderValue(selectedOption) : selectedOption?.label || placeholder}
           </span>
         )}
-        <ChevronDown size={12} className={`transition-transform duration-200 flex-shrink-0 ${isOpen ? 'rotate-180' : ''}`} />
+        <ChevronDown
+          size={12}
+          className={`transition-transform duration-200 flex-shrink-0 ${isOpen ? 'rotate-180' : ''}`}
+        />
       </div>
 
-      <div className={`
+      <div
+        className={`
         absolute top-full left-0 mt-1 w-full min-w-[120px] z-[100]
         bg-white dark:bg-neutral-800 
         border border-gray-200 dark:border-neutral-700 
         rounded-xl shadow-lg overflow-hidden
         transform origin-top transition-all duration-200 ease-out
         ${isOpen ? 'opacity-100 scale-100 translate-y-0' : 'opacity-0 scale-95 -translate-y-2 pointer-events-none'}
-      `}>
+      `}
+      >
         <div className="max-h-48 overflow-y-auto py-1 custom-scrollbar">
           {filteredOptions.length === 0 ? (
             <div className="px-3 py-2 text-sm text-gray-400 text-center">
@@ -134,13 +145,18 @@ const SearchableDropdown = ({
                 className={`
                   w-full px-3 py-1.5 text-left text-sm flex items-center justify-between
                   transition-colors duration-100
-                  ${option.value === value 
-                    ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400' 
-                    : 'text-gray-600 dark:text-neutral-300 hover:bg-gray-50 dark:hover:bg-neutral-700/50'
+                  ${
+                    option.value === value
+                      ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400'
+                      : 'text-gray-600 dark:text-neutral-300 hover:bg-gray-50 dark:hover:bg-neutral-700/50'
                   }
                 `}
               >
-                <span>{renderOption ? renderOption(option, searchQuery) : highlightMatch(option.label, searchQuery)}</span>
+                <span>
+                  {renderOption
+                    ? renderOption(option, searchQuery)
+                    : highlightMatch(option.label, searchQuery)}
+                </span>
                 {option.value === value && <Check size={12} className="text-blue-500" />}
               </button>
             ))
@@ -148,7 +164,7 @@ const SearchableDropdown = ({
         </div>
       </div>
     </div>
-  );
-};
+  )
+}
 
-export default SearchableDropdown;
+export default SearchableDropdown

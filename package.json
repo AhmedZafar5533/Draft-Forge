@@ -6,39 +6,38 @@
   "author": "example.com",
   "homepage": "https://electron-vite.org",
   "build": {
-  "appId": "com.example.myzenapp",
-  "productName": "My Zen App",
-  "directories": {
-    "output": "dist"
-  },
-  "files": [
-    "out/**/*",
-    "package.json"
-  ],
-  "win": {
-    "target": "nsis",
-    "icon": "assets/icon.ico"
-  },
-  "nsis": {
-    "oneClick": false,
-    "allowToChangeInstallationDirectory": true,
-    "perMachine": false,
-    "createDesktopShortcut": true,
-    "createStartMenuShortcut": true
-  },
-  "mac": {
-    "target": "dmg",
-    "icon": "assets/icon.icns"
-  },
-  "linux": {
-    "target": [
-      "AppImage",
-      "deb"
+    "appId": "com.example.myzenapp",
+    "productName": "My Zen App",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "out/**/*",
+      "package.json"
     ],
-    "icon": "assets"
-  }
-}
-,
+    "win": {
+      "target": "nsis",
+      "icon": "resources/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "mac": {
+      "target": "dmg",
+      "icon": "assets/icon.icns"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "icon": "assets"
+    }
+  },
   "scripts": {
     "format": "prettier --write .",
     "lint": "eslint --cache .",
@@ -71,6 +70,7 @@
     "@tiptap/extension-text-style": "^3.17.1",
     "@tiptap/extension-typography": "^3.17.1",
     "@tiptap/extension-underline": "^3.17.1",
+    "@tiptap/html": "^3.18.0",
     "@tiptap/react": "^3.17.1",
     "@tiptap/starter-kit": "^3.17.1",
     "chokidar": "^5.0.0",

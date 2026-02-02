@@ -1,26 +1,26 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { X, FolderPlus } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react'
+import { X, FolderPlus } from 'lucide-react'
 
 const CreateProjectModal = ({ isOpen, onClose, onSubmit }) => {
-  const [name, setName] = useState('');
-  const inputRef = useRef(null);
+  const [name, setName] = useState('')
+  const inputRef = useRef(null)
 
   useEffect(() => {
     if (isOpen) {
-      setName('');
-      setTimeout(() => inputRef.current?.focus(), 50);
+      setName('')
+      setTimeout(() => inputRef.current?.focus(), 50)
     }
-  }, [isOpen]);
+  }, [isOpen])
 
   const handleSubmit = (e) => {
-    e.preventDefault();
+    e.preventDefault()
     if (name.trim()) {
-      onSubmit(name.trim());
-      onClose();
+      onSubmit(name.trim())
+      onClose()
     }
-  };
+  }
 
-  if (!isOpen) return null;
+  if (!isOpen) return null
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
@@ -31,7 +31,7 @@ const CreateProjectModal = ({ isOpen, onClose, onSubmit }) => {
             <FolderPlus size={16} className="text-blue-500" />
             Create New Project
           </h3>
-          <button 
+          <button
             onClick={onClose}
             className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
           >
@@ -73,7 +73,7 @@ const CreateProjectModal = ({ isOpen, onClose, onSubmit }) => {
         </form>
       </div>
     </div>
-  );
-};
+  )
+}
 
-export default CreateProjectModal;
+export default CreateProjectModal

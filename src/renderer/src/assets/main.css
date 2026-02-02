@@ -1,21 +1,21 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
-@import "tailwindcss";
+@import 'tailwindcss';
 @plugin "@tailwindcss/typography";
 
 @theme {
-  --font-sans: "Inter", sans-serif;
-  --color-notion-bg: #FFFFFF;
-  --color-notion-sidebar: #FBFBFB;
-  --color-notion-hover: #EFEFEF;
-  --color-notion-border: #E5E5E5;
-  --color-notion-text: #37352F;
+  --font-sans: 'Inter', sans-serif;
+  --color-notion-bg: #ffffff;
+  --color-notion-sidebar: #fbfbfb;
+  --color-notion-hover: #efefef;
+  --color-notion-border: #e5e5e5;
+  --color-notion-text: #37352f;
   --color-notion-text-dim: rgba(55, 53, 47, 0.65);
 
   --color-notion-dark-bg: #191919;
   --color-notion-dark-sidebar: #202020;
-  --color-notion-dark-hover: #2D2D2D;
-  --color-notion-dark-border: #2F2F2F;
-  --color-notion-dark-text: #D4D4D4;
+  --color-notion-dark-hover: #2d2d2d;
+  --color-notion-dark-border: #2f2f2f;
+  --color-notion-dark-text: #d4d4d4;
   --color-notion-dark-text-dim: rgba(255, 255, 255, 0.45);
 }
 
@@ -58,7 +58,7 @@ button {
 }
 
 /* Interactive elements cursor */
-[role="button"],
+[role='button'],
 .clickable {
   cursor: pointer;
 }

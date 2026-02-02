@@ -1,34 +1,34 @@
-import React, { useEffect, useState } from 'react';
-import { Sun, Moon } from 'lucide-react';
-import { useStore } from '../../store/store';
+import React, { useEffect, useState } from 'react'
+import { Sun, Moon } from 'lucide-react'
+import { useStore } from '../../store/store'
 
 const ThemeToggle = () => {
-  const { theme, setTheme } = useStore();
-  const [isDark, setIsDark] = useState(false);
+  const { theme, setTheme } = useStore()
+  const [isDark, setIsDark] = useState(false)
 
   // Determine effective theme (accounting for system preference)
   useEffect(() => {
     const checkDark = () => {
       if (theme === 'system') {
-        return window.matchMedia('(prefers-color-scheme: dark)').matches;
+        return window.matchMedia('(prefers-color-scheme: dark)').matches
       }
-      return theme === 'dark';
-    };
+      return theme === 'dark'
+    }
 
-    setIsDark(checkDark());
+    setIsDark(checkDark())
 
     if (theme === 'system') {
-      const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-      const handler = () => setIsDark(mediaQuery.matches);
-      mediaQuery.addEventListener('change', handler);
-      return () => mediaQuery.removeEventListener('change', handler);
+      const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
+      const handler = () => setIsDark(mediaQuery.matches)
+      mediaQuery.addEventListener('change', handler)
+      return () => mediaQuery.removeEventListener('change', handler)
     }
-  }, [theme]);
+  }, [theme])
 
   const toggleTheme = () => {
     // Simple toggle between light and dark
-    setTheme(isDark ? 'light' : 'dark');
-  };
+    setTheme(isDark ? 'light' : 'dark')
+  }
 
   return (
     <button
@@ -38,7 +38,7 @@ const ThemeToggle = () => {
     >
       {isDark ? <Sun size={18} strokeWidth={1.8} /> : <Moon size={18} strokeWidth={1.8} />}
     </button>
-  );
-};
+  )
+}
 
-export default ThemeToggle;
+export default ThemeToggle

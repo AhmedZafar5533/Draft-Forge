@@ -1,6 +1,6 @@
-import Image from '@tiptap/extension-image';
-import { ReactNodeViewRenderer } from '@tiptap/react';
-import ImageResizer from '../components/editor/ImageResizer';
+import Image from '@tiptap/extension-image'
+import { ReactNodeViewRenderer } from '@tiptap/react'
+import ImageResizer from '../components/editor/ImageResizer'
 
 const ResizableImage = Image.extend({
   addAttributes() {
@@ -10,16 +10,16 @@ const ResizableImage = Image.extend({
         default: '100%',
         renderHTML: (attributes) => {
           return {
-            width: attributes.width,
-          };
-        },
-      },
-    };
+            width: attributes.width
+          }
+        }
+      }
+    }
   },
 
   addNodeView() {
-    return ReactNodeViewRenderer(ImageResizer);
-  },
-});
+    return ReactNodeViewRenderer(ImageResizer)
+  }
+})
 
-export default ResizableImage;
+export default ResizableImage

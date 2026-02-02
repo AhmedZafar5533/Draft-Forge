@@ -1,167 +1,172 @@
-import React, { useRef, useEffect, useCallback } from 'react';
-import { EditorContent } from '@tiptap/react';
-import { useStore } from '../../store/store';
+import React, { useRef, useEffect, useCallback } from 'react'
+import { EditorContent } from '@tiptap/react'
+import { useStore } from '../../store/store'
 
 const Canvas = ({ editor }) => {
-  const { isTypewriterMode, isFocusMode, setWordCount, isBinderOpen, isBibleOpen } = useStore();
-  const containerRef = useRef(null);
-  const idleTimeoutRef = useRef(null);
-  const isActivelyTypingRef = useRef(false);
+  const { isTypewriterMode, isFocusMode, setWordCount, isBinderOpen, isBibleOpen } = useStore()
+  const containerRef = useRef(null)
+  const idleTimeoutRef = useRef(null)
+  const isActivelyTypingRef = useRef(false)
 
-  const isManualScrollRef = useRef(false);
-  const typingTimeoutRef = useRef(null);
-  const isProgrammaticScrollRef = useRef(false);
+  const isManualScrollRef = useRef(false)
+  const typingTimeoutRef = useRef(null)
+  const isProgrammaticScrollRef = useRef(false)
 
   // Typewriter Logic V3: Strict Center on Type, Disengage on Idle/Scroll
   const performTypewriterScroll = useCallback(() => {
-    if (!editor || !containerRef.current || !isTypewriterMode) return;
-    
+    if (!editor || !containerRef.current || !isTypewriterMode) return
+
     // 1. Strict Rule: If manual scroll happened or user selected text, DO NOT SCROLL.
     // Unless we are actively typing (handled by reset below)
-    if (isManualScrollRef.current) return;
-    if (!editor.isFocused) return;
-    
-    const { from } = editor.state.selection;
-    const coords = editor.view.coordsAtPos(from);
-    if (!coords) return;
+    if (isManualScrollRef.current) return
+    if (!editor.isFocused) return
 
-    const container = containerRef.current;
-    const containerRect = container.getBoundingClientRect();
-    
+    const { from } = editor.state.selection
+    const coords = editor.view.coordsAtPos(from)
+    if (!coords) return
+
+    const container = containerRef.current
+    const containerRect = container.getBoundingClientRect()
+
     // Target: Strict Center (0.5)
     // We want the cursor to be exactly at 50% of the viewport height
-    const targetY = containerRect.height * 0.5;
-    
+    const targetY = containerRect.height * 0.5
+
     // Current absolute cursor Y relative to viewport
-    const cursorYInViewport = coords.top;
-    const containerYInViewport = containerRect.top;
-    const cursorRelativeY = cursorYInViewport - containerYInViewport;
-    
+    const cursorYInViewport = coords.top
+    const containerYInViewport = containerRect.top
+    const cursorRelativeY = cursorYInViewport - containerYInViewport
+
     // Calculate offset needed to align cursorRelativeY to targetY
-    const offset = cursorRelativeY - targetY;
-    
+    const offset = cursorRelativeY - targetY
+
     // Threshold: Minimal (1px) to keep it locked tight
     if (Math.abs(offset) > 1) {
       // Mark as programmatic to avoid manual scroll detection
-      isProgrammaticScrollRef.current = true;
-      
+      isProgrammaticScrollRef.current = true
+
       // Use 'auto' behavior for instant response during typing
       // Use direct scrollTop assignment for best performance
-      container.scrollTop += offset;
-      
+      container.scrollTop += offset
+
       // Fallback reset for programmatic flag in case scroll event doesn't fire (rare)
-      setTimeout(() => { isProgrammaticScrollRef.current = false; }, 50);
+      setTimeout(() => {
+        isProgrammaticScrollRef.current = false
+      }, 50)
     }
-  }, [editor, isTypewriterMode]);
+  }, [editor, isTypewriterMode])
 
   // Handle User Interaction & Typing
   useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
+    const container = containerRef.current
+    if (!container) return
 
     // Interaction Listener: Detect Manual v. Programmatic Scroll
     const handleScroll = () => {
       if (isProgrammaticScrollRef.current) {
-        isProgrammaticScrollRef.current = false;
-        return;
+        isProgrammaticScrollRef.current = false
+        return
       }
       // If not programmatic, it's manual interaction
-      isManualScrollRef.current = true;
-    };
-    
-    container.addEventListener('scroll', handleScroll);
+      isManualScrollRef.current = true
+    }
+
+    container.addEventListener('scroll', handleScroll)
 
     // Typing / Selection Update
     const handleUpdate = () => {
       // If typing happens, we RE-ENGAGE Typewriter Mode
-      isManualScrollRef.current = false;
-      
+      isManualScrollRef.current = false
+
       if (isTypewriterMode) {
         // 1. Trigger Strict Centering immediately
-        performTypewriterScroll();
-        
+        performTypewriterScroll()
+
         // 2. Reset Idle Timer
-        if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
-        
+        if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current)
+
         // 3. Set Idle Timeout (10s) -> Enters "Idle State"
         // In Idle State, we simply STOP enforcing scroll (by not calling performTypewriterScroll)
         // This effectively "releases" the document to its original state/position as user requested.
         typingTimeoutRef.current = setTimeout(() => {
-           // Do nothing. Just stop centering.
-           // This means next time user types, it re-engages.
-           // While idle, user can read/scroll freely (manual scroll flag will set if they scroll).
-        }, 10000);
+          // Do nothing. Just stop centering.
+          // This means next time user types, it re-engages.
+          // While idle, user can read/scroll freely (manual scroll flag will set if they scroll).
+        }, 10000)
       }
-    };
+    }
 
     if (editor) {
-      editor.on('selectionUpdate', handleUpdate);
-      editor.on('update', handleUpdate);
+      editor.on('selectionUpdate', handleUpdate)
+      editor.on('update', handleUpdate)
     }
-    
+
     return () => {
-      container.removeEventListener('scroll', handleScroll);
+      container.removeEventListener('scroll', handleScroll)
       if (editor) {
-        editor.off('selectionUpdate', handleUpdate);
-        editor.off('update', handleUpdate);
+        editor.off('selectionUpdate', handleUpdate)
+        editor.off('update', handleUpdate)
       }
-      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
-    };
-  }, [editor, performTypewriterScroll, isTypewriterMode]);
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current)
+    }
+  }, [editor, performTypewriterScroll, isTypewriterMode])
 
   // Initial alignment
   useEffect(() => {
     if (isTypewriterMode && editor) {
       // For initial align, force a check
-      performTypewriterScroll();
+      performTypewriterScroll()
     }
-  }, [isTypewriterMode, editor, performTypewriterScroll]);
+  }, [isTypewriterMode, editor, performTypewriterScroll])
 
   // Legacy function adapter if needed (though we replaced logic inline above)
   const handleTypingActivity = useCallback(() => {
-    performTypewriterScroll();
-  }, [performTypewriterScroll]);
+    performTypewriterScroll()
+  }, [performTypewriterScroll])
 
   // Listen to editor updates
   useEffect(() => {
-    if (!editor) return;
+    if (!editor) return
 
     const handleUpdate = () => {
-      handleTypingActivity();
-      
-      // Update word count
-      const text = editor.getText();
-      const words = text.trim().split(/\s+/).filter(w => w.length > 0);
-      setWordCount(words.length);
-    };
+      handleTypingActivity()
 
-    editor.on('update', handleUpdate);
+      // Update word count
+      const text = editor.getText()
+      const words = text
+        .trim()
+        .split(/\s+/)
+        .filter((w) => w.length > 0)
+      setWordCount(words.length)
+    }
+
+    editor.on('update', handleUpdate)
     // Note: We handled selectionUpdate in the interaction effect above for simpler logic
-    
+
     return () => {
-      editor.off('update', handleUpdate);
-    };
-  }, [editor, handleTypingActivity, setWordCount]);
+      editor.off('update', handleUpdate)
+    }
+  }, [editor, handleTypingActivity, setWordCount])
 
   // Initial alignment when mode enabled
   // Initial alignment when mode enabled
   useEffect(() => {
     if (isTypewriterMode && editor) {
-      setTimeout(() => performTypewriterScroll('typing'), 100);
+      setTimeout(() => performTypewriterScroll('typing'), 100)
     }
-  }, [isTypewriterMode, editor, performTypewriterScroll]);
+  }, [isTypewriterMode, editor, performTypewriterScroll])
 
   // Calculate writing area width based on sidebars and focus mode
   // Use percentage-based widths for responsive expansion
   const getMaxWidthStyle = () => {
-    if (isFocusMode) return { maxWidth: '90%' }; // Widest in focus mode
-    if (!isBinderOpen && !isBibleOpen) return { maxWidth: '85%' }; // Wide when both closed
-    if (!isBinderOpen || !isBibleOpen) return { maxWidth: '80%' }; // Medium when one closed
-    return { maxWidth: '75%' }; // When both sidebars open
-  };
+    if (isFocusMode) return { maxWidth: '90%' } // Widest in focus mode
+    if (!isBinderOpen && !isBibleOpen) return { maxWidth: '85%' } // Wide when both closed
+    if (!isBinderOpen || !isBibleOpen) return { maxWidth: '80%' } // Medium when one closed
+    return { maxWidth: '75%' } // When both sidebars open
+  }
 
   return (
-    <div 
+    <div
       ref={containerRef}
       className={`
         flex-1 overflow-y-auto flex justify-center custom-scrollbar
@@ -172,10 +177,10 @@ const Canvas = ({ editor }) => {
         // Add extra padding for typewriter mode centering
         // 50vh ensures the cursor can always reach the exact center of the viewport
         paddingTop: isTypewriterMode ? '50vh' : '2rem',
-        paddingBottom: isTypewriterMode ? '50vh' : '30vh', // Increased base padding to prevent clipping
+        paddingBottom: isTypewriterMode ? '50vh' : '30vh' // Increased base padding to prevent clipping
       }}
     >
-      <article 
+      <article
         className={`
           w-full transition-all duration-300 ease-out
           px-4 sm:px-8 md:px-12
@@ -183,8 +188,8 @@ const Canvas = ({ editor }) => {
         `}
         style={getMaxWidthStyle()}
       >
-        <EditorContent 
-          editor={editor} 
+        <EditorContent
+          editor={editor}
           className={`
             outline-none
             ${isFocusMode ? 'focus-mode-editor' : ''}
@@ -215,7 +220,7 @@ const Canvas = ({ editor }) => {
         }
       `}</style>
     </div>
-  );
-};
+  )
+}
 
-export default Canvas;
+export default Canvas
