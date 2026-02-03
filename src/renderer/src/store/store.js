@@ -13,6 +13,8 @@ export const useStore = create(
       // UI States
       isBibleOpen: true,
       isBinderOpen: true,
+      isSnapshotSidebarOpen: false, // Explicitly false default
+      isSpellCheckSidebarOpen: false, // New Spellcheck state
       lastSidebarState: { isBinderOpen: true, isBibleOpen: true }, // For restoring state
       isPrivacyActive: true,
       windowWidth: typeof window !== 'undefined' ? window.innerWidth : 1200,
@@ -100,11 +102,22 @@ export const useStore = create(
           const opening = !state.isBinderOpen
           return {
             isBinderOpen: opening,
-            // Below 900px: close bible when opening binder
-            isBibleOpen: opening && state.windowWidth < 900 ? false : state.isBinderOpen,
+            isBibleOpen: opening && state.windowWidth < 900 ? false : state.isBibleOpen,
             isFocusMode: opening ? false : state.isFocusMode
           }
         }),
+
+      toggleSnapshotSidebar: () =>
+        set((state) => ({
+          isSnapshotSidebarOpen: !state.isSnapshotSidebarOpen,
+          isSpellCheckSidebarOpen: false // Mutually exclusive
+        })),
+
+      toggleSpellCheckSidebar: () =>
+        set((state) => ({
+          isSpellCheckSidebarOpen: !state.isSpellCheckSidebarOpen,
+          isSnapshotSidebarOpen: false // Mutually exclusive
+        })),
 
       togglePrivacy: () => set((state) => ({ isPrivacyActive: !state.isPrivacyActive })),
 

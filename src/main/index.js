@@ -29,7 +29,8 @@ function createWindow() {
     icon,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
-      sandbox: false
+      sandbox: false,
+      spellcheck: true
     }
   })
 
@@ -41,6 +42,30 @@ function createWindow() {
   mainWindow.webContents.setWindowOpenHandler((details) => {
     shell.openExternal(details.url)
     return { action: 'deny' }
+  })
+
+  // Spellcheck Context Menu
+  mainWindow.webContents.on('context-menu', (event, params) => {
+
+    // DEBUG: Log everything UNCONDITIONALLY
+    console.log('!!! [Main] context-menu EVENT FIRED !!!')
+    console.log('Params:', {
+      misspelled: params.misspelledWord,
+      editable: params.isEditable,
+      selection: params.selectionText,
+      suggestions: params.dictionarySuggestions
+    })
+
+    // Only send if there is a misspelling to correct
+    if (params.misspelledWord && params.isEditable) {
+      console.log('[Main] Sending spellcheck:show to renderer')
+      mainWindow.webContents.send('spellcheck:show', {
+        x: params.x,
+        y: params.y,
+        misspelledWord: params.misspelledWord,
+        suggestions: params.dictionarySuggestions
+      })
+    }
   })
 
   // HMR for renderer base on electron-vite cli.
@@ -284,6 +309,23 @@ function registerIPCHandlers() {
   ipcMain.handle('snapshot:prune', async (event, { fileId }) => {
     if (!currentProjectPath) return { success: false, error: 'No project loaded' }
     return snapshotManager.pruneDuplicates(currentProjectPath, fileId)
+  })
+
+  // ============================================
+  // SPELLCHECK HANDLERS
+  // ============================================
+  ipcMain.handle('spellcheck:replace', (event, { word }) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (win) {
+      win.webContents.replaceMisspelling(word)
+    }
+  })
+
+  ipcMain.handle('spellcheck:add', (event, { word }) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (win) {
+      win.webContents.session.addWordToSpellCheckerDictionary(word)
+    }
   })
 
   console.log('[IPC] All handlers registered')

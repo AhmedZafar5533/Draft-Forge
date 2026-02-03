@@ -39,7 +39,8 @@ import {
   ArrowLeft,
   ArrowRight,
   Trash2,
-  Clock
+  Clock,
+  SpellCheck
 } from 'lucide-react'
 import LinkModal from '../ui/LinkModal'
 import SearchableDropdown from '../ui/SearchableDropdown'
@@ -167,7 +168,9 @@ const UnifiedToolbar = ({ editor }) => {
     toggleSnapshotSidebar,
     isSnapshotSidebarOpen,
     activeSnapshot,
-    closeSnapshotView
+    closeSnapshotView,
+    toggleSpellCheckSidebar,
+    isSpellCheckSidebarOpen
   } = useStore()
 
   // Project store for project management

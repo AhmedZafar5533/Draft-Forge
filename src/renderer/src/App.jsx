@@ -3,9 +3,11 @@ import { Suspense, lazy, useRef, useEffect, useState, useCallback } from 'react'
 const CreateItemModal = lazy(() => import('./components/ui/CreateItemModal'))
 const DeleteConfirmationModal = lazy(() => import('./components/ui/DeleteConfirmationModal'))
 const WelcomeScreen = lazy(() => import('./components/WelcomeScreen'))
+import SpellCheckMenu from './components/ui/SpellCheckMenu'
 
 import Binder from './components/layout/Binder'
 import StoryBible from './components/layout/StoryBible'
+import SpellCheckSidebar from './components/layout/SpellCheckSidebar'
 import VersionHistorySidebar from './components/layout/VersionHistorySidebar'
 import StatusBar from './components/layout/StatusBar'
 import UnifiedToolbar from './components/editor/UnifiedToolbar'
@@ -30,7 +32,9 @@ const App = () => {
     splitPaneRatio,
     setSplitPaneRatio,
     loadItemsFromManifest,
-    isSnapshotSidebarOpen
+    isSnapshotSidebarOpen,
+    isSpellCheckSidebarOpen,
+    toggleSpellCheckSidebar
   } = useStore()
 
   const isResizingApp = useRef(false) // Ref for resizing splitter
@@ -103,6 +107,7 @@ const App = () => {
 
   return (
     <div className="flex h-screen w-full bg-[var(--color-notion-bg)] dark:bg-[var(--color-notion-dark-bg)] text-[var(--color-notion-text)] dark:text-[var(--color-notion-dark-text)] font-sans overflow-hidden relative">
+      <SpellCheckMenu />
       <Suspense fallback={null}>
         <CreateItemModal />
         <DeleteConfirmationModal />
@@ -185,7 +190,13 @@ const App = () => {
         <StatusBar />
       </main>
 
-      {isSnapshotSidebarOpen ? <VersionHistorySidebar /> : <StoryBible />}
+      {isSnapshotSidebarOpen ? (
+        <VersionHistorySidebar /> 
+      ) : isSpellCheckSidebarOpen ? (
+        <SpellCheckSidebar editor={activeEditor} onClose={toggleSpellCheckSidebar} />
+      ) : (
+        <StoryBible />
+      )}
     </div>
   )
 }

@@ -44,7 +44,8 @@ const NoteEditor = React.memo(({ noteId, shouldFocus, onInvokeSelection }) => {
     editorProps: {
       attributes: {
         class:
-          'prose prose-sm prose-stone dark:prose-invert focus:outline-none min-h-[60px] max-h-[200px] overflow-y-auto text-sm cursor-text'
+          'prose prose-sm prose-stone dark:prose-invert focus:outline-none min-h-[60px] max-h-[200px] overflow-y-auto text-sm cursor-text',
+        spellcheck: 'true'
       }
     },
     // SELECT ITEM ON FOCUS

@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 
 // Custom APIs for renderer - Project and File Management
@@ -58,6 +58,34 @@ const api = {
       ipcRenderer.invoke('item:move', { itemId, newParentId, newIndex }),
     updatePriority: (itemId, priority) =>
       ipcRenderer.invoke('item:updatePriority', { itemId, priority })
+  },
+
+  // Spellcheck operations
+  spellcheck: {
+    onShow: (callback) => ipcRenderer.on('spellcheck:show', (event, data) => callback(data)),
+    replace: (word) => ipcRenderer.invoke('spellcheck:replace', { word }),
+    add: (word) => ipcRenderer.invoke('spellcheck:add', { word }),
+    checkSpelling: async (text) => {
+      if (!text) return []
+      const results = []
+      // Regex to find words (handling apostrophes like "don't")
+      const regex = /\b[\w']+\b/g
+      let match
+
+      while ((match = regex.exec(text)) !== null) {
+        const word = match[0]
+        if (webFrame.isWordMisspelled(word)) {
+          const suggestions = await webFrame.getWordSuggestions(word)
+          results.push({
+            word,
+            index: match.index,
+            length: word.length,
+            suggestions
+          })
+        }
+      }
+      return results
+    }
   }
 }
 
