@@ -7,8 +7,8 @@ import SpellCheckMenu from './components/ui/SpellCheckMenu'
 
 import Binder from './components/layout/Binder'
 import StoryBible from './components/layout/StoryBible'
-import SpellCheckSidebar from './components/layout/SpellCheckSidebar'
-import VersionHistorySidebar from './components/layout/VersionHistorySidebar'
+const SpellCheckSidebar = lazy(() => import('./components/layout/SpellCheckSidebar'))
+const VersionHistorySidebar = lazy(() => import('./components/layout/VersionHistorySidebar'))
 import StatusBar from './components/layout/StatusBar'
 import UnifiedToolbar from './components/editor/UnifiedToolbar'
 import TabBar from './components/editor/TabBar'
@@ -190,13 +190,15 @@ const App = () => {
         <StatusBar />
       </main>
 
-      {isSnapshotSidebarOpen ? (
-        <VersionHistorySidebar /> 
-      ) : isSpellCheckSidebarOpen ? (
-        <SpellCheckSidebar editor={activeEditor} onClose={toggleSpellCheckSidebar} />
-      ) : (
-        <StoryBible />
-      )}
+      <Suspense fallback={<div className="w-80 h-full bg-stone-50 dark:bg-neutral-900 border-l border-stone-200 dark:border-neutral-700" />}>
+        {isSnapshotSidebarOpen ? (
+          <VersionHistorySidebar /> 
+        ) : isSpellCheckSidebarOpen ? (
+          <SpellCheckSidebar editor={activeEditor} onClose={toggleSpellCheckSidebar} />
+        ) : (
+          <StoryBible />
+        )}
+      </Suspense>
     </div>
   )
 }

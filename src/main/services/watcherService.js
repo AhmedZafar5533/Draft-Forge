@@ -11,7 +11,7 @@ export const startWatcher = (projectPath, onUpdate) => {
     watcher.close()
   }
 
-  console.log('[Watcher] Starting at:', projectPath)
+  // console.log('[Watcher] Starting at:', projectPath)
 
   // Watch Documents and Notes folders
   const watchPaths = [join(projectPath, 'Documents'), join(projectPath, 'Notes')]
@@ -26,11 +26,11 @@ export const startWatcher = (projectPath, onUpdate) => {
   watcher
     .on('add', (path) => {
       // Debounce or process
-      console.log(`[Watcher] File added: ${path}`)
+      // console.log(`[Watcher] File added: ${path}`)
       handleFileChange('add', path, projectPath, onUpdate)
     })
     .on('unlink', (path) => {
-      console.log(`[Watcher] File removed: ${path}`)
+      // console.log(`[Watcher] File removed: ${path}`)
       handleFileChange('unlink', path, projectPath, onUpdate)
     })
 }
@@ -39,7 +39,7 @@ export const stopWatcher = () => {
   if (watcher) {
     watcher.close()
     watcher = null
-    console.log('[Watcher] Stopped')
+    // console.log('[Watcher] Stopped')
   }
 }
 

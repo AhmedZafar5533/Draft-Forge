@@ -131,12 +131,12 @@ export const createSnapshot = (projectPath, fileId, content, label = null, isMan
             const lastHash = createHash('sha256').update(lastJson).digest('hex')
 
             if (lastHash === currentHash) {
-              console.log(`[SnapshotManager] Skipped duplicate snapshot for ${fileId}`)
+              // console.log(`[SnapshotManager] Skipped duplicate snapshot for ${fileId}`)
               return { success: true, skipped: true, snapshotId: lastEntry.id }
             }
           }
         } catch (e) {
-          console.warn('Hash check failed', e)
+          // console.warn('Hash check failed', e)
         }
       }
     }
@@ -169,7 +169,7 @@ export const createSnapshot = (projectPath, fileId, content, label = null, isMan
     // Prune old
     pruneHistory(snapshotDir)
 
-    console.log(`[SnapshotManager] Created snapshot ${snapshotId}`)
+    // console.log(`[SnapshotManager] Created snapshot ${snapshotId}`)
     return { success: true, snapshotId }
   } catch (error) {
     console.error('[SnapshotManager] Create error:', error)
@@ -402,7 +402,7 @@ export const pruneDuplicates = (projectPath, fileId) => {
 
     // Save
     writeFileSync(join(snapshotDir, 'index.json'), JSON.stringify(newIndex, null, 2))
-    console.log(`[SnapshotManager] Pruned ${toDelete.length} duplicates for ${fileId}`)
+    // console.log(`[SnapshotManager] Pruned ${toDelete.length} duplicates for ${fileId}`)
     return { success: true, pruned: toDelete.length }
   } catch (e) {
     console.error('Prune Error:', e)

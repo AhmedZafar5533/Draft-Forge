@@ -34,6 +34,11 @@ function createWindow() {
     }
   })
 
+  // Configure spellcheck immediately
+  mainWindow.webContents.session.setSpellCheckerLanguages(['en-US'])
+  // console.log('[Main] Available Spellchecker Languages:', mainWindow.webContents.session.availableSpellCheckerLanguages)
+  // console.log('[Main] Configured Spellchecker Languages:', mainWindow.webContents.session.getSpellCheckerLanguages())
+
   mainWindow.on('ready-to-show', () => {
     mainWindow.maximize()
     mainWindow.show()
@@ -48,17 +53,17 @@ function createWindow() {
   mainWindow.webContents.on('context-menu', (event, params) => {
 
     // DEBUG: Log everything UNCONDITIONALLY
-    console.log('!!! [Main] context-menu EVENT FIRED !!!')
-    console.log('Params:', {
-      misspelled: params.misspelledWord,
-      editable: params.isEditable,
-      selection: params.selectionText,
-      suggestions: params.dictionarySuggestions
-    })
+    // console.log('!!! [Main] context-menu EVENT FIRED !!!')
+    // console.log('Params:', {
+    //   misspelled: params.misspelledWord,
+    //   editable: params.isEditable,
+    //   selection: params.selectionText,
+    //   suggestions: params.dictionarySuggestions
+    // })
 
     // Only send if there is a misspelling to correct
     if (params.misspelledWord && params.isEditable) {
-      console.log('[Main] Sending spellcheck:show to renderer')
+      // console.log('[Main] Sending spellcheck:show to renderer')
       mainWindow.webContents.send('spellcheck:show', {
         x: params.x,
         y: params.y,
@@ -328,7 +333,21 @@ function registerIPCHandlers() {
     }
   })
 
-  console.log('[IPC] All handlers registered')
+  ipcMain.handle('spellcheck:getCustomWords', async (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (win) {
+      return await win.webContents.session.listWordsInSpellCheckerDictionary()
+    }
+    return []
+  })
+
+  ipcMain.handle('debug:log', (event, message) => {
+    console.log(message)
+  })
+
+
+
+  // console.log('[IPC] All handlers registered')
 }
 
 // This method will be called when Electron has finished

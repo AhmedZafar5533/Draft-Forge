@@ -464,6 +464,15 @@ const UnifiedToolbar = ({ editor }) => {
         title="Shortcuts"
         desc="Keyboard cheatsheet"
       />
+      <Divider />
+      <LabeledButton
+        icon={SpellCheck}
+        label="Spell Check"
+        onClick={toggleSpellCheckSidebar}
+        isActive={isSpellCheckSidebarOpen}
+        title="Spell Check"
+        desc="Open spellcheck sidebar"
+      />
     </div>
   )
 

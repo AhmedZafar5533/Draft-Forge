@@ -1,5 +1,48 @@
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
+import nspell from 'nspell'
+import dictionaryEnUs from 'dictionary-en-us'
+
+// DIAGNOSTIC: Check native capability on load
+setTimeout(() => {
+  try {
+    console.log("[Preload DIAGNOSTIC] Starting...")
+    const testWord = 'heldd'
+    const isMisspelled = webFrame.isWordMisspelled(testWord)
+    const suggestions = webFrame.getWordSuggestions(testWord)
+    console.log(`[Preload DIAGNOSTIC] Testing '${testWord}':`)
+    console.log(`- webFrame.isWordMisspelled: ${isMisspelled}`)
+    console.log(`- webFrame.getWordSuggestions: ${JSON.stringify(suggestions)}`)
+  } catch (e) {
+    console.error('[Preload DIAGNOSTIC] Error:', e)
+  }
+}, 2000)
+
+// Load dictionary
+let spellCheckerPromise = new Promise((resolve) => {
+  Promise.all([
+    new Promise((resolveDict) => {
+      dictionaryEnUs((err, dict) => {
+        if (err) {
+          console.error('[Preload] Failed to load dictionary', err)
+          resolveDict(null)
+        } else {
+          console.log('[Preload] Dictionary loaded successfully')
+          resolveDict(nspell(dict))
+        }
+      })
+    }),
+    ipcRenderer.invoke('spellcheck:getCustomWords').catch(err => {
+      console.warn('[Preload] Failed to get custom words', err)
+      return []
+    })
+  ]).then(([spell, customWords]) => {
+    if (spell && customWords && Array.isArray(customWords)) {
+      customWords.forEach(word => spell.add(word))
+    }
+    resolve(spell)
+  })
+})
 
 // Custom APIs for renderer - Project and File Management
 const api = {
@@ -64,23 +107,56 @@ const api = {
   spellcheck: {
     onShow: (callback) => ipcRenderer.on('spellcheck:show', (event, data) => callback(data)),
     replace: (word) => ipcRenderer.invoke('spellcheck:replace', { word }),
-    add: (word) => ipcRenderer.invoke('spellcheck:add', { word }),
+    // Add custom word to session dictionary (in memory)
+    add: (word) => {
+      // Native add for context menu consistency
+      ipcRenderer.invoke('spellcheck:add', { word })
+
+      // Also add to nspell for this session sidebar consistency
+      spellCheckerPromise.then(spell => {
+        if (spell) spell.add(word)
+      })
+    },
     checkSpelling: async (text) => {
+      // console.log('[Preload] checkSpelling (nspell) called. Text length:', text ? text.length : 0)
       if (!text) return []
+
+      const spell = await spellCheckerPromise
+      if (!spell) {
+        console.warn('[Preload] Dictionary not ready')
+        return []
+      }
+
       const results = []
-      // Regex to find words (handling apostrophes like "don't")
       const regex = /\b[\w']+\b/g
       let match
 
       while ((match = regex.exec(text)) !== null) {
         const word = match[0]
-        if (webFrame.isWordMisspelled(word)) {
-          const suggestions = await webFrame.getWordSuggestions(word)
+
+        // Skip pure numbers or mixed
+        if (/^[\d\W]+$/.test(word)) continue
+
+        // nspell correct() returns true if correct, false if misspelled
+        const isCorrect = spell.correct(word)
+
+        if (!isCorrect) {
+          // Use native suggestions for better quality, fallback to nspell if empty
+          let suggestions = webFrame.getWordSuggestions(word)
+          const nativeCount = suggestions ? suggestions.length : 0
+
+          if (!suggestions || suggestions.length === 0) {
+            suggestions = spell.suggest(word).slice(0, 5) // Limit to top 5 to avoid junk
+            ipcRenderer.invoke('debug:log', `[Preload] '${word}': Native 0, Fallback Nspell ${suggestions.length}`)
+          } else {
+            ipcRenderer.invoke('debug:log', `[Preload] '${word}': Native ${nativeCount}`)
+          }
+
           results.push({
             word,
             index: match.index,
             length: word.length,
-            suggestions
+            suggestions: suggestions || []
           })
         }
       }

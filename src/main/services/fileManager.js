@@ -135,7 +135,7 @@ export const createProject = (projectPath, name) => {
     const manifestPath = join(projectPath, 'manifest.json')
     writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf-8')
 
-    console.log('[FileManager] Project created:', projectPath)
+    // console.log('[FileManager] Project created:', projectPath)
     return { success: true, manifest, path: projectPath }
   } catch (error) {
     console.error('[FileManager] Create project error:', error)
@@ -174,41 +174,41 @@ export const openProject = (projectPath) => {
     if (existsSync(notesDir)) {
       Object.values(manifest.tree).forEach(item => {
         if (item.type === 'note' && item.filePath && item.filePath.endsWith('.json')) {
-           try {
-             const fullPath = join(projectPath, item.filePath)
-             if (existsSync(fullPath)) {
-               const content = readFileSync(fullPath, 'utf-8')
-               try {
-                 const noteData = JSON.parse(content)
-                 // Sync Priority
-                 if (noteData.priority && noteData.priority !== item.priority) {
-                   console.log(`[FileManager] Syncing priority for ${item.name}: ${item.priority} -> ${noteData.priority}`)
-                   item.priority = noteData.priority
-                   manifestDirty = true
-                 }
-                 // Sync Name (optional, but good for consistency)
-                 if (noteData.name && noteData.name !== item.name) {
-                    // item.name = noteData.name 
-                    // Don't auto-renaming manifest names based on file content for now as it might be confusing
-                 }
-               } catch (e) {
-                 console.warn(`[FileManager] Failed to parse note JSON for hydration: ${item.filePath}`, e)
-               }
-             }
-           } catch (e) {
-             console.warn(`[FileManager] Error reading note file during hydration: ${item.filePath}`, e)
-           }
+          try {
+            const fullPath = join(projectPath, item.filePath)
+            if (existsSync(fullPath)) {
+              const content = readFileSync(fullPath, 'utf-8')
+              try {
+                const noteData = JSON.parse(content)
+                // Sync Priority
+                if (noteData.priority && noteData.priority !== item.priority) {
+                  // console.log(`[FileManager] Syncing priority for ${item.name}: ${item.priority} -> ${noteData.priority}`)
+                  item.priority = noteData.priority
+                  manifestDirty = true
+                }
+                // Sync Name (optional, but good for consistency)
+                if (noteData.name && noteData.name !== item.name) {
+                  // item.name = noteData.name 
+                  // Don't auto-renaming manifest names based on file content for now as it might be confusing
+                }
+              } catch (e) {
+                // console.warn(`[FileManager] Failed to parse note JSON for hydration: ${item.filePath}`, e)
+              }
+            }
+          } catch (e) {
+            // console.warn(`[FileManager] Error reading note file during hydration: ${item.filePath}`, e)
+          }
         }
       })
     }
 
     // Update last modified
     manifest.lastModified = new Date().toISOString()
-    
+
     // Save valid manifest back to disk if we made corrections
     writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf-8')
 
-    console.log('[FileManager] Project opened:', projectPath)
+    // console.log('[FileManager] Project opened:', projectPath)
     return { success: true, manifest, path: projectPath }
   } catch (error) {
     console.error('[FileManager] Open project error:', error)
@@ -286,7 +286,7 @@ export const createFile = async (projectPath, manifest, parentId, name) => {
 
     saveProject(projectPath, manifest)
 
-    console.log('[FileManager] File created (DOCX):', fileName)
+    // console.log('[FileManager] File created (DOCX):', fileName)
     return { success: true, item: newItem, id: fileId }
   } catch (error) {
     console.error('[FileManager] Create file error:', error)
@@ -343,7 +343,7 @@ export const createNote = (projectPath, manifest, parentId, name, priority = 'lo
     // Save manifest
     saveProject(projectPath, manifest)
 
-    console.log('[FileManager] Note created:', fileName)
+    // console.log('[FileManager] Note created:', fileName)
     return { success: true, item: newItem, id: noteId }
   } catch (error) {
     console.error('[FileManager] Create note error:', error)
@@ -380,7 +380,7 @@ export const createFolder = (projectPath, manifest, parentId, name, icon = 'fold
     // Save manifest
     saveProject(projectPath, manifest)
 
-    console.log('[FileManager] Folder created:', name, 'Icon:', icon)
+    // console.log('[FileManager] Folder created:', name, 'Icon:', icon)
     return { success: true, item: newItem, id: folderId }
   } catch (error) {
     console.error('[FileManager] Create folder error:', error)
@@ -505,7 +505,7 @@ export const writeFile = async (projectPath, item, content, options = {}) => {
           // Update content and modified time
           // If content is just a string (from editor), put it in 'content' field
           const newContent = typeof content === 'string' ? content : JSON.stringify(content)
-          
+
           const newData = {
             ...existingData,
             content: newContent,
@@ -514,14 +514,14 @@ export const writeFile = async (projectPath, item, content, options = {}) => {
 
           contentToWrite = JSON.stringify(newData, null, 2)
         } catch (e) {
-            console.error('[FileManager] Error preparing JSON write:', e)
-            // Fallback for safety
-            contentToWrite = JSON.stringify({ 
-                content: typeof content === 'string' ? content : JSON.stringify(content),
-                lastModified: new Date().toISOString()
-            })
+          console.error('[FileManager] Error preparing JSON write:', e)
+          // Fallback for safety
+          contentToWrite = JSON.stringify({
+            content: typeof content === 'string' ? content : JSON.stringify(content),
+            lastModified: new Date().toISOString()
+          })
         }
-      } 
+      }
       // HTML or other types
       else {
         contentToWrite = typeof content === 'string' ? content : JSON.stringify(content)
@@ -588,41 +588,29 @@ export const deleteItem = (projectPath, manifest, itemId) => {
     // Delete actual file if exists
     if (item.filePath) {
       const fullPath = join(projectPath, item.filePath)
-      console.log('[FileManager] Deleting item path:', fullPath)
 
       // 1. Delete Main File
       if (existsSync(fullPath)) {
         try {
           unlinkSync(fullPath)
-          console.log('[FileManager] Deleted main file')
         } catch (e) {
           console.error('[FileManager] Failed to delete main file:', e)
         }
-      } else {
-        console.log('[FileManager] Main file not found on disk, skipping unlink')
       }
 
       const ext = path.extname(fullPath).toLowerCase()
-      console.log('[FileManager] Item extension:', ext)
 
       // 2. Delete JSON Cache (for DOCX)
       if (ext === '.docx') {
         const jsonPath = fullPath.slice(0, -5) + '.json'
-        console.log('[FileManager] Attempting to delete JSON cache:', jsonPath)
-
         if (existsSync(jsonPath)) {
           try {
             unlinkSync(jsonPath)
-            console.log('[FileManager] Deleted JSON cache')
           } catch (e) {
             console.error('[FileManager] Failed to delete JSON cache:', e)
           }
-        } else {
-          console.log('[FileManager] JSON cache file not found:', jsonPath)
         }
       }
-
-
 
       // 4. Delete Version History (Snapshots)
       try {
@@ -652,7 +640,7 @@ export const deleteItem = (projectPath, manifest, itemId) => {
     // Save manifest
     saveProject(projectPath, manifest)
 
-    console.log('[FileManager] Item deleted:', itemId)
+    // console.log('[FileManager] Item deleted:', itemId)
     return { success: true }
   } catch (error) {
     console.error('[FileManager] Delete item error:', error)
@@ -677,7 +665,7 @@ export const renameItem = (projectPath, manifest, itemId, newName) => {
     // Save manifest
     saveProject(projectPath, manifest)
 
-    console.log('[FileManager] Item renamed (Metadata only):', oldName, '->', newName)
+    // console.log('[FileManager] Item renamed (Metadata only):', oldName, '->', newName)
     return { success: true }
   } catch (error) {
     console.error('[FileManager] Rename item error:', error)
@@ -718,7 +706,7 @@ export const moveItem = (projectPath, manifest, itemId, newParentId, newIndex) =
     // Save manifest
     saveProject(projectPath, manifest)
 
-    console.log('[FileManager] Item moved:', itemId, '->', newParentId)
+    // console.log('[FileManager] Item moved:', itemId, '->', newParentId)
     return { success: true }
   } catch (error) {
     console.error('[FileManager] Move item error:', error)
@@ -741,30 +729,30 @@ export const updateItemPriority = (projectPath, manifest, itemId, priority) => {
     // The 'manifest' argument passed in might be stale if multiple operations happened quickly
     const manifestPath = join(projectPath, 'manifest.json')
     if (!existsSync(manifestPath)) {
-        return { success: false, error: 'Manifest not found on disk' }
+      return { success: false, error: 'Manifest not found on disk' }
     }
 
     const diskManifestContent = readFileSync(manifestPath, 'utf-8')
     const diskManifest = JSON.parse(diskManifestContent)
-    
+
     const item = diskManifest.tree[itemId]
     if (!item) {
       console.error('[FileManager] Item not found in disk manifest:', itemId)
       return { success: false, error: 'Item not found' }
     }
 
-    console.log(`[FileManager] updating priority for ${itemId} from ${item.priority} to ${priority}`)
-    
+    // console.log(`[FileManager] updating priority for ${itemId} from ${item.priority} to ${priority}`)
+
     // Update Manifest
     item.priority = priority
     diskManifest.lastModified = new Date().toISOString()
-    
+
     // Save Manifest
     writeFileSync(manifestPath, JSON.stringify(diskManifest, null, 2), 'utf-8')
 
     // Also update the in-memory manifest reference passed to us, just in case
     if (manifest && manifest.tree && manifest.tree[itemId]) {
-        manifest.tree[itemId].priority = priority
+      manifest.tree[itemId].priority = priority
     }
 
     // Verify persistence immediately
@@ -772,32 +760,32 @@ export const updateItemPriority = (projectPath, manifest, itemId, priority) => {
       const savedManifestContent = readFileSync(manifestPath, 'utf-8')
       const savedManifest = JSON.parse(savedManifestContent)
       const savedItem = savedManifest.tree[itemId]
-      
+
       if (savedItem?.priority !== priority) {
         console.error('[FileManager] CRITICAL: Persistence FAILED. Disk validation failed.')
       } else {
-        console.log('[FileManager] Persistence VERIFIED. Disk matches memory.')
+        // console.log('[FileManager] Persistence VERIFIED. Disk matches memory.')
       }
 
       // Sync to Note JSON file if applicable
       if (item.type === 'note' && item.filePath && item.filePath.endsWith('.json')) {
-          const notePath = join(projectPath, item.filePath)
-          if (existsSync(notePath)) {
-              try {
-                  const content = readFileSync(notePath, 'utf-8')
-                  const noteData = JSON.parse(content)
-                  
-                  // Only update if different
-                  if (noteData.priority !== priority) {
-                      noteData.priority = priority
-                      noteData.lastModified = new Date().toISOString()
-                      writeFileSync(notePath, JSON.stringify(noteData, null, 2), 'utf-8')
-                      console.log('[FileManager] Synced priority to note file:', itemId)
-                  }
-              } catch (e) {
-                  console.error('[FileManager] Failed to sync priority to note file:', e)
-              }
+        const notePath = join(projectPath, item.filePath)
+        if (existsSync(notePath)) {
+          try {
+            const content = readFileSync(notePath, 'utf-8')
+            const noteData = JSON.parse(content)
+
+            // Only update if different
+            if (noteData.priority !== priority) {
+              noteData.priority = priority
+              noteData.lastModified = new Date().toISOString()
+              writeFileSync(notePath, JSON.stringify(noteData, null, 2), 'utf-8')
+              // console.log('[FileManager] Synced priority to note file:', itemId)
+            }
+          } catch (e) {
+            console.error('[FileManager] Failed to sync priority to note file:', e)
           }
+        }
       }
     } catch (e) {
       console.error('[FileManager] Verification failed:', e)
