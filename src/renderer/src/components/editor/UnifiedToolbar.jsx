@@ -77,10 +77,9 @@ const IconButton = ({ icon: Icon, onClick, isActive, isDisabled, title, desc, si
       disabled={isDisabled}
       className={`p-2 rounded-lg transition-all duration-150 cursor-pointer
         ${isDisabled ? 'opacity-40 !cursor-not-allowed' : ''}
-        ${
-          isActive
-            ? 'bg-gray-800 dark:bg-gray-200 text-white dark:text-gray-900'
-            : 'text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:hover:bg-neutral-700'
+        ${isActive
+          ? 'bg-gray-800 dark:bg-gray-200 text-white dark:text-gray-900'
+          : 'text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:hover:bg-neutral-700'
         }`}
     >
       <Icon size={size} strokeWidth={1.8} />
@@ -123,10 +122,9 @@ const ModeButton = ({ icon: Icon, label, onClick, isActive, title, desc }) => {
       onClick={onClick}
       onMouseDown={(e) => e.preventDefault()}
       className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all duration-150 cursor-pointer
-        ${
-          isActive
-            ? 'bg-blue-600 text-white'
-            : 'text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:hover:bg-neutral-700'
+        ${isActive
+          ? 'bg-blue-600 text-white'
+          : 'text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:hover:bg-neutral-700'
         }`}
     >
       <Icon size={16} strokeWidth={1.8} />
@@ -171,7 +169,9 @@ const UnifiedToolbar = ({ editor }) => {
     activeSnapshot,
     closeSnapshotView,
     toggleSpellCheckSidebar,
-    isSpellCheckSidebarOpen
+    isSpellCheckSidebarOpen,
+    openFileSearch,
+    toggleShortcutsModal
   } = useStore()
 
   // Project store for project management
@@ -415,21 +415,28 @@ const UnifiedToolbar = ({ editor }) => {
       <LabeledButton
         icon={Search}
         label="Search"
-        onClick={() => {}}
-        title="Search"
-        desc="Find text in project"
+        onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', altKey: true }))}
+        title="Find"
+        desc="Find in Document (Alt+F)"
+      />
+      <LabeledButton
+        icon={FileText}
+        label="Go to File"
+        onClick={openFileSearch}
+        title="Quick Open"
+        desc="Search all files (Ctrl+P)"
       />
       <LabeledButton
         icon={Settings}
         label="Settings"
-        onClick={() => {}}
+        onClick={() => { }}
         title="Settings"
         desc="App configuration"
       />
       <LabeledButton
         icon={Upload}
         label="Export"
-        onClick={() => {}}
+        onClick={() => { }}
         title="Export"
         desc="Convert to PDF/Word"
       />
@@ -455,14 +462,14 @@ const UnifiedToolbar = ({ editor }) => {
       <LabeledButton
         icon={Eye}
         label="Statistics"
-        onClick={() => {}}
+        onClick={() => { }}
         title="Statistics"
         desc="Word count & more"
       />
       <LabeledButton
         icon={Keyboard}
         label="Shortcuts"
-        onClick={() => {}}
+        onClick={toggleShortcutsModal}
         title="Shortcuts"
         desc="Keyboard cheatsheet"
       />
@@ -633,9 +640,9 @@ const UnifiedToolbar = ({ editor }) => {
         <IconButton
           icon={TextQuote}
           onClick={() => {
-             const { from, to } = editor.state.selection
-             const text = editor.state.doc.textBetween(from, to)
-             editor.chain().focus().insertContent(`“${text}”`).run()
+            const { from, to } = editor.state.selection
+            const text = editor.state.doc.textBetween(from, to)
+            editor.chain().focus().insertContent(`“${text}”`).run()
           }}
           title="Simple Quote"
           size={16}
@@ -759,10 +766,9 @@ const UnifiedToolbar = ({ editor }) => {
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
               className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors cursor-pointer
-                ${
-                  activeTab === tab.id
-                    ? 'bg-gray-100 dark:bg-neutral-700 text-gray-900 dark:text-white'
-                    : 'text-gray-500 dark:text-neutral-400 hover:text-gray-700'
+                ${activeTab === tab.id
+                  ? 'bg-gray-100 dark:bg-neutral-700 text-gray-900 dark:text-white'
+                  : 'text-gray-500 dark:text-neutral-400 hover:text-gray-700'
                 }`}
             >
               {tab.label}

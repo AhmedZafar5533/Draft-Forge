@@ -1,6 +1,7 @@
 import { Suspense, lazy, useRef, useEffect, useState, useCallback } from 'react'
 // Lazy load non-critical modals
 const CreateItemModal = lazy(() => import('./components/ui/CreateItemModal'))
+const CreateProjectModal = lazy(() => import('./components/ui/CreateProjectModal'))
 const DeleteConfirmationModal = lazy(() => import('./components/ui/DeleteConfirmationModal'))
 const WelcomeScreen = lazy(() => import('./components/WelcomeScreen'))
 
@@ -16,8 +17,15 @@ import SearchWidget from './components/editor/SearchWidget'
 import ToastContainer from './components/ui/ToastContainer'
 import { useStore } from './store/store'
 import { useProjectStore } from './store/projectStore'
+import FileSearchModal from './components/modals/FileSearchModal'
+import KeyboardShortcutsModal from './components/modals/KeyboardShortcutsModal'
 
 const App = () => {
+  const isResizingApp = useRef(false) // Ref for resizing splitter
+
+
+
+  // Store selectors
   const {
     theme,
     isBinderOpen,
@@ -35,13 +43,18 @@ const App = () => {
     loadItemsFromManifest,
     isSnapshotSidebarOpen,
     isSpellCheckSidebarOpen,
-    toggleSpellCheckSidebar
+    toggleSpellCheckSidebar,
+    toggleFileSearch,
+    closeFileSearch,
+    toggleFocusMode,
+    toggleTypewriterMode,
+    toggleBinder,
+    openCreateProjectModal,
+    closeCreateProjectModal,
+    isCreateProjectModalOpen
   } = useStore()
 
-  const isResizingApp = useRef(false) // Ref for resizing splitter
-
-  // Project state
-  const { isProjectLoaded, currentProject } = useProjectStore()
+  const { isProjectLoaded, currentProject, openProjectWithDialog, createProject } = useProjectStore()
 
   // Sync file system store with project manifest
   useEffect(() => {
@@ -49,6 +62,54 @@ const App = () => {
       loadItemsFromManifest(currentProject.manifest)
     }
   }, [isProjectLoaded, currentProject?.manifest, loadItemsFromManifest])
+
+  // Global Keyboard Shortcuts
+  useEffect(() => {
+    const handleKeyDown = async (e) => {
+      // Utils
+      const isCtrl = e.ctrlKey || e.metaKey
+      const isShift = e.shiftKey
+      const code = e.code // Use code for layout independence
+
+      // File Search: Ctrl+P (KeyP)
+      if (isCtrl && !isShift && code === 'KeyP') {
+        e.preventDefault()
+        toggleFileSearch()
+      }
+
+      // New Project: Ctrl+Shift+N (KeyN)
+      if (isCtrl && isShift && code === 'KeyN') {
+        e.preventDefault()
+        openCreateProjectModal()
+      }
+
+      // Open Project: Ctrl+Shift+O (KeyO)
+      if (isCtrl && isShift && code === 'KeyO') {
+        e.preventDefault()
+        openProjectWithDialog()
+      }
+
+      // Toggle Focus Mode: Ctrl+1 (Digit1)
+      if (isCtrl && code === 'Digit1') {
+        e.preventDefault()
+        toggleFocusMode()
+      }
+
+      // Toggle Typewriter Mode: Ctrl+2 (Digit2)
+      if (isCtrl && code === 'Digit2') {
+        e.preventDefault()
+        toggleTypewriterMode()
+      }
+
+      // Toggle Sidebar: Ctrl+\ (Backslash)
+      if (isCtrl && code === 'Backslash') {
+        e.preventDefault()
+        toggleBinder()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [toggleFileSearch, openCreateProjectModal, openProjectWithDialog, toggleFocusMode, toggleTypewriterMode, toggleBinder])
 
   // Editor references for toolbar
   const [leftEditor, setLeftEditor] = useState(null)
@@ -111,6 +172,19 @@ const App = () => {
       <ToastContainer />
       <Suspense fallback={null}>
         <CreateItemModal />
+        <CreateProjectModal
+          isOpen={isCreateProjectModalOpen}
+          onClose={closeCreateProjectModal}
+          onSubmit={async (name) => {
+            try {
+              if (name) await createProject(name)
+              closeCreateProjectModal()
+            } catch (err) {
+              console.error('Project creation failed:', err)
+              // Assume generic toast handles this if implemented, or just log
+            }
+          }}
+        />
         <DeleteConfirmationModal />
       </Suspense>
 
@@ -210,6 +284,8 @@ const App = () => {
           <StoryBible />
         )}
       </Suspense>
+      <FileSearchModal />
+      <KeyboardShortcutsModal />
     </div>
   )
 }

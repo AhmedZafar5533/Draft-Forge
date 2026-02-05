@@ -751,6 +751,21 @@ export const useStore = create(
             : [...state.openNotes, noteId]
         })),
 
+      // File Search (Quick Open) State
+      isFileSearchOpen: false,
+      toggleFileSearch: () => set((state) => ({ isFileSearchOpen: !state.isFileSearchOpen })),
+      openFileSearch: () => set({ isFileSearchOpen: true }),
+      closeFileSearch: () => set({ isFileSearchOpen: false }),
+
+      // Keyboard Shortcuts Modal State
+      isShortcutsModalOpen: false,
+      toggleShortcutsModal: () => set((state) => ({ isShortcutsModalOpen: !state.isShortcutsModalOpen })),
+
+      // Create Project Modal State (Global for Shortcut)
+      isCreateProjectModalOpen: false,
+      openCreateProjectModal: () => set({ isCreateProjectModalOpen: true }),
+      closeCreateProjectModal: () => set({ isCreateProjectModalOpen: false }),
+
 
     }),
     {
