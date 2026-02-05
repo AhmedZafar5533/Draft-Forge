@@ -517,7 +517,7 @@ const Binder = () => {
   // External Updates Listener
   React.useEffect(() => {
     const handleProjectUpdate = (event, tree) => {
-      console.log('[Binder] External update received', tree)
+      // console.log('[Binder] External update received', tree)
       loadItemsFromManifest({ tree })
     }
 
@@ -696,7 +696,7 @@ const Binder = () => {
         >
           <div className="flex items-center justify-between mb-3">
             <h2
-              className={`text-xs font-bold tracking-widest uppercase ${isHeaderOver ? 'text-blue-600 dark:text-blue-400' : 'text-gray-400 dark:text-neutral-500'}`}
+              className={`text-xs font-bold tracking-widest uppercase ${isHeaderOver ? 'text-blue-600 dark:text-blue-400' : 'text-gray-600 dark:text-neutral-400'}`}
             >
               {isHeaderOver ? 'Move to Root' : 'Binder'}
             </h2>

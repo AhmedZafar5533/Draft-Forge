@@ -14,10 +14,13 @@ const VersionHistorySidebar = () => {
     activeSnapshot,
     items,
     closeSnapshotView,
-    pruneSnapshots
+    pruneSnapshots,
+    versionHistorySidebarWidth,
+    setVersionHistorySidebarWidth,
+    windowWidth
   } = useStore()
 
-  const fileId = activeTabId // History is context-sensitive to active file
+  const fileId = activeTabId
 
   useEffect(() => {
     if (isSnapshotSidebarOpen && fileId) {
@@ -25,10 +28,45 @@ const VersionHistorySidebar = () => {
     }
   }, [isSnapshotSidebarOpen, fileId, loadSnapshots])
 
-  // Modals State
   const [confirmRestore, setConfirmRestore] = useState({ isOpen: false, snapshotId: null })
   const [confirmPrune, setConfirmPrune] = useState(false)
   const [showSuccess, setShowSuccess] = useState({ isOpen: false, message: '' })
+  
+  const [isResizing, setIsResizing] = useState(false)
+  const sidebarRef = React.useRef(null)
+  const isOverlayMode = windowWidth < 900
+
+  // --- Resizing ---
+  const startResizing = React.useCallback((e) => {
+    e.preventDefault()
+    setIsResizing(true)
+  }, [])
+  
+  const stopResizing = React.useCallback(() => {
+    setIsResizing(false)
+  }, [])
+  
+  const resize = React.useCallback(
+    (e) => {
+      if (isResizing && sidebarRef.current) {
+        // Right sidebar: width = windowWidth - mouseX
+        const newWidth = window.innerWidth - e.clientX
+        if (newWidth >= 280 && newWidth <= 500) setVersionHistorySidebarWidth(newWidth)
+      }
+    },
+    [isResizing, setVersionHistorySidebarWidth]
+  )
+
+  useEffect(() => {
+    if (isResizing) {
+      window.addEventListener('mousemove', resize)
+      window.addEventListener('mouseup', stopResizing)
+    }
+    return () => {
+      window.removeEventListener('mousemove', resize)
+      window.removeEventListener('mouseup', stopResizing)
+    }
+  }, [isResizing, resize, stopResizing])
 
   if (!isSnapshotSidebarOpen) return null
 
@@ -54,6 +92,7 @@ const VersionHistorySidebar = () => {
       }
     } catch (e) {
       console.error('Restore failed', e)
+      useStore.getState().addNotification('error', `Restore failed: ${e.message}`)
     }
   }
 
@@ -83,7 +122,21 @@ const VersionHistorySidebar = () => {
   }
 
   return (
-    <div className="w-80 h-full flex flex-col border-l border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-xl z-20 font-sans">
+    <div 
+        ref={sidebarRef}
+        style={{
+            width: isOverlayMode ? 320 : versionHistorySidebarWidth,
+            ...(isOverlayMode ? { position: 'fixed', right: 0, top: 0, height: '100vh', zIndex: 50 } : {})
+        }}
+        className="flex flex-col border-l border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-xl z-20 font-sans relative h-full"
+    >
+      {/* Resize Handle */}
+      {!isOverlayMode && (
+        <div
+            onMouseDown={startResizing}
+            className={`absolute top-0 left-0 w-1 h-full cursor-col-resize hover:bg-blue-500/50 transition-colors z-10 ${isResizing ? 'bg-blue-500' : 'bg-transparent'}`}
+        />
+      )}
       {/* Header */}
       <div className="flex items-center justify-between p-4 border-b border-gray-100 dark:border-neutral-800 bg-gray-50/50 dark:bg-neutral-900">
         <div className="flex flex-col">

@@ -16,6 +16,7 @@ export const createSnapshotSlice = (set, get) => ({
       set({ snapshots: list, isLoadingSnapshots: false })
     } catch (err) {
       console.error('Failed to load snapshots:', err)
+      get().addNotification('error', `Failed to load snapshots: ${err.message}`)
       set({ snapshots: [], isLoadingSnapshots: false })
     }
   },
@@ -28,6 +29,7 @@ export const createSnapshotSlice = (set, get) => ({
       return true
     } catch (err) {
       console.error('Failed to create snapshot:', err)
+      get().addNotification('error', `Snapshot creation failed: ${err.message}`)
       return false
     }
   },
@@ -39,6 +41,7 @@ export const createSnapshotSlice = (set, get) => ({
       return true
     } catch (err) {
       console.error('Failed to prune snapshots:', err)
+      get().addNotification('error', `Failed to prune snapshots: ${err.message}`)
       return false
     }
   },
@@ -53,6 +56,7 @@ export const createSnapshotSlice = (set, get) => ({
       }
     } catch (err) {
       console.error('Failed to view snapshot:', err)
+      get().addNotification('error', `Failed to open snapshot: ${err.message}`)
     }
   },
 

@@ -50,7 +50,7 @@ export const initDatabase = async () => {
     // Save after creating tables
     saveDatabase()
 
-    console.log('[Database] Initialized successfully at:', dbPath)
+    // console.log('[Database] Initialized successfully at:', dbPath)
     return true
   } catch (error) {
     console.error('[Database] Initialization error:', error)

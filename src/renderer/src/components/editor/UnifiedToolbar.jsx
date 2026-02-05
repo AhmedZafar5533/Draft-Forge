@@ -40,7 +40,8 @@ import {
   ArrowRight,
   Trash2,
   Clock,
-  SpellCheck
+  SpellCheck,
+  TextQuote // For Block Quote
 } from 'lucide-react'
 import LinkModal from '../ui/LinkModal'
 import SearchableDropdown from '../ui/SearchableDropdown'
@@ -246,7 +247,7 @@ const UnifiedToolbar = ({ editor }) => {
         }
       })
     } catch (e) {
-      console.warn('Error checking marks', e)
+      // console.warn('Error checking marks', e)
       return fallback
     }
 
@@ -336,6 +337,7 @@ const UnifiedToolbar = ({ editor }) => {
             if (name) await createNewProject(name)
           } catch (err) {
             console.error('[Toolbar] New Project error:', err)
+            useStore.getState().addNotification('error', `Project creation failed: ${err.message}`)
           }
         }}
       />
@@ -626,6 +628,16 @@ const UnifiedToolbar = ({ editor }) => {
           onClick={() => editor?.chain().focus().toggleBlockquote().run()}
           isActive={editor?.isActive('blockquote')}
           title="Block Quote"
+          size={16}
+        />
+        <IconButton
+          icon={TextQuote}
+          onClick={() => {
+             const { from, to } = editor.state.selection
+             const text = editor.state.doc.textBetween(from, to)
+             editor.chain().focus().insertContent(`“${text}”`).run()
+          }}
+          title="Simple Quote"
           size={16}
         />
       </div>

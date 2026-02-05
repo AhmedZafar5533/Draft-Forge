@@ -3,7 +3,6 @@ import { Suspense, lazy, useRef, useEffect, useState, useCallback } from 'react'
 const CreateItemModal = lazy(() => import('./components/ui/CreateItemModal'))
 const DeleteConfirmationModal = lazy(() => import('./components/ui/DeleteConfirmationModal'))
 const WelcomeScreen = lazy(() => import('./components/WelcomeScreen'))
-import SpellCheckMenu from './components/ui/SpellCheckMenu'
 
 import Binder from './components/layout/Binder'
 import StoryBible from './components/layout/StoryBible'
@@ -13,6 +12,7 @@ import StatusBar from './components/layout/StatusBar'
 import UnifiedToolbar from './components/editor/UnifiedToolbar'
 import TabBar from './components/editor/TabBar'
 import EditorPane from './components/editor/EditorPane'
+import ToastContainer from './components/ui/ToastContainer'
 import { useStore } from './store/store'
 import { useProjectStore } from './store/projectStore'
 
@@ -107,7 +107,7 @@ const App = () => {
 
   return (
     <div className="flex h-screen w-full bg-[var(--color-notion-bg)] dark:bg-[var(--color-notion-dark-bg)] text-[var(--color-notion-text)] dark:text-[var(--color-notion-dark-text)] font-sans overflow-hidden relative">
-      <SpellCheckMenu />
+      <ToastContainer />
       <Suspense fallback={null}>
         <CreateItemModal />
         <DeleteConfirmationModal />

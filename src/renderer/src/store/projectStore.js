@@ -3,6 +3,7 @@
  */
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { useStore } from '../store/store'
 
 // Check if running in Electron (window.api is available)
 const isElectron = () => typeof window !== 'undefined' && window.api && window.api.project
@@ -41,6 +42,7 @@ export const useProjectStore = create(
           set({ recentProjects: projects || [], isLoading: false })
         } catch (error) {
           console.error('Failed to load recent projects:', error)
+          useStore.getState().addNotification('error', `Recent projects unavailable: ${error.message}`)
           set({ error: error.message, isLoading: false })
           // Keep existing recentProjects on error? Maybe safest.
         }
@@ -85,6 +87,7 @@ export const useProjectStore = create(
           return result
         } catch (error) {
           console.error('Failed to create project:', error)
+          useStore.getState().addNotification('error', `Project creation failed: ${error.message}`)
           set({ error: error.message, isLoading: false })
           return { success: false, error: error.message }
         }
@@ -121,6 +124,7 @@ export const useProjectStore = create(
           return result
         } catch (error) {
           console.error('Failed to open project:', error)
+          useStore.getState().addNotification('error', `Open project failed: ${error.message}`)
           set({ error: error.message, isLoading: false })
           return { success: false, error: error.message }
         }
@@ -151,6 +155,7 @@ export const useProjectStore = create(
           return get().openProject(folderPath)
         } catch (error) {
           console.error('Failed to open project:', error)
+          useStore.getState().addNotification('error', `Open project failed: ${error.message}`)
           set({ error: error.message, isLoading: false })
           return { success: false, error: error.message }
         }

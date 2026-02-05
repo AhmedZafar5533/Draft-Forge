@@ -3,11 +3,10 @@ import PropTypes from 'prop-types'
 import {
   ChevronRight,
   ChevronDown,
-  MoreHorizontal,
+  Trash2,
   FileText,
   PanelRightClose,
   X,
-  Trash2,
   StickyNote
 } from 'lucide-react'
 import { useEditor, EditorContent } from '@tiptap/react'
@@ -16,10 +15,13 @@ import Placeholder from '@tiptap/extension-placeholder'
 import { useStore } from '../../store/store'
 import SearchableDropdown from '../ui/SearchableDropdown'
 
-// Mini editor component for a single note - Optimized Selector
-// Note editor component
+/**
+ * Mini Note Editor component (optimized selector)
+ */
 const NoteEditor = React.memo(({ noteId, shouldFocus, onInvokeSelection }) => {
-  const content = useStore(useCallback((state) => state.items[noteId]?.content, [noteId]))
+  const content = useStore(
+    useCallback((state) => state.items[noteId]?.content, [noteId])
+  )
   const updateItemContent = useStore((state) => state.updateItemContent)
   const loadNoteContent = useStore((state) => state.loadNoteContent)
 
@@ -29,10 +31,16 @@ const NoteEditor = React.memo(({ noteId, shouldFocus, onInvokeSelection }) => {
 
   // Load content on mount if missing
   useEffect(() => {
+    let mounted = true
     if (content === undefined && !isLoaded) {
-      loadNoteContent(noteId).then(() => setIsLoaded(true))
+      loadNoteContent(noteId).then(() => {
+        if (mounted) setIsLoaded(true)
+      })
     } else {
       setIsLoaded(true)
+    }
+    return () => {
+      mounted = false
     }
   }, [noteId, content, loadNoteContent, isLoaded])
 
@@ -47,31 +55,43 @@ const NoteEditor = React.memo(({ noteId, shouldFocus, onInvokeSelection }) => {
           'prose prose-sm prose-stone dark:prose-invert focus:outline-none min-h-[60px] max-h-[200px] overflow-y-auto text-sm cursor-text',
         spellcheck: 'true'
       }
-    },
-    // SELECT ITEM ON FOCUS
-    onFocus: () => {
-        if (onInvokeSelection) onInvokeSelection()
     }
   })
+
+  // Attach focus handler to ensure selection invocation works reliably
+  useEffect(() => {
+    if (!editor) return
+    const handleFocus = () => {
+      if (onInvokeSelection) onInvokeSelection()
+    }
+    editor.on('focus', handleFocus)
+    return () => {
+      editor.off('focus', handleFocus)
+    }
+  }, [editor, onInvokeSelection])
 
   // Auto-focus when shouldFocus is true
   useEffect(() => {
     if (editor && shouldFocus) {
       // Small delay to ensure render is complete and sidebar transition is done
-      setTimeout(() => {
+      const t = setTimeout(() => {
         if (!editor.isFocused) {
-             editor.commands.focus('end')
+          editor.commands.focus('end')
         }
       }, 50)
+      return () => clearTimeout(t)
     }
   }, [editor, shouldFocus])
 
-  // Load content when note changes
+  // Load content when note content changes from store
   useEffect(() => {
     if (!editor) return
-    if (lastSavedContent.current !== content && editor.getHTML() !== content) {
-      editor.commands.setContent(content)
-      lastSavedContent.current = content
+    // protect against undefined content
+    const currentContent = content ?? ''
+    if (lastSavedContent.current !== currentContent && editor.getHTML() !== currentContent) {
+      // setContent will push an update; update lastSavedContent to avoid immediate save loop
+      editor.commands.setContent(currentContent)
+      lastSavedContent.current = currentContent
     }
   }, [editor, content])
 
@@ -80,13 +100,13 @@ const NoteEditor = React.memo(({ noteId, shouldFocus, onInvokeSelection }) => {
     if (!editor) return
 
     const handleUpdate = () => {
-      const content = editor.getHTML()
+      const cur = editor.getHTML()
       if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current)
 
       saveTimeoutRef.current = setTimeout(() => {
-        if (content !== lastSavedContent.current) {
-          updateItemContent(noteId, content)
-          lastSavedContent.current = content
+        if (cur !== lastSavedContent.current) {
+          updateItemContent(noteId, cur)
+          lastSavedContent.current = cur
         }
       }, 500)
     }
@@ -107,34 +127,48 @@ NoteEditor.propTypes = {
   onInvokeSelection: PropTypes.func
 }
 
-// Priority Definitions
+/**
+ * Priority definitions (Notion-like accurate replica — compact + readable)
+ *
+ * Pill characteristics:
+ *  - compact: text-xs, px-2.5, py-0.5, rounded-full
+ *  - subtle border + slightly saturated pastel background in light mode
+ *  - darker toned pill in dark mode with readable text
+ *  - consistent min/max width for selector wrapper so it doesn't resize or clip
+ */
 const PRIORITIES = {
   low: {
     label: 'Low',
-    color: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 border-green-200 dark:border-green-800'
+    pillClass:
+      'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 border border-green-100 dark:bg-green-700 dark:text-white dark:border-green-700'
   },
   medium: {
     label: 'Medium',
-    color: 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+    pillClass:
+      'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800 border border-amber-100 dark:bg-amber-700 dark:text-white dark:border-amber-700'
   },
   high: {
     label: 'High',
-    color: 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800'
+    pillClass:
+      'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800 border border-red-100 dark:bg-red-700 dark:text-white dark:border-red-700'
   },
   critical: {
     label: 'Critical',
-    color: 'bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800'
+    pillClass:
+      'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-800 border border-purple-100 dark:bg-purple-700 dark:text-white dark:border-purple-700'
   }
 }
 
-// Note card component - Optimized Selector
+/**
+ * NoteCard component - Notion-like pills + stable selector sizing
+ */
 const NoteCard = React.memo(({ noteId }) => {
   const note = useStore(useCallback((state) => state.items[noteId], [noteId]))
   const closeNote = useStore((state) => state.closeNote)
   const deleteItem = useStore((state) => state.deleteItem)
   const updateItemPriority = useStore((state) => state.updateItemPriority)
   const selectedItemId = useStore((state) => state.selectedItemId)
-  const selectItem = useStore((state) => state.selectItem) // ADDED: To switch selection on click
+  const selectItem = useStore((state) => state.selectItem)
 
   const [isExpanded, setIsExpanded] = useState(true)
 
@@ -143,46 +177,42 @@ const NoteCard = React.memo(({ noteId }) => {
   const priority = note.priority || 'low'
   const isSelected = selectedItemId === noteId
 
-  // Clean, Minimalist Styling
-  
   const STYLES = {
     low: {
       border: 'border-green-200 dark:border-green-900',
       ring: 'ring-green-400 dark:ring-green-500',
-      tag: 'bg-green-50 text-green-700 dark:bg-green-900/20 dark:text-green-400 border border-green-200 dark:border-green-800',
       hoverBorder: 'hover:border-green-300 dark:hover:border-green-700'
     },
     medium: {
       border: 'border-amber-200 dark:border-amber-900',
       ring: 'ring-amber-400 dark:ring-amber-500',
-      tag: 'bg-amber-50 text-amber-700 dark:bg-amber-900/20 dark:text-amber-400 border border-amber-200 dark:border-amber-800',
       hoverBorder: 'hover:border-amber-300 dark:hover:border-amber-700'
     },
     high: {
       border: 'border-red-200 dark:border-red-900',
       ring: 'ring-red-400 dark:ring-red-500',
-      tag: 'bg-red-50 text-red-700 dark:bg-red-900/20 dark:text-red-400 border border-red-200 dark:border-red-800',
       hoverBorder: 'hover:border-red-300 dark:hover:border-red-700'
     },
     critical: {
       border: 'border-purple-200 dark:border-purple-900',
       ring: 'ring-purple-400 dark:ring-purple-500',
-      tag: 'bg-purple-50 text-purple-700 dark:bg-purple-900/20 dark:text-purple-400 border border-purple-200 dark:border-purple-800',
       hoverBorder: 'hover:border-purple-300 dark:hover:border-purple-700'
     }
   }
 
   const style = STYLES[priority] || STYLES.low
-  
+
   return (
     <div
-      onClick={() => { if (!isSelected) selectItem(noteId) }}
+      onClick={() => {
+        if (!isSelected) selectItem(noteId)
+      }}
       className={`
-        relative rounded-xl border mb-3 mx-1 mt-1 transition-all duration-200 ease-in-out
-        bg-white dark:bg-[#1e1e1e] group
-        ${isSelected 
-            ? `ring-1 ${style.ring} ${style.border} shadow-md translate-y-[0px]` 
-            : `border-stone-200 dark:border-neutral-800 ${style.hoverBorder} hover:shadow-sm`
+        relative rounded-xl border w-full transition-all duration-200 ease-in-out
+        bg-white dark:bg-[#1e1e1e] group overflow-hidden
+        ${isSelected
+          ? `ring-1 ${style.ring} ${style.border} shadow-md translate-y-[0px]`
+          : `border-stone-200 dark:border-neutral-800 ${style.hoverBorder} hover:shadow-sm`
         }
       `}
     >
@@ -194,73 +224,106 @@ const NoteCard = React.memo(({ noteId }) => {
           border-b border-stone-100 dark:border-neutral-800
         `}
       >
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-1 min-w-0">
+          {/* Expand / Collapse chevron (kept) */}
           <button
-            onClick={(e) => { e.stopPropagation(); setIsExpanded(!isExpanded); }}
-            className="cursor-pointer text-stone-400 hover:text-stone-600 dark:hover:text-stone-300 transition-colors"
+            onClick={(e) => {
+              e.stopPropagation()
+              setIsExpanded(!isExpanded)
+            }}
+            className="cursor-pointer text-stone-400 hover:text-stone-600 dark:hover:text-stone-300 transition-colors flex-shrink-0"
+            aria-label={isExpanded ? 'Collapse note' : 'Expand note'}
           >
             {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
           </button>
-          
-          <div className="flex items-center gap-2.5">
-            <span className={`text-sm font-semibold text-stone-700 dark:text-stone-200 truncate max-w-[130px]`}>
-                {note.name}
+
+          {/* Title + Notion-style compact pill */}
+          <div className="flex items-center gap-3 flex-1 min-w-0 justify-between">
+            <span className="text-sm font-semibold text-stone-700 dark:text-stone-200 truncate min-w-0">
+              {note.name}
             </span>
-            {/* Minimal Pill Tag */}
-            <span className={`text-[9px] uppercase tracking-wider font-bold px-1.5 py-[2px] rounded-sm ${style.tag}`}>
-              {priority}
-            </span>
+
+            {/* Priority pill dropdown wrapper:
+                inline-block prevents layout shifts;
+                min/max width ensures pill is always fully visible but not huge
+            */}
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="flex-shrink-0 inline-block min-w-[64px] max-w-[110px] align-middle"
+              style={{ lineHeight: '1' }}
+            >
+              <SearchableDropdown
+                value={priority}
+                options={Object.entries(PRIORITIES).map(([key, config]) => ({
+                  value: key,
+                  label: config.label
+                }))}
+                onChange={(val) => updateItemPriority(noteId, val)}
+                // let the dropdown menu render in portal; keep label sizing stable
+                width="w-auto"
+                renderValue={(opt) => {
+                  const p = PRIORITIES[opt.value] || PRIORITIES.low
+                  return (
+                    <span
+                      className={`${p.pillClass} truncate`}
+                      aria-hidden
+                    >
+                      {p.label}
+                    </span>
+                  )
+                }}
+                renderOption={(opt) => {
+                  const key = opt.value ?? opt
+                  const p = PRIORITIES[key] || PRIORITIES.low
+                  // keep menu items compact and aligned
+                  return (
+                    <div className="py-1">
+                      <span className={`${p.pillClass} truncate`}>{p.label}</span>
+                    </div>
+                  )
+                }}
+                placeholder="Priority"
+                usePortal={true}
+              />
+            </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          {/* Priority Selector - Only show on hover or selection to reduce clutter */}
-          <div className={`transition-opacity duration-200 ${isSelected || isExpanded ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
-             <SearchableDropdown
-                value={priority}
-                options={Object.entries(PRIORITIES).map(([key, config]) => ({
-                value: key,
-                label: config.label
-                }))}
-                onChange={(val) => updateItemPriority(noteId, val)}
-                width="w-24"
-                renderValue={(opt) => (
-                <div className="flex items-center justify-end">
-                   {/* Tiny dot indicator */}
-                   <div className={`w-2 h-2 rounded-full mr-1.5 ${PRIORITIES[opt.value]?.color.split(' ')[0]}`} />
-                   <span className="text-xs text-stone-500">Edit</span>
-                </div>
-                )}
-                placeholder="Priority"
-            />
-          </div>
-
-          <div className="flex items-center gap-1 opacity-40 group-hover:opacity-100 transition-opacity">
-            <button
-              onClick={(e) => { e.stopPropagation(); deleteItem(noteId); }}
-              className="cursor-pointer p-1 text-stone-400 dark:text-neutral-500 hover:text-red-500 dark:hover:text-red-400 transition-colors"
-              title="Delete Note"
-            >
-              <Trash2 size={13} />
-            </button>
-            <button
-              onClick={(e) => { e.stopPropagation(); closeNote(noteId); }}
-              className="cursor-pointer p-1 text-stone-400 dark:text-neutral-500 hover:text-stone-600 dark:hover:text-neutral-300 transition-colors"
-              title="Close Note"
-            >
-              <X size={13} />
-            </button>
-          </div>
+        <div className="flex items-center gap-1 opacity-40 group-hover:opacity-100 transition-opacity">
+          <button
+            onClick={(e) => {
+              e.stopPropagation()
+              deleteItem(noteId)
+            }}
+            className="cursor-pointer p-1 text-stone-400 dark:text-neutral-500 hover:text-red-500 dark:hover:text-red-400 transition-colors"
+            title="Delete Note"
+            aria-label="Delete note"
+          >
+            <Trash2 size={13} />
+          </button>
+          <button
+            onClick={(e) => {
+              e.stopPropagation()
+              closeNote(noteId)
+            }}
+            className="cursor-pointer p-1 text-stone-400 dark:text-neutral-500 hover:text-stone-600 dark:hover:text-neutral-300 transition-colors"
+            title="Close Note"
+            aria-label="Close note"
+          >
+            <X size={13} />
+          </button>
         </div>
       </div>
 
       {/* Editor */}
       {isExpanded && (
         <div className="p-3 bg-transparent rounded-b-xl">
-          <NoteEditor 
-             noteId={noteId} 
-             shouldFocus={isSelected} 
-             onInvokeSelection={() => { if (!isSelected) selectItem(noteId) }}
+          <NoteEditor
+            noteId={noteId}
+            shouldFocus={isSelected}
+            onInvokeSelection={() => {
+              if (!isSelected) selectItem(noteId)
+            }}
           />
         </div>
       )}
@@ -272,6 +335,9 @@ NoteCard.propTypes = {
   noteId: PropTypes.string.isRequired
 }
 
+/**
+ * StoryBible sidebar component
+ */
 const StoryBible = () => {
   const {
     isBibleOpen,
@@ -282,8 +348,7 @@ const StoryBible = () => {
     isSplitView,
     openNotes,
     items,
-    activeTabId,
-    updateItemPriority
+    activeTabId
   } = useStore()
 
   const isCompactView = windowWidth < 900
@@ -313,7 +378,7 @@ const StoryBible = () => {
     [isResizing, setBibleWidth]
   )
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (isResizing) {
       window.addEventListener('mousemove', resize)
       window.addEventListener('mouseup', stopResizing)
@@ -334,8 +399,8 @@ const StoryBible = () => {
     const b = items[bId]
     if (!a || !b) return 0
 
-    const pA = PRIORITIES[a.priority]?.order ?? PRIORITY_ORDER[a.priority] ?? 3
-    const pB = PRIORITIES[b.priority]?.order ?? PRIORITY_ORDER[b.priority] ?? 3
+    const pA = PRIORITY_ORDER[a.priority] ?? 3
+    const pB = PRIORITY_ORDER[b.priority] ?? 3
 
     return pA - pB
   })
@@ -343,12 +408,12 @@ const StoryBible = () => {
   // Compact/mobile/split overlay styles
   const overlayStyles = isOverlayMode
     ? {
-        position: 'fixed',
-        right: 0,
-        top: 0,
-        height: '100vh',
-        zIndex: 40
-      }
+      position: 'fixed',
+      right: 0,
+      top: 0,
+      height: '100vh',
+      zIndex: 40
+    }
     : {}
 
   return (
@@ -392,13 +457,14 @@ const StoryBible = () => {
         <div className="flex items-center justify-between mb-4 px-1">
           <div className="flex items-center gap-2">
             <FileText size={14} className="text-gray-400" />
-            <h2 className="text-[12px] font-semibold text-[var(--color-notion-text-dim)] uppercase tracking-wide">
+            <h2 className="text-[12px] font-semibold text-gray-600 dark:text-neutral-400 uppercase tracking-wide">
               Story Bible
             </h2>
           </div>
           <button
             onClick={toggleBible}
             className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors p-1 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-[3px]"
+            aria-label="Close Story Bible"
           >
             <PanelRightClose size={16} />
           </button>
@@ -413,14 +479,18 @@ const StoryBible = () => {
         )}
 
         {/* Scene Notes Section */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden custom-scrollbar p-2">
           {openNotes.length === 0 ? (
             <div className="p-8 flex flex-col items-center justify-center text-center opacity-40">
               <StickyNote size={32} className="mb-2" />
               <div className="text-sm">No notes connected</div>
             </div>
           ) : (
-            sortedNotes.map((noteId) => <NoteCard key={noteId} noteId={noteId} />)
+            <div className="flex flex-col gap-3">
+              {sortedNotes.map((noteId) => (
+                <NoteCard key={noteId} noteId={noteId} />
+              ))}
+            </div>
           )}
         </div>
 
@@ -433,6 +503,8 @@ const StoryBible = () => {
               hover:bg-blue-500/50 transition-colors
               ${isResizing ? 'bg-blue-500' : 'bg-transparent'}
             `}
+            role="separator"
+            aria-orientation="vertical"
           />
         )}
       </aside>

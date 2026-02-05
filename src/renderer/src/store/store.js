@@ -43,6 +43,8 @@ export const useStore = create(
       // Sidebar widths
       binderWidth: 256,
       bibleWidth: 320,
+      spellCheckSidebarWidth: 320,
+      versionHistorySidebarWidth: 320,
 
       // Editor States
       wordCount: 0,
@@ -54,6 +56,21 @@ export const useStore = create(
 
       // Theme State
       theme: 'system',
+
+      // Notifications (App-wide Error/Status Feedback)
+      notifications: [],
+      // { id, type: 'error'|'success'|'info', message }
+
+      addNotification: (type, message) => set(state => ({
+        notifications: [
+          ...state.notifications,
+          { id: Date.now(), type, message }
+        ]
+      })),
+
+      removeNotification: (id) => set(state => ({
+        notifications: state.notifications.filter(n => n.id !== id)
+      })),
 
       // Actions
       setWindowWidth: (width) => {
@@ -158,6 +175,8 @@ export const useStore = create(
       setFontFamily: (family) => set({ fontFamily: family }),
       setBinderWidth: (width) => set({ binderWidth: width }),
       setBibleWidth: (width) => set({ bibleWidth: width }),
+      setSpellCheckSidebarWidth: (width) => set({ spellCheckSidebarWidth: width }),
+      setVersionHistorySidebarWidth: (width) => set({ versionHistorySidebarWidth: width }),
 
       // Modal Actions
       openCreateModal: (parentId = 'root') =>
@@ -362,6 +381,8 @@ export const useStore = create(
         fontFamily: state.fontFamily,
         binderWidth: state.binderWidth,
         bibleWidth: state.bibleWidth,
+        spellCheckSidebarWidth: state.spellCheckSidebarWidth,
+        versionHistorySidebarWidth: state.versionHistorySidebarWidth,
         lastSidebarState: state.lastSidebarState,
         items: state.items,
         selectedItemId: state.selectedItemId,

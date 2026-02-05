@@ -4,19 +4,20 @@ import nspell from 'nspell'
 import dictionaryEnUs from 'dictionary-en-us'
 
 // DIAGNOSTIC: Check native capability on load
-setTimeout(() => {
-  try {
-    console.log("[Preload DIAGNOSTIC] Starting...")
-    const testWord = 'heldd'
-    const isMisspelled = webFrame.isWordMisspelled(testWord)
-    const suggestions = webFrame.getWordSuggestions(testWord)
-    console.log(`[Preload DIAGNOSTIC] Testing '${testWord}':`)
-    console.log(`- webFrame.isWordMisspelled: ${isMisspelled}`)
-    console.log(`- webFrame.getWordSuggestions: ${JSON.stringify(suggestions)}`)
-  } catch (e) {
-    console.error('[Preload DIAGNOSTIC] Error:', e)
-  }
-}, 2000)
+// DIAGNOSTIC: Check native capability on load
+// setTimeout(() => {
+//   try {
+//     console.log("[Preload DIAGNOSTIC] Starting...")
+//     const testWord = 'heldd'
+//     const isMisspelled = webFrame.isWordMisspelled(testWord)
+//     const suggestions = webFrame.getWordSuggestions(testWord)
+//     console.log(`[Preload DIAGNOSTIC] Testing '${testWord}':`)
+//     console.log(`- webFrame.isWordMisspelled: ${isMisspelled}`)
+//     console.log(`- webFrame.getWordSuggestions: ${JSON.stringify(suggestions)}`)
+//   } catch (e) {
+//     console.error('[Preload DIAGNOSTIC] Error:', e)
+//   }
+// }, 2000)
 
 // Load dictionary
 let spellCheckerPromise = new Promise((resolve) => {
@@ -27,7 +28,7 @@ let spellCheckerPromise = new Promise((resolve) => {
           console.error('[Preload] Failed to load dictionary', err)
           resolveDict(null)
         } else {
-          console.log('[Preload] Dictionary loaded successfully')
+          // console.log('[Preload] Dictionary loaded successfully')
           resolveDict(nspell(dict))
         }
       })
@@ -147,9 +148,9 @@ const api = {
 
           if (!suggestions || suggestions.length === 0) {
             suggestions = spell.suggest(word).slice(0, 5) // Limit to top 5 to avoid junk
-            ipcRenderer.invoke('debug:log', `[Preload] '${word}': Native 0, Fallback Nspell ${suggestions.length}`)
+            // ipcRenderer.invoke('debug:log', `[Preload] '${word}': Native 0, Fallback Nspell ${suggestions.length}`)
           } else {
-            ipcRenderer.invoke('debug:log', `[Preload] '${word}': Native ${nativeCount}`)
+            // ipcRenderer.invoke('debug:log', `[Preload] '${word}': Native ${nativeCount}`)
           }
 
           results.push({

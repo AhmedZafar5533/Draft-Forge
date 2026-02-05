@@ -69,7 +69,8 @@ const SnapshotDiffView = ({ snapshotContent, currentContent, onClose, onRestore 
       try {
         html = generateHTML({ type: 'doc', content: blocks }, extensions)
       } catch (e) {
-        console.error('Diff HTML Gen Error', e)
+        // console.error('Diff HTML Gen Error', e)
+        useStore.getState().addNotification('error', 'Error rendering diff')
         html = '<p class="text-red-500">[Error rendering diff block]</p>'
       }
 

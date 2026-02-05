@@ -1,13 +1,58 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { X, Check, BookOpen, Ban, ArrowRight, RefreshCw, Layers } from 'lucide-react'
+import { useStore } from '../../store/store'
 
 const SpellCheckSidebar = ({ editor, onClose }) => {
+  const { 
+    spellCheckSidebarWidth, 
+    setSpellCheckSidebarWidth,
+    windowWidth
+  } = useStore()
+  
   const [errors, setErrors] = useState([])
   const [currentIndex, setCurrentIndex] = useState(0)
   const [isScanning, setIsScanning] = useState(false)
   
   // Session-based ignored words
   const [ignoredWords, setIgnoredWords] = useState(new Set())
+  const [isResizing, setIsResizing] = useState(false)
+  const sidebarRef = useRef(null)
+
+  const isCompactView = windowWidth < 1200 // Match Story Bible breakpoint or standard 900? Let's check store.
+  // Store uses 900 for sidebar collapsing. StoryBible might use bibleWidth.
+  // We'll stick to a reasonable breakpoint or just use the width from store if we want consistency.
+  // Binder uses 900. Let's use 900 for compact view consistency.
+  const isOverlayMode = windowWidth < 900
+
+  // --- Resizing ---
+  const startResizing = useCallback((e) => {
+    e.preventDefault()
+    setIsResizing(true)
+  }, [])
+  const stopResizing = useCallback(() => {
+    setIsResizing(false)
+  }, [])
+  const resize = useCallback(
+    (e) => {
+      if (isResizing && sidebarRef.current) {
+        // Right sidebar: width = windowWidth - mouseX
+        const newWidth = window.innerWidth - e.clientX
+        if (newWidth >= 280 && newWidth <= 500) setSpellCheckSidebarWidth(newWidth)
+      }
+    },
+    [isResizing, setSpellCheckSidebarWidth]
+  )
+
+  useEffect(() => {
+    if (isResizing) {
+      window.addEventListener('mousemove', resize)
+      window.addEventListener('mouseup', stopResizing)
+    }
+    return () => {
+      window.removeEventListener('mousemove', resize)
+      window.removeEventListener('mouseup', stopResizing)
+    }
+  }, [isResizing, resize, stopResizing])
 
   // --- Scanning ---
 
@@ -19,7 +64,7 @@ const SpellCheckSidebar = ({ editor, onClose }) => {
     
     try {
         const results = await window.api.spellcheck.checkSpelling(text)
-        console.log('[Sidebar] Scan results:', results)
+        // console.log('[Sidebar] Scan results:', results)
         
         // Filter out ignored words
         const filtered = results.filter(err => !ignoredWords.has(err.word))
@@ -30,6 +75,7 @@ const SpellCheckSidebar = ({ editor, onClose }) => {
         setCurrentIndex(prev => Math.min(prev, Math.max(0, filtered.length - 1)))
     } catch (e) {
         console.error('Spellcheck failed:', e)
+        useStore.getState().addNotification('error', 'Spellcheck failed')
     } finally {
         setIsScanning(false)
     }
@@ -194,7 +240,21 @@ const SpellCheckSidebar = ({ editor, onClose }) => {
   if (!editor) return null
 
   return (
-    <div className="w-80 h-full flex flex-col bg-stone-50 dark:bg-neutral-900 border-l border-stone-200 dark:border-neutral-700 shadow-xl">
+    <div 
+        ref={sidebarRef}
+        style={{
+            width: isOverlayMode ? 320 : spellCheckSidebarWidth,
+            ...(isOverlayMode ? { position: 'fixed', right: 0, top: 0, height: '100vh', zIndex: 50 } : {}) // High z-index for overlay
+        }}
+        className={`flex flex-col bg-stone-50 dark:bg-neutral-900 border-l border-stone-200 dark:border-neutral-700 shadow-xl relative h-full`}
+    >
+      {/* Resize Handle (Left side) */}
+      {!isOverlayMode && (
+        <div
+            onMouseDown={startResizing}
+            className={`absolute top-0 left-0 w-1 h-full cursor-col-resize hover:bg-blue-500/50 transition-colors z-10 ${isResizing ? 'bg-blue-500' : 'bg-transparent'}`}
+        />
+      )}
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-stone-200 dark:border-neutral-700 bg-white dark:bg-neutral-800">
         <h2 className="font-serif font-medium text-stone-800 dark:text-stone-200 flex items-center gap-2">

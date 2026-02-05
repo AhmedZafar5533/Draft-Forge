@@ -32,10 +32,10 @@ export const createFileSystemSlice = (set, get) => ({
   // Load items from project manifest
   loadItemsFromManifest: (manifest) =>
     set((state) => {
-      console.log('[Slice] loadItemsFromManifest called with tree keys:', Object.keys(manifest?.tree || {}).length)
+      // console.log('[Slice] loadItemsFromManifest called with tree keys:', Object.keys(manifest?.tree || {}).length)
       if (manifest?.tree) {
         Object.values(manifest.tree).filter(i => i.type === 'note').forEach(n => {
-          console.log(`[Slice] Loaded note ${n.name} (${n.id}) priority: ${n.priority}`)
+          // console.log(`[Slice] Loaded note ${n.name} (${n.id}) priority: ${n.priority}`)
         })
       }
       const newItems = mergeManifest(state.items, manifest?.tree || {})
@@ -108,6 +108,7 @@ export const createFileSystemSlice = (set, get) => ({
       await window.api.file.write(id, content)
     } catch (error) {
       console.error('Failed to save content:', error)
+      get().addNotification('error', `Failed to save content: ${error.message}`)
     }
   },
 
@@ -122,7 +123,7 @@ export const createFileSystemSlice = (set, get) => ({
         result = await window.api.note.create(parentId, name, 'low')
       } else if (type === 'folder') {
         const iconToUse = icon || 'folder'
-        console.log('[Slice] creating folder with icon:', iconToUse)
+        // console.log('[Slice] creating folder with icon:', iconToUse)
         result = await window.api.folder.create(parentId, name, iconToUse)
       }
 
@@ -161,10 +162,12 @@ export const createFileSystemSlice = (set, get) => ({
         return result
       } else {
         console.error('Failed to create item:', result?.error)
+        get().addNotification('error', `Failed to create item: ${result?.error}`)
         return result
       }
     } catch (error) {
       console.error('Failed to add item:', error)
+      get().addNotification('error', `Failed to create item: ${error.message}`)
       return { success: false, error: error.message }
     }
   },
@@ -190,6 +193,7 @@ export const createFileSystemSlice = (set, get) => ({
       return result
     } catch (error) {
       console.error('Failed to rename item:', error)
+      get().addNotification('error', `Failed to rename item: ${error.message}`)
       set({ renamingId: null })
       return { success: false, error: error.message }
     }
@@ -228,6 +232,7 @@ export const createFileSystemSlice = (set, get) => ({
       return result
     } catch (error) {
       console.error('Failed to delete item:', error)
+      get().addNotification('error', `Failed to delete item: ${error.message}`)
       return { success: false, error: error.message }
     }
   },
@@ -251,6 +256,7 @@ export const createFileSystemSlice = (set, get) => ({
       return result
     } catch (error) {
       console.error('Failed to move item:', error)
+      get().addNotification('error', `Failed to move item: ${error.message}`)
       return { success: false, error: error.message }
     }
   },
@@ -266,9 +272,9 @@ export const createFileSystemSlice = (set, get) => ({
         }
       }))
 
-      console.log(`[Store] Updating priority for ${itemId} to ${priority}`)
+      // console.log(`[Store] Updating priority for ${itemId} to ${priority}`)
       const result = await window.api.item.updatePriority(itemId, priority)
-      console.log(`[Store] Update priority result:`, result)
+      // console.log(`[Store] Update priority result:`, result)
 
       if (result?.success) {
         // Sync manifest to confirm persistence
@@ -280,11 +286,13 @@ export const createFileSystemSlice = (set, get) => ({
         }
       } else {
         console.error('Failed to update priority:', result?.error)
+        get().addNotification('error', `Failed to update priority: ${result?.error}`)
         // Revert? (Optional, but complexity vs benefit)
       }
       return result
     } catch (error) {
       console.error('Failed to update priority:', error)
+      get().addNotification('error', `Failed to update priority: ${error.message}`)
       return { success: false, error: error.message }
     }
   },

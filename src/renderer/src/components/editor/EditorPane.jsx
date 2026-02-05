@@ -4,6 +4,7 @@ import { useEditor, EditorContent } from '@tiptap/react'
 import { useStore } from '../../store/store'
 import SnapshotDiffView from './SnapshotDiffView'
 import ConfirmationModal from '../ui/ConfirmationModal'
+import EditorContextMenu from './EditorContextMenu'
 import { getEditorExtensions } from './editorConfig'
 import { shallow } from 'zustand/shallow'
 
@@ -77,7 +78,7 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
 
     // Detect external change
     if (itemContent && JSON.stringify(itemContent) !== JSON.stringify(lastSavedContent.current)) {
-      console.log('[Editor] External content update detected')
+      // console.log('[Editor] External content update detected')
 
       // Preserve cursor position if possible?
       // Setting content resets cursor to start usually.
@@ -120,6 +121,7 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
         }
       } catch (error) {
         console.error('Failed to load file content:', error)
+          useStore.getState().addNotification('error', `Failed to load content: ${error.message}`)
         // Fallback to local state
         const content = itemContent || ''
         if (lastSavedContent.current !== content) {
@@ -178,7 +180,11 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
 
   const saveDiff = useCallback(
     (content) => {
-      window.api.snapshot.saveDiff(fileId, content).catch((e) => console.error(e))
+      window.api.snapshot.saveDiff(fileId, content).catch((e) => {
+          console.error(e)
+          // Silent fail for diffs usually, or maybe info?
+           // useStore.getState().addNotification('error', 'Auto-save diff failed')
+      })
     },
     [fileId]
   )
@@ -212,7 +218,7 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
       const isUndoRedo = historyPlugin && transaction?.getMeta(historyPlugin)
 
       if (isUndoRedo) {
-        console.log('[Editor] Skipped snapshot trigger (Undo/Redo detected)')
+        // console.log('[Editor] Skipped snapshot trigger (Undo/Redo detected)')
         const meaningfulText = text.replace(/\s/g, '')
         lastSnapshotRef.current = { time: Date.now(), charCount: meaningfulText.length }
         return
@@ -228,7 +234,7 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
 
       // a) Char Count Trigger (> 500 significant chars)
       if (charDiff > 500) {
-        console.log('[Editor] Snapshot trigger: Char threshold')
+        // console.log('[Editor] Snapshot trigger: Char threshold')
         createSnapshotWrapper(content, text)
         return
       }
@@ -236,7 +242,7 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
       // b) Time Trigger (> 5 mins)
       if (timeSinceSnap > 300000) {
         // 5 mins
-        console.log('[Editor] Snapshot trigger: Time threshold')
+        // console.log('[Editor] Snapshot trigger: Time threshold')
         createSnapshotWrapper(content, text)
         return
       }
@@ -250,7 +256,7 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
         const currentCharDiff = Math.abs(meaningfulCurrent - lastSnapshotRef.current.charCount)
 
         if (currentCharDiff > 50) {
-          console.log('[Editor] Snapshot trigger: Idle')
+          // console.log('[Editor] Snapshot trigger: Idle')
           createSnapshotWrapper(editor.getJSON(), currentText)
         }
       }, 15000)
@@ -271,7 +277,7 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
         content.content.length === 0 ||
         (content.content.length === 1 && !content.content[0].content))
     if (isEmpty) {
-      console.log('[Editor] Skipped snapshot for empty doc')
+      // console.log('[Editor] Skipped snapshot for empty doc')
       return
     }
 
@@ -285,6 +291,7 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
       }
     } catch (e) {
       console.error('[Editor] Snapshot creation failed:', e)
+      useStore.getState().addNotification('error', `Snapshot failed: ${e.message}`)
     } finally {
       isCreatingSnapshot.current = false
     }
@@ -355,6 +362,93 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
   const [confirmRestore, setConfirmRestore] = React.useState(false)
   const [showSuccess, setShowSuccess] = React.useState(false)
 
+  // Context Menu State
+  const [contextMenu, setContextMenu] = React.useState({ isOpen: false, x: 0, y: 0, spellCheckData: null })
+
+  const handleContextMenu = async (e) => {
+      e.preventDefault()
+      if (!editor) return
+
+      const { clientX, clientY } = e
+      
+      // Determine position
+      const pos = editor.view.posAtCoords({ left: clientX, top: clientY })
+      let spellCheckData = null
+
+      if (pos) {
+          try {
+            const resolvedPos = editor.view.state.doc.resolve(pos.pos)
+            const parent = resolvedPos.parent
+            const parentOffset = resolvedPos.parentOffset
+            const parentText = parent.textContent
+            
+            // Allow word characters AND apostrophes/dashes within word
+            // But we must separate checking "is word part" from "is separator"
+            const isWordChar = (char) => /[\w'-]/.test(char)
+
+            // Search backwards
+            let from = parentOffset
+            // If we are at the end of a word, we should look back
+            // If we are at the start or inside, we look back until separator
+            
+            // 1. If clicked AFTER word (space or end), move cursor back into word?
+            //    Standard behavior: clicking on space usually doesn't select word.
+            //    But clicking at end of word (pos == length) should probably count.
+            if (from > 0 && from < parentText.length && !isWordChar(parentText[from]) && isWordChar(parentText[from-1])) {
+                from--
+            }
+
+            while (from > 0 && isWordChar(parentText[from - 1])) from--
+            
+            // Search forwards
+            let to = parentOffset
+             // Adjust to if we shifted back
+             if (to < from) to = from
+
+            while (to < parentText.length && isWordChar(parentText[to])) to++
+            
+            const word = parentText.slice(from, to)
+            
+            // Clean up trailing/leading punctuation if regex was too greedy with ' or -
+            const cleanWord = word.replace(/^['-]+|['-]+$/g, '')
+            // Update offsets based on trim
+            const trimLeft = word.indexOf(cleanWord)
+            const trueFrom = from + (trimLeft >= 0 ? trimLeft : 0)
+            const trueTo = trueFrom + cleanWord.length
+
+            if (cleanWord && cleanWord.length > 0) {
+                 const absFrom = resolvedPos.start() + trueFrom
+                 const absTo = resolvedPos.start() + trueFrom + cleanWord.length
+                 
+                 // Selection Logic: If valid word and NOT inside current selection, select it
+                 const { from: selFrom, to: selTo } = editor.state.selection
+                 const isClickInSelection = pos.pos >= selFrom && pos.pos <= selTo && (selTo > selFrom)
+                 
+                 if (!isClickInSelection) {
+                     // Auto-select the word
+                     editor.chain().setTextSelection({ from: absFrom, to: absTo }).run()
+                 }
+                
+                // Check Spell Check
+                const results = await window.api.spellcheck.checkSpelling(cleanWord)
+                const match = results.find(r => r.word === cleanWord)
+                
+                if (match && match.suggestions) {
+                     spellCheckData = {
+                         word: match.word,
+                         suggestions: match.suggestions,
+                         range: { from: absFrom, to: absTo }
+                     }
+                }
+            }
+          } catch (err) {
+              console.warn('[ContextMenu] Spell check lookup failed', err)
+          }
+      }
+
+      setContextMenu({ isOpen: true, x: clientX, y: clientY, spellCheckData })
+  }
+
   // Snapshot View Mode
   if (activeSnapshot && activeSnapshot.content && fileId) {
     // Logic for Restore Trigger
@@ -380,6 +474,7 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
         setShowSuccess(true)
       } catch (e) {
         console.error('Restore failed:', e)
+        useStore.getState().addNotification('error', `Restore failed: ${e.message}`)
       }
     }
 
@@ -448,6 +543,7 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
         ${!isActive ? 'opacity-80' : ''}
       `}
       onClick={() => editor.commands.focus()}
+      onContextMenu={handleContextMenu}
     >
       <div className={`max-w-[90%] mx-auto ${isFocusMode ? 'focus-mode-editor' : ''}`}>
         <EditorContent editor={editor} />
@@ -500,6 +596,15 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
         onConfirm={() => setShowSuccess(false)}
         onCancel={() => setShowSuccess(false)}
       />
+
+      {contextMenu.isOpen && (
+        <EditorContextMenu
+          editor={editor}
+          position={{ x: contextMenu.x, y: contextMenu.y }}
+          spellCheckData={contextMenu.spellCheckData}
+          onClose={() => setContextMenu({ ...contextMenu, isOpen: false })}
+        />
+      )}
     </div>
   )
 }
