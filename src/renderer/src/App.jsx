@@ -12,6 +12,7 @@ import StatusBar from './components/layout/StatusBar'
 import UnifiedToolbar from './components/editor/UnifiedToolbar'
 import TabBar from './components/editor/TabBar'
 import EditorPane from './components/editor/EditorPane'
+import SearchWidget from './components/editor/SearchWidget'
 import ToastContainer from './components/ui/ToastContainer'
 import { useStore } from './store/store'
 import { useProjectStore } from './store/projectStore'
@@ -144,6 +145,16 @@ const App = () => {
             isResizingApp.current = false
           }}
         >
+          {/* Centralized Search Widget */}
+          <SearchWidget
+            editor={activeEditor}
+            style={
+              isSplitView && activeSplitPane === 'left'
+                ? { right: `calc(${100 - splitPaneRatio}% + 1.5rem)` }
+                : { right: '1.5rem' }
+            }
+          />
+
           {/* Left/Main Pane */}
           <div
             className={`flex flex-col min-w-0 ${isSplitView ? 'border-r border-gray-200 dark:border-neutral-700' : 'flex-1'}`}
@@ -192,7 +203,7 @@ const App = () => {
 
       <Suspense fallback={<div className="w-80 h-full bg-stone-50 dark:bg-neutral-900 border-l border-stone-200 dark:border-neutral-700" />}>
         {isSnapshotSidebarOpen ? (
-          <VersionHistorySidebar /> 
+          <VersionHistorySidebar />
         ) : isSpellCheckSidebarOpen ? (
           <SpellCheckSidebar editor={activeEditor} onClose={toggleSpellCheckSidebar} />
         ) : (

@@ -14,6 +14,7 @@ import Placeholder from '@tiptap/extension-placeholder'
 import FontSize from '../../extensions/FontSize'
 import FocusContext from '../../extensions/FocusContext'
 import ResizableImage from '../../extensions/ResizableImage'
+import { Search } from '../../extensions/Search'
 
 export const getEditorExtensions = () => [
   StarterKit,
@@ -24,6 +25,7 @@ export const getEditorExtensions = () => [
   FontFamily,
   FontSize,
   FocusContext,
+  Search,
   Link.configure({
     openOnClick: false,
     autolink: true,

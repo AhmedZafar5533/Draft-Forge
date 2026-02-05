@@ -151,10 +151,9 @@ const FileItemContent = React.memo(
         style={style}
         className={`
           flex items-center py-1.5 pr-2 my-0.5 cursor-pointer text-sm transition-all duration-150 rounded-r-lg group relative select-none
-          ${
-            isSelected
-              ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 font-medium border-l-[3px] border-blue-500'
-              : 'text-gray-600 dark:text-neutral-400 hover:text-gray-900 dark:hover:text-gray-100 border-l-[3px] border-transparent hover:bg-gray-100 dark:hover:bg-neutral-800'
+          ${isSelected
+            ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 font-medium border-l-[3px] border-blue-500'
+            : 'text-gray-600 dark:text-neutral-400 hover:text-gray-900 dark:hover:text-gray-100 border-l-[3px] border-transparent hover:bg-gray-100 dark:hover:bg-neutral-800'
           }
           ${className || ''}
         `}
@@ -394,11 +393,10 @@ const ConnectedProjectRoot = ({
     <div ref={setNodeRef} className="select-none">
       <div
         onClick={() => handleToggle(id)}
-        className={`flex items-center py-2 px-3 cursor-pointer text-sm font-medium transition-colors group ${
-          isOver
-            ? 'bg-blue-100 dark:bg-blue-900/50 text-blue-900 dark:text-blue-100 ring-1 ring-blue-400 z-10'
-            : 'text-gray-700 dark:text-neutral-200 hover:bg-gray-100 dark:hover:bg-neutral-800'
-        }`}
+        className={`flex items-center py-2 px-3 cursor-pointer text-sm font-medium transition-colors group ${isOver
+          ? 'bg-blue-100 dark:bg-blue-900/50 text-blue-900 dark:text-blue-100 ring-1 ring-blue-400 z-10'
+          : 'text-gray-700 dark:text-neutral-200 hover:bg-gray-100 dark:hover:bg-neutral-800'
+          }`}
       >
         <span className="mr-2 flex-shrink-0 w-4 flex justify-center opacity-70">
           {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
@@ -507,7 +505,16 @@ const Binder = () => {
   }, [])
 
   const [isResizing, setIsResizing] = useState(false)
-  const [openFolders, setOpenFolders] = useState({ root: true })
+
+  // USE STORE STATE
+  const openFolders = useStore((state) => state.expandedFolders || { root: true })
+  const toggleFolder = useStore((state) => state.toggleFolder)
+  const setOpenFolders = (newState) => {
+    // Compatibility shim if needed, but we should use toggleFolder
+    // Since this is used in handleToggle just for ID
+    // We'll update handlers
+  }
+
   const [contextMenu, setContextMenu] = useState(null)
   const [activeDragId, setActiveDragId] = useState(null)
 
@@ -529,6 +536,55 @@ const Binder = () => {
     }
   }, [loadItemsFromManifest])
 
+  // Auto-Expand Logic: Subscribe to activeTabId changes
+  // Auto-Expand Logic: Subscribe to activeTabId changes
+  React.useEffect(() => {
+    // We subscribe to store changes directly since subscribeWithSelector middleware might not be present
+    const unsub = useStore.subscribe((state, prevState) => {
+      const activeId = state.activeTabId
+      const prevActiveId = prevState ? prevState.activeTabId : null
+
+      if (!activeId || activeId === prevActiveId) return
+
+      const items = state.items
+
+      // Find path to root
+      let currentId = activeId
+      const parentsToOpen = {}
+      let hasChanges = false
+
+      // Safety: max depth 100 to prevent infinite loops if tree corrupt
+      let depth = 0
+      while (currentId && items[currentId] && depth < 100) {
+        // Find parent of currentId
+        const parentId = Object.keys(items).find((key) =>
+          items[key].children && items[key].children.includes(currentId)
+        )
+
+        if (parentId) {
+          // Use ref to check current state without closure staleness
+          if (!state.expandedFolders[parentId]) { // Use state.expandedFolders directly
+            state.toggleFolder(parentId) // Directly toggle via store action
+            hasChanges = true // Indicate a change occurred
+          }
+          currentId = parentId
+        } else {
+          break // Reached root or detached
+        }
+        depth++
+      }
+    })
+    return unsub
+  }, []) // Stable subscription 
+  // Actually, standard ref pattern is better to avoid effect re-running.
+  // But wait, accessing `openFolders` inside subscribe callback via closure 
+  // might be stale if we don't include it. 
+  // Better approach: use functional state update for `setOpenFolders` which doesn't need read access.
+  // But we want to avoid calling setOpenFolders if already open.
+  // Let's use a ref for openFolders too? Or just blindly update (React handles no-op state updates efficiently-ish).
+  // Optimization: use a ref for openFolders so we can check inside the subscriber without re-subscribing.
+
+
   const { setNodeRef: setRootRef, isOver: isRootOver } = useDroppable({
     id: 'root',
     data: { type: 'folder', id: 'root' }
@@ -544,21 +600,28 @@ const Binder = () => {
   )
 
   const handleToggle = useCallback((id) => {
-    setOpenFolders((prev) => ({ ...prev, [id]: !prev[id] }))
-  }, [])
+    toggleFolder(id)
+  }, [toggleFolder])
 
   const handleCreateClick = useCallback(
     (parentId, type) => {
-      if (!openFolders[parentId]) {
-        setOpenFolders((prev) => ({ ...prev, [parentId]: true }))
+      // Ensure folder is open when creating inside it
+      // if (!openFolders[parentId]) toggleFolder(parentId) -> better: setExpanded
+      // But toggleFolder is fine if we check first?
+      // Use useStore.getState() to check? Or just assume we want it open.
+
+      const state = useStore.getState()
+      if (!state.expandedFolders[parentId]) {
+        state.toggleFolder(parentId)
       }
+
       if (type === 'file' || type === 'note') {
         setCreationState(parentId, type)
       } else {
         openCreateModal(parentId)
       }
     },
-    [openFolders, setCreationState, openCreateModal]
+    [setCreationState, openCreateModal]
   )
 
   const handleSelect = useCallback(
@@ -606,8 +669,12 @@ const Binder = () => {
 
     moveItem(active.id, targetId)
 
-    if (['folder', 'file', 'project-root'].includes(targetItem.type) && !openFolders[targetId]) {
-      setOpenFolders((prev) => ({ ...prev, [targetId]: true }))
+    if (['folder', 'file', 'project-root'].includes(targetItem.type)) {
+      const state = useStore.getState()
+      // Open folder on drag hover drop
+      if (!state.expandedFolders[targetId]) {
+        state.setFolderExpanded(targetId, true)
+      }
     }
   }
 
@@ -640,7 +707,8 @@ const Binder = () => {
     }
   }, [isResizing, resize, stopResizing])
 
-  const isOverlayMode = isCompactView || !isBinderOpen
+  const isSplitView = useStore((state) => state.isSplitView)
+  const isOverlayMode = isCompactView || !isBinderOpen || isSplitView
 
   // Drag Image
   const DragPreview = ({ id }) => {
@@ -686,7 +754,7 @@ const Binder = () => {
         ref={sidebarRef}
         style={{
           width: isBinderOpen ? (isCompactView ? 280 : binderWidth) : 0,
-          ...(isCompactView ? { position: 'fixed', zIndex: 40, height: '100vh' } : {})
+          ...(isOverlayMode ? { position: 'fixed', zIndex: 40, height: '100vh' } : {})
         }}
         className={`flex-shrink-0 flex flex-col relative border-r border-gray-200/40 dark:border-neutral-700/50 bg-[#F9F9F9] dark:bg-neutral-900 pt-8 pb-4 transition-all duration-300 ease-out select-none ${!isBinderOpen ? 'opacity-0 overflow-hidden px-0' : ''}`}
       >

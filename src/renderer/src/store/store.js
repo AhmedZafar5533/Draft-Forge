@@ -3,6 +3,36 @@ import { persist } from 'zustand/middleware'
 import { createFileSystemSlice } from './slices/createFileSystemSlice'
 import { createSnapshotSlice } from './slices/createSnapshotSlice'
 
+// Helper to calculate expanded folders for an active file
+const calculateExpandedFolders = (items, activeId, currentExpanded) => {
+  if (!activeId || !items[activeId]) return currentExpanded
+
+  let newExpanded = { ...currentExpanded }
+  let hasChanges = false
+  let currentId = activeId
+  let depth = 0
+
+  while (currentId && depth < 100) {
+    // Find parent
+    const parentId = Object.keys(items).find((key) =>
+      items[key].children && items[key].children.includes(currentId)
+    )
+
+    if (parentId) {
+      if (!newExpanded[parentId]) {
+        newExpanded[parentId] = true
+        hasChanges = true
+      }
+      currentId = parentId
+    } else {
+      break
+    }
+    depth++
+  }
+
+  return hasChanges ? newExpanded : currentExpanded
+}
+
 export const useStore = create(
   persist(
     (set, get) => ({
@@ -29,6 +59,356 @@ export const useStore = create(
       activeSplitPane: 'left', // 'left' or 'right'
       splitPaneRatio: 50, // Percentage width of left pane
 
+      // Notes in Story Bible
+      openNotes: [], // Array of note IDs currently displayed in Story Bible
+
+      // Focus & Typewriter Mode
+      isFocusMode: false,
+      isTypewriterMode: false,
+
+      // Modal State (Keep UI Modals here for now, or move to uiSlice later)
+      isCreateModalOpen: false,
+      createModalParentId: 'root',
+
+      // Sidebar widths
+      binderWidth: 256,
+      bibleWidth: 320,
+      spellCheckSidebarWidth: 320,
+      versionHistorySidebarWidth: 320,
+
+      // Editor States
+      wordCount: 0,
+      activeFormats: {},
+
+      // Font Settings
+      fontSize: 14,
+      fontFamily: 'Georgia',
+
+      // Theme State
+      theme: 'system',
+
+      // Notifications (App-wide Error/Status Feedback)
+      notifications: [],
+      // { id, type: 'error'|'success'|'info', message }
+
+      addNotification: (type, message) => set(state => ({
+        notifications: [
+          ...state.notifications,
+          { id: Date.now(), type, message }
+        ]
+      })),
+
+      removeNotification: (id) => set(state => ({
+        notifications: state.notifications.filter(n => n.id !== id)
+      })),
+
+      // Actions
+      setWindowWidth: (width) => {
+        const state = get()
+        const updates = { windowWidth: width }
+
+        // Below 900px: exclusive sidebar mode - close bible if binder is open
+        if (width < 900 && state.isBibleOpen && state.isBinderOpen) {
+          updates.isBibleOpen = false
+        }
+        // Below 768px: close all sidebars
+        if (width < 768) {
+          updates.isBibleOpen = false
+          updates.isBinderOpen = false
+        }
+
+        set(updates)
+      },
+
+      // Open sidebar (below 900px, close the other one; always exit focus mode)
+      openBinder: () =>
+        set((state) => ({
+          isBinderOpen: true,
+          isBibleOpen: state.windowWidth < 900 ? false : state.isBibleOpen,
+          isFocusMode: false
+        })),
+      openBible: () =>
+        set((state) => ({
+          isBibleOpen: true,
+          isBinderOpen: state.windowWidth < 900 ? false : state.isBinderOpen,
+          isFocusMode: false
+        })),
+
+      toggleBible: () =>
+        set((state) => {
+          const opening = !state.isBibleOpen
+          return {
+            isBibleOpen: opening,
+            // Below 900px: close binder when opening bible
+            isBinderOpen: opening && state.windowWidth < 900 ? false : state.isBinderOpen,
+            isFocusMode: opening ? false : state.isFocusMode
+          }
+        }),
+      toggleBinder: () =>
+        set((state) => {
+          const opening = !state.isBinderOpen
+          return {
+            isBinderOpen: opening,
+            isBibleOpen: opening && state.windowWidth < 900 ? false : state.isBibleOpen,
+            isFocusMode: opening ? false : state.isFocusMode
+          }
+        }),
+
+      toggleSnapshotSidebar: () =>
+        set((state) => ({
+          isSnapshotSidebarOpen: !state.isSnapshotSidebarOpen,
+          isSpellCheckSidebarOpen: false // Mutually exclusive
+        })),
+
+      toggleSpellCheckSidebar: () =>
+        set((state) => ({
+          isSpellCheckSidebarOpen: !state.isSpellCheckSidebarOpen,
+          isSnapshotSidebarOpen: false // Mutually exclusive
+        })),
+
+      togglePrivacy: () => set((state) => ({ isPrivacyActive: !state.isPrivacyActive })),
+
+      toggleFocusMode: () =>
+        set((state) => {
+          const enabling = !state.isFocusMode
+          if (enabling) {
+            // Verify we aren't already in a suppressed state (like split view) that closed sidebars
+            // If split view is active, presumably sidebars are already closed or controlled.
+            // But to be safe, if we are enabled, we save current visible state.
+            return {
+              isFocusMode: true,
+              // Only save state if we aren't already potentially suppressing them via another mode?
+              // Simplest logic: Save current state. If they were closed, we save closed.
+              lastSidebarState: {
+                isBinderOpen: state.isBinderOpen,
+                isBibleOpen: state.isBibleOpen
+              },
+              isBibleOpen: false,
+              isBinderOpen: false
+            }
+          } else {
+            // Restoring
+            return {
+              isFocusMode: false,
+              isBinderOpen: state.lastSidebarState?.isBinderOpen ?? true,
+              isBibleOpen: state.lastSidebarState?.isBibleOpen ?? true
+            }
+          }
+        }),
+
+      toggleTypewriterMode: () => set((state) => ({ isTypewriterMode: !state.isTypewriterMode })),
+
+      setWordCount: (count) => set({ wordCount: count }),
+      setActiveFormats: (formats) => set({ activeFormats: formats }),
+      setTheme: (newTheme) => set({ theme: newTheme }),
+      setFontSize: (size) => set({ fontSize: size }),
+      setFontFamily: (family) => set({ fontFamily: family }),
+      setBinderWidth: (width) => set({ binderWidth: width }),
+      setBibleWidth: (width) => set({ bibleWidth: width }),
+      setSpellCheckSidebarWidth: (width) => set({ spellCheckSidebarWidth: width }),
+      setVersionHistorySidebarWidth: (width) => set({ versionHistorySidebarWidth: width }),
+
+      // Modal Actions
+      openCreateModal: (parentId = 'root') =>
+        set({ isCreateModalOpen: true, createModalParentId: parentId }),
+      closeCreateModal: () => set({ isCreateModalOpen: false }),
+
+      // Close all sidebars (for clicking overlay)
+      closeAllSidebars: () => set({ isBibleOpen: false, isBinderOpen: false }),
+
+      // Tab Actions
+      openTab: (id) =>
+        set((state) => {
+          const item = state.items[id]
+          if (!item) return state
+
+          // Notes don't open as tabs - they show in Story Bible
+          if (item.type === 'note') return state
+
+          // Only files can be opened as tabs
+          if (item.type !== 'file') return state
+
+          const isAlreadyOpen = state.openTabs.includes(id)
+
+          // Find child notes for this file
+          const childNotes = (item.children || []).filter((childId) => {
+            const child = state.items[childId]
+            return child && child.type === 'note'
+          })
+
+          const expandedFolders = calculateExpandedFolders(state.items, id, state.expandedFolders)
+
+          return {
+            openTabs: isAlreadyOpen ? state.openTabs : [...state.openTabs, id],
+            activeTabId: id,
+            selectedItemId: id,
+            openNotes: childNotes, // Auto-populate Story Bible with file's notes
+            expandedFolders,
+            // If in split view, update the active pane
+            splitTabs: state.isSplitView
+              ? {
+                ...state.splitTabs,
+                [state.activeSplitPane]: id
+              }
+              : state.splitTabs
+          }
+        }),
+
+      closeTab: (id) =>
+        set((state) => {
+          const newTabs = state.openTabs.filter((tabId) => tabId !== id)
+
+          // If closing active tab, switch to previous, next, or null
+          let newActiveId = state.activeTabId
+          let newExpandedFolders = state.expandedFolders
+
+          if (state.activeTabId === id) {
+            if (newTabs.length === 0) {
+              newActiveId = null
+            } else {
+              const closedIndex = state.openTabs.indexOf(id)
+              newActiveId = newTabs[Math.min(closedIndex, newTabs.length - 1)]
+              // Expand for new active
+              newExpandedFolders = calculateExpandedFolders(state.items, newActiveId, state.expandedFolders)
+            }
+          }
+
+          // Update split tabs if needed
+          let newSplitTabs = { ...state.splitTabs }
+          let newIsSplitView = state.isSplitView
+
+          if (state.isSplitView) {
+            // STRICT AUTO-CLOSE: If eithier the left or right tab is closed, exit split view
+            if (id === newSplitTabs.left || id === newSplitTabs.right) {
+              newIsSplitView = false
+              newSplitTabs = { left: null, right: null }
+
+              // If we closed the left tab, switch active to right (if it exists)
+              // If we closed the right tab, switch active to left (which should exist)
+              if (id === state.splitTabs.left) {
+                newActiveId = state.splitTabs.right
+              } else {
+                newActiveId = state.splitTabs.left
+              }
+
+              // If the remaining tab is also closed (e.g. was same file), fallback to calculated newActiveId
+              if (!newTabs.includes(newActiveId)) {
+                if (newTabs.length > 0) newActiveId = newTabs[newTabs.length - 1]
+                else newActiveId = null
+              }
+
+              if (newActiveId) {
+                newExpandedFolders = calculateExpandedFolders(state.items, newActiveId, state.expandedFolders)
+              }
+            }
+          }
+
+          return {
+            openTabs: newTabs,
+            activeTabId: newActiveId,
+            selectedItemId: newActiveId,
+            splitTabs: newSplitTabs,
+            isSplitView: newIsSplitView,
+            expandedFolders: newExpandedFolders
+          }
+        }),
+
+      setActiveTab: (id) =>
+        set((state) => {
+          if (!state.openTabs.includes(id)) return state
+          // Find child notes for this file to sync Story Bible
+          const item = state.items[id]
+          const childNotes = item
+            ? (item.children || []).filter((childId) => {
+              const child = state.items[childId]
+              return child && child.type === 'note'
+            })
+            : []
+
+          const expandedFolders = calculateExpandedFolders(state.items, id, state.expandedFolders)
+
+          return {
+            activeTabId: id,
+            selectedItemId: id,
+            openNotes: childNotes, // Sync notes
+            expandedFolders,
+            // If in split view, update the active pane
+            splitTabs: state.isSplitView
+              ? {
+                ...state.splitTabs,
+                [state.activeSplitPane]: id
+              }
+              : state.splitTabs
+          }
+        }),
+
+      // Split View Actions
+      toggleSplitView: () =>
+        set((state) => {
+          // Guard: Logic requires at least one active file to start split view
+          if (!state.activeTabId) return state
+
+          const enabling = !state.isSplitView
+          if (enabling) {
+            // When enabling, pick a second tab for the right pane
+            const rightTab = state.openTabs.find((t) => t !== state.activeTabId) || null
+            return {
+              isSplitView: true,
+              splitTabs: { left: state.activeTabId, right: rightTab },
+              // Save state before closing
+              lastSidebarState: {
+                isBinderOpen: state.isBinderOpen,
+                isBibleOpen: state.isBibleOpen
+              },
+              // Close sidebars in split view
+              isBibleOpen: false,
+              isBinderOpen: false
+            }
+          } else {
+            return {
+              isSplitView: false,
+              // Restore state
+              isBinderOpen: state.lastSidebarState?.isBinderOpen ?? true,
+              isBibleOpen: state.lastSidebarState?.isBibleOpen ?? true
+            }
+          }
+        }),
+
+      setSplitTab: (side, id) =>
+        set((state) => ({
+          splitTabs: { ...state.splitTabs, [side]: id },
+          activeTabId: id,
+          activeSplitPane: side,
+          expandedFolders: calculateExpandedFolders(state.items, id, state.expandedFolders),
+          // Sync notes for the new active tab
+          openNotes:
+            state.items[id] && state.items[id].children
+              ? state.items[id].children.filter((childId) => state.items[childId]?.type === 'note')
+              : state.openNotes
+        })),
+
+      setActiveSplitPane: (side) =>
+        set((state) => {
+          const activeId = state.splitTabs[side] || state.activeTabId
+          return {
+            activeSplitPane: side,
+            // When switching active pane, also switch active tab to match
+            activeTabId: activeId,
+            selectedItemId: state.splitTabs[side] || state.selectedItemId,
+            expandedFolders: calculateExpandedFolders(state.items, activeId, state.expandedFolders),
+            // Sync notes for the new active tab
+            openNotes:
+              state.splitTabs[side] && state.items[state.splitTabs[side]]
+                ? (state.items[state.splitTabs[side]].children || []).filter(
+                  (childId) => state.items[childId]?.type === 'note'
+                )
+                : state.openNotes
+          }
+        }),
+
+      setSplitPaneRatio: (ratio) => set({ splitPaneRatio: ratio }),
+
+      // Note Actions (Story Bible)
       // Notes in Story Bible
       openNotes: [], // Array of note IDs currently displayed in Story Bible
 

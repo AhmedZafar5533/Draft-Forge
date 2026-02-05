@@ -121,7 +121,7 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
         }
       } catch (error) {
         console.error('Failed to load file content:', error)
-          useStore.getState().addNotification('error', `Failed to load content: ${error.message}`)
+        useStore.getState().addNotification('error', `Failed to load content: ${error.message}`)
         // Fallback to local state
         const content = itemContent || ''
         if (lastSavedContent.current !== content) {
@@ -181,9 +181,9 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
   const saveDiff = useCallback(
     (content) => {
       window.api.snapshot.saveDiff(fileId, content).catch((e) => {
-          console.error(e)
-          // Silent fail for diffs usually, or maybe info?
-           // useStore.getState().addNotification('error', 'Auto-save diff failed')
+        console.error(e)
+        // Silent fail for diffs usually, or maybe info?
+        // useStore.getState().addNotification('error', 'Auto-save diff failed')
       })
     },
     [fileId]
@@ -366,87 +366,87 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
   const [contextMenu, setContextMenu] = React.useState({ isOpen: false, x: 0, y: 0, spellCheckData: null })
 
   const handleContextMenu = async (e) => {
-      e.preventDefault()
-      if (!editor) return
+    e.preventDefault()
+    if (!editor) return
 
-      const { clientX, clientY } = e
-      
-      // Determine position
-      const pos = editor.view.posAtCoords({ left: clientX, top: clientY })
-      let spellCheckData = null
+    const { clientX, clientY } = e
 
-      if (pos) {
-          try {
-            const resolvedPos = editor.view.state.doc.resolve(pos.pos)
-            const parent = resolvedPos.parent
-            const parentOffset = resolvedPos.parentOffset
-            const parentText = parent.textContent
-            
-            // Allow word characters AND apostrophes/dashes within word
-            // But we must separate checking "is word part" from "is separator"
-            const isWordChar = (char) => /[\w'-]/.test(char)
+    // Determine position
+    const pos = editor.view.posAtCoords({ left: clientX, top: clientY })
+    let spellCheckData = null
 
-            // Search backwards
-            let from = parentOffset
-            // If we are at the end of a word, we should look back
-            // If we are at the start or inside, we look back until separator
-            
-            // 1. If clicked AFTER word (space or end), move cursor back into word?
-            //    Standard behavior: clicking on space usually doesn't select word.
-            //    But clicking at end of word (pos == length) should probably count.
-            if (from > 0 && from < parentText.length && !isWordChar(parentText[from]) && isWordChar(parentText[from-1])) {
-                from--
-            }
+    if (pos) {
+      try {
+        const resolvedPos = editor.view.state.doc.resolve(pos.pos)
+        const parent = resolvedPos.parent
+        const parentOffset = resolvedPos.parentOffset
+        const parentText = parent.textContent
 
-            while (from > 0 && isWordChar(parentText[from - 1])) from--
-            
-            // Search forwards
-            let to = parentOffset
-             // Adjust to if we shifted back
-             if (to < from) to = from
+        // Allow word characters AND apostrophes/dashes within word
+        // But we must separate checking "is word part" from "is separator"
+        const isWordChar = (char) => /[\w'-]/.test(char)
 
-            while (to < parentText.length && isWordChar(parentText[to])) to++
-            
-            const word = parentText.slice(from, to)
-            
-            // Clean up trailing/leading punctuation if regex was too greedy with ' or -
-            const cleanWord = word.replace(/^['-]+|['-]+$/g, '')
-            // Update offsets based on trim
-            const trimLeft = word.indexOf(cleanWord)
-            const trueFrom = from + (trimLeft >= 0 ? trimLeft : 0)
-            const trueTo = trueFrom + cleanWord.length
+        // Search backwards
+        let from = parentOffset
+        // If we are at the end of a word, we should look back
+        // If we are at the start or inside, we look back until separator
 
-            if (cleanWord && cleanWord.length > 0) {
-                 const absFrom = resolvedPos.start() + trueFrom
-                 const absTo = resolvedPos.start() + trueFrom + cleanWord.length
-                 
-                 // Selection Logic: If valid word and NOT inside current selection, select it
-                 const { from: selFrom, to: selTo } = editor.state.selection
-                 const isClickInSelection = pos.pos >= selFrom && pos.pos <= selTo && (selTo > selFrom)
-                 
-                 if (!isClickInSelection) {
-                     // Auto-select the word
-                     editor.chain().setTextSelection({ from: absFrom, to: absTo }).run()
-                 }
-                
-                // Check Spell Check
-                const results = await window.api.spellcheck.checkSpelling(cleanWord)
-                const match = results.find(r => r.word === cleanWord)
-                
-                if (match && match.suggestions) {
-                     spellCheckData = {
-                         word: match.word,
-                         suggestions: match.suggestions,
-                         range: { from: absFrom, to: absTo }
-                     }
-                }
-            }
-          } catch (err) {
-              console.warn('[ContextMenu] Spell check lookup failed', err)
+        // 1. If clicked AFTER word (space or end), move cursor back into word?
+        //    Standard behavior: clicking on space usually doesn't select word.
+        //    But clicking at end of word (pos == length) should probably count.
+        if (from > 0 && from < parentText.length && !isWordChar(parentText[from]) && isWordChar(parentText[from - 1])) {
+          from--
+        }
+
+        while (from > 0 && isWordChar(parentText[from - 1])) from--
+
+        // Search forwards
+        let to = parentOffset
+        // Adjust to if we shifted back
+        if (to < from) to = from
+
+        while (to < parentText.length && isWordChar(parentText[to])) to++
+
+        const word = parentText.slice(from, to)
+
+        // Clean up trailing/leading punctuation if regex was too greedy with ' or -
+        const cleanWord = word.replace(/^['-]+|['-]+$/g, '')
+        // Update offsets based on trim
+        const trimLeft = word.indexOf(cleanWord)
+        const trueFrom = from + (trimLeft >= 0 ? trimLeft : 0)
+        const trueTo = trueFrom + cleanWord.length
+
+        if (cleanWord && cleanWord.length > 0) {
+          const absFrom = resolvedPos.start() + trueFrom
+          const absTo = resolvedPos.start() + trueFrom + cleanWord.length
+
+          // Selection Logic: If valid word and NOT inside current selection, select it
+          const { from: selFrom, to: selTo } = editor.state.selection
+          const isClickInSelection = pos.pos >= selFrom && pos.pos <= selTo && (selTo > selFrom)
+
+          if (!isClickInSelection) {
+            // Auto-select the word
+            editor.chain().setTextSelection({ from: absFrom, to: absTo }).run()
           }
-      }
 
-      setContextMenu({ isOpen: true, x: clientX, y: clientY, spellCheckData })
+          // Check Spell Check
+          const results = await window.api.spellcheck.checkSpelling(cleanWord)
+          const match = results.find(r => r.word === cleanWord)
+
+          if (match && match.suggestions) {
+            spellCheckData = {
+              word: match.word,
+              suggestions: match.suggestions,
+              range: { from: absFrom, to: absTo }
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('[ContextMenu] Spell check lookup failed', err)
+      }
+    }
+
+    setContextMenu({ isOpen: true, x: clientX, y: clientY, spellCheckData })
   }
 
   // Snapshot View Mode
@@ -538,7 +538,7 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
     <div
       ref={editorContainerRef}
       className={`
-        flex-1 overflow-y-auto px-6 py-12 md:px-10
+        flex-1 overflow-y-auto px-6 py-12 md:px-10 relative
         ${isFocusMode ? 'focus-mode-active' : ''}
         ${!isActive ? 'opacity-80' : ''}
       `}

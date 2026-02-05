@@ -96,3 +96,28 @@ button {
 :is(.dark .ProseMirror) table th {
   background-color: #262626;
 }
+
+/* Search Highlights */
+.search-result {
+  background-color: #bfa5ff4d;
+  color: inherit;
+  border-bottom: 2px solid #bfa5ff;
+}
+
+.dark .search-result {
+  background-color: #633fbb4d;
+  border-bottom: 2px solid #8b5cf6;
+}
+
+.search-result-current {
+  background-color: #fbbf24;
+  color: black;
+  border-bottom: 2px solid #ca8a04;
+}
+
+.dark .search-result-current {
+  background-color: #fbbf24;
+  /* Keep bright for visibility even in dark mode? Or adjust */
+  color: black;
+  border-bottom: 2px solid #ca8a04;
+}

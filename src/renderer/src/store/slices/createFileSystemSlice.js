@@ -18,6 +18,15 @@ export const createFileSystemSlice = (set, get) => ({
   // File Tree Structure - starts empty, loaded from project manifest
   items: {},
 
+  // Folder Expansion State
+  expandedFolders: { 'root': true },
+  toggleFolder: (id) => set((state) => ({
+    expandedFolders: { ...state.expandedFolders, [id]: !state.expandedFolders[id] }
+  })),
+  setFolderExpanded: (id, isExpanded) => set((state) => ({
+    expandedFolders: { ...state.expandedFolders, [id]: isExpanded }
+  })),
+
   selectedItemId: null,
 
   // Inline Creation State
@@ -76,10 +85,12 @@ export const createFileSystemSlice = (set, get) => ({
       items: {},
       selectedItemId: null,
       openTabs: [],
-      activeTabId: null
+      activeTabId: null,
+      expandedFolders: { 'root': true }
     }),
 
   // Actions
+
   selectItem: (id) => {
     const state = get()
     const item = state.items[id]
