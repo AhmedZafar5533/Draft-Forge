@@ -25,9 +25,54 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
   const itemType = useStore(useCallback((state) => state.items[fileId]?.type, [fileId]))
   const itemExists = useStore(useCallback((state) => !!state.items[fileId], [fileId]))
 
+  // Scroll position selector
+  const updateItemScrollPosition = useStore((state) => state.updateItemScrollPosition)
+
+  // Title selectors
+  const itemTitle = useStore(useCallback((state) => state.items[fileId]?.title, [fileId]))
+  const itemName = useStore(useCallback((state) => state.items[fileId]?.name, [fileId]))
+  const updateItemTitle = useStore((state) => state.updateItemTitle)
+
   const lastSavedContent = useRef('')
   const saveTimeoutRef = useRef(null)
   const editorContainerRef = useRef(null)
+  const titleInputRef = useRef(null)
+
+  // Local title state for performance
+  const [localTitle, setLocalTitle] = React.useState('')
+  const titleDebounceRef = useRef(null)
+  const isNewFileRef = useRef(false)
+
+  // Sync local title when fileId changes
+  useEffect(() => {
+    const storedTitle = useStore.getState().items[fileId]?.title || ''
+    setLocalTitle(storedTitle)
+
+    // Check if this is a new file (no content and no title)
+    const item = useStore.getState().items[fileId]
+    isNewFileRef.current = !item?.content && !item?.title
+  }, [fileId])
+
+  // Handle title input
+  const handleTitleChange = useCallback((e) => {
+    const value = e.target.value
+    setLocalTitle(value)
+
+    // Debounce store update
+    if (titleDebounceRef.current) clearTimeout(titleDebounceRef.current)
+    titleDebounceRef.current = setTimeout(() => {
+      updateItemTitle(fileId, value)
+    }, 300)
+  }, [fileId, updateItemTitle])
+
+  // Handle title blur - set to filename if empty
+  const handleTitleBlur = useCallback(() => {
+    if (!localTitle.trim()) {
+      const fallback = itemName || 'Untitled'
+      setLocalTitle(fallback)
+      updateItemTitle(fileId, fallback)
+    }
+  }, [localTitle, itemName, fileId, updateItemTitle])
 
   // Memoize extensions
   const extensions = useMemo(() => getEditorExtensions(), [])
@@ -54,7 +99,7 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
     if (editor && onEditorReady) {
       onEditorReady(editor)
     }
-  }, [editor, onEditorReady])
+  }, [editor, onEditorReady, fileId])
 
   // Update editor styles when font settings change
   useEffect(() => {
@@ -99,7 +144,9 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
           const content = result.content || ''
           // Only update if content is different (avoid cursor jump)
           if (lastSavedContent.current !== content) {
+            // Load content
             editor.commands.setContent(content)
+
             lastSavedContent.current = content
             // Sync store immediately so SnapshotDiffView has current content
             updateItemContent(fileId, content)
@@ -108,8 +155,26 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
               time: Date.now(),
               charCount: editor.getText().replace(/\s/g, '').length
             }
-            // Auto-focus the editor
-            editor.commands.focus()
+
+            // Focus Strategy: Focus title for new files, editor for existing
+            if (isNewFileRef.current) {
+              setTimeout(() => {
+                titleInputRef.current?.focus()
+              }, 50)
+            } else {
+              editor.commands.focus()
+            }
+
+            // Restore scroll position
+            const savedPos = useStore.getState().items[fileId]?.scrollPosition;
+            if (editorContainerRef.current) {
+              // Small delay to allow layout to settle
+              setTimeout(() => {
+                if (editorContainerRef.current) {
+                  editorContainerRef.current.scrollTop = savedPos || 0;
+                }
+              }, 0);
+            }
           }
         } else {
           // Fallback to local state if IPC fails
@@ -117,6 +182,15 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
           if (lastSavedContent.current !== content) {
             editor.commands.setContent(content)
             lastSavedContent.current = content
+            // Restore scroll position fallback
+            const savedPos = useStore.getState().items[fileId]?.scrollPosition;
+            if (editorContainerRef.current) {
+              setTimeout(() => {
+                if (editorContainerRef.current) {
+                  editorContainerRef.current.scrollTop = savedPos || 0;
+                }
+              }, 0);
+            }
           }
         }
       } catch (error) {
@@ -132,7 +206,31 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
     }
 
     loadContent()
-  }, [editor, fileId]) // Removed itemContent dependency to avoid loop? No, fileId change triggers this.
+  }, [editor, fileId])
+
+  // Save scroll position on unmount/file change
+  useEffect(() => {
+    const container = editorContainerRef.current;
+
+    const handleScroll = () => {
+      // Optional: Debounced save could go here if we want continuous saving
+    }
+
+    const saveScroll = () => {
+      if (container && fileId) {
+        updateItemScrollPosition(fileId, container.scrollTop);
+      }
+    };
+
+    if (container) {
+      // Trigger a save on window close/reload if possible (hard with just useEffect)
+      // But binding a listener might help
+    }
+
+    return () => {
+      saveScroll();
+    }
+  }, [fileId, updateItemScrollPosition]);
 
   // Debounced save function
   const saveContent = useCallback(() => {
@@ -546,6 +644,30 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
       onContextMenu={handleContextMenu}
     >
       <div className={`max-w-[90%] mx-auto ${isFocusMode ? 'focus-mode-editor' : ''}`}>
+        {/* Notion-style Title Field */}
+        <input
+          ref={titleInputRef}
+          type="text"
+          value={localTitle}
+          onChange={handleTitleChange}
+          onBlur={handleTitleBlur}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              editor?.commands.focus('start')
+            }
+          }}
+          onClick={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          placeholder="Untitled"
+          className="w-full bg-transparent border-none outline-none mb-2 p-0 text-stone-900 dark:text-stone-100 placeholder:text-stone-300 dark:placeholder:text-stone-600 font-bold"
+          style={{
+            fontFamily: `"${fontFamily}", serif`,
+            fontSize: `${Math.max(fontSize * 2.5, 36)}px`,
+            lineHeight: '1.2',
+            fontWeight: '700'
+          }}
+        />
         <EditorContent editor={editor} />
       </div>
 

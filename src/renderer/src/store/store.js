@@ -766,6 +766,10 @@ export const useStore = create(
       openCreateProjectModal: () => set({ isCreateProjectModalOpen: true }),
       closeCreateProjectModal: () => set({ isCreateProjectModalOpen: false }),
 
+      // Export Modal State
+      isExportModalOpen: false,
+      openExportModal: () => set({ isExportModalOpen: true }),
+      closeExportModal: () => set({ isExportModalOpen: false }),
 
     }),
     {

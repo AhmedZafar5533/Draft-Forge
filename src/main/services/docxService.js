@@ -447,3 +447,129 @@ const getMarkAttribute = (node, type, attribute) => {
   }
   return null
 }
+
+/**
+ * Combine multiple Tiptap JSON documents into a single DOCX Buffer
+ * @param {Array} filesData - Array of { id, name, content (JSON) } in order
+ * @param {Object} options - { includeTitles, startNewPage, chapterBreakStyle }
+ * @param {string} projectPath - Project path for resolving assets
+ */
+export const combineToDocx = async (filesData, options, projectPath) => {
+  try {
+    const { includeTitles = true, startNewPage = true, chapterBreakStyle = 'line' } = options
+
+    const allChildren = []
+
+    filesData.forEach((file, index) => {
+      const isFirstFile = index === 0
+
+      // Add page break for new chapters (except first)
+      if (!isFirstFile && startNewPage) {
+        allChildren.push(
+          new Paragraph({
+            pageBreakBefore: true
+          })
+        )
+      }
+
+      // Add chapter break decoration (except first and if not starting new page)
+      if (!isFirstFile && !startNewPage && chapterBreakStyle !== 'none') {
+        allChildren.push(...getChapterBreakDecoration(chapterBreakStyle))
+      }
+
+      // Add chapter title if enabled
+      if (includeTitles) {
+        allChildren.push(
+          new Paragraph({
+            text: file.name || 'Untitled',
+            heading: HeadingLevel.HEADING_1,
+            spacing: { before: 400, after: 200 }
+          })
+        )
+      }
+
+      // Transform and add file content
+      const content = file.content?.content || []
+      const fileChildren = content.flatMap((node) => transformNode(node, projectPath)).filter(Boolean)
+      allChildren.push(...fileChildren)
+
+      // Add chapter break decoration after content (if not starting new page and not last file)
+      if (chapterBreakStyle !== 'none' && startNewPage === false && index < filesData.length - 1) {
+        // Break is added before next chapter, so no need here
+      }
+    })
+
+    // Create combined document
+    const doc = new Document({
+      styles: {
+        paragraphStyles: [
+          {
+            id: 'Normal',
+            name: 'Normal',
+            run: {
+              size: 24, // 12pt
+              font: 'Calibri'
+            },
+            paragraph: {
+              spacing: {
+                line: 276,
+                before: 0,
+                after: 0
+              }
+            }
+          }
+        ]
+      },
+      sections: [
+        {
+          properties: {},
+          children: allChildren
+        }
+      ]
+    })
+
+    return await Packer.toBuffer(doc)
+  } catch (error) {
+    console.error('[DocxService] Combine to DOCX error:', error)
+    throw error
+  }
+}
+
+/**
+ * Get decoration paragraphs for chapter breaks
+ */
+const getChapterBreakDecoration = (style) => {
+  switch (style) {
+    case 'line':
+      return [
+        new Paragraph({ spacing: { before: 400, after: 200 } }),
+        new Paragraph({
+          border: { bottom: { color: 'auto', space: 1, value: 'single', size: 6 } },
+          spacing: { after: 400 }
+        })
+      ]
+    case 'ornamental':
+      return [
+        new Paragraph({ spacing: { before: 400 } }),
+        new Paragraph({
+          alignment: 'center',
+          children: [
+            new TextRun({
+              text: '✦  ✦  ✦',
+              size: 24,
+              color: '666666'
+            })
+          ],
+          spacing: { before: 200, after: 200 }
+        }),
+        new Paragraph({ spacing: { after: 400 } })
+      ]
+    case 'spaced':
+      return [
+        new Paragraph({ spacing: { before: 600 } }),
+        new Paragraph({ spacing: { after: 600 } })
+      ]
+    default:
+      return []
+  }
+}

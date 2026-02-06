@@ -19,9 +19,11 @@ import { useStore } from './store/store'
 import { useProjectStore } from './store/projectStore'
 import FileSearchModal from './components/modals/FileSearchModal'
 import KeyboardShortcutsModal from './components/modals/KeyboardShortcutsModal'
+import ExportModal from './components/modals/ExportModal'
 
 const App = () => {
   const isResizingApp = useRef(false) // Ref for resizing splitter
+  const editorsRef = useRef({}) // Track editor instances for persistence
 
 
 
@@ -33,6 +35,7 @@ const App = () => {
     windowWidth,
     setWindowWidth,
     closeAllSidebars,
+    openTabs,
     activeTabId,
     isSplitView,
     splitTabs,
@@ -155,8 +158,17 @@ const App = () => {
   const showOverlay = isCompactView && (isBinderOpen || isBibleOpen)
 
   // Callbacks for editor ready
-  const handleLeftEditorReady = useCallback((editor) => setLeftEditor(editor), [])
+  // Callbacks for editor ready (Right pane standard behavior)
   const handleRightEditorReady = useCallback((editor) => setRightEditor(editor), [])
+
+  // Sync active editor when tab changes
+  useEffect(() => {
+    const activeId = isSplitView ? splitTabs.left : activeTabId
+    const editor = editorsRef.current[activeId]
+    if (editor && (!isSplitView || activeSplitPane === 'left')) {
+      setLeftEditor(editor)
+    }
+  }, [activeTabId, isSplitView, splitTabs.left, activeSplitPane])
 
   // If no project is loaded, show welcome screen
   if (!isProjectLoaded) {
@@ -236,11 +248,29 @@ const App = () => {
             onClick={() => isSplitView && setActiveSplitPane('left')}
           >
             <TabBar pane={isSplitView ? 'left' : null} />
-            <EditorPane
-              fileId={isSplitView ? splitTabs.left : activeTabId}
-              isActive={!isSplitView || activeSplitPane === 'left'}
-              onEditorReady={handleLeftEditorReady}
-            />
+            <div className="flex-1 relative flex flex-col min-h-0">
+              {openTabs.map((tabId) => {
+                // Determine visibility
+                const activeId = isSplitView ? splitTabs.left : activeTabId
+                const isVisible = activeId === tabId
+
+                return (
+                  <div
+                    key={tabId}
+                    className={`absolute inset-0 flex flex-col bg-[var(--color-notion-bg)] dark:bg-[var(--color-notion-dark-bg)] ${isVisible ? 'z-10' : 'z-0 invisible'}`}
+                  >
+                    <EditorPane
+                      fileId={tabId}
+                      isActive={isVisible && (!isSplitView || activeSplitPane === 'left')}
+                      onEditorReady={(editor) => {
+                        editorsRef.current[tabId] = editor
+                        if (isVisible) setLeftEditor(editor)
+                      }}
+                    />
+                  </div>
+                )
+              })}
+            </div>
           </div>
 
           {/* Resizer Handle (Split View Only) */}
@@ -264,6 +294,7 @@ const App = () => {
             >
               <TabBar pane="right" />
               <EditorPane
+                key={splitTabs.right}
                 fileId={splitTabs.right}
                 isActive={activeSplitPane === 'right'}
                 onEditorReady={handleRightEditorReady}
@@ -286,6 +317,7 @@ const App = () => {
       </Suspense>
       <FileSearchModal />
       <KeyboardShortcutsModal />
+      <ExportModal />
     </div>
   )
 }

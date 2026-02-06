@@ -427,9 +427,9 @@ const UnifiedToolbar = ({ editor }) => {
       <LabeledButton
         icon={Upload}
         label="Export"
-        onClick={() => { }}
+        onClick={() => useStore.getState().openExportModal()}
         title="Export"
-        desc="Convert to PDF/Word"
+        desc="Compile documents to Word"
       />
       <Divider />
       <div className="flex items-center gap-1">

@@ -104,6 +104,11 @@ const api = {
       ipcRenderer.invoke('item:updatePriority', { itemId, priority })
   },
 
+  // Export operations
+  export: {
+    saveDocx: (fileIds, options) => ipcRenderer.invoke('export:saveDocx', { fileIds, options })
+  },
+
   // Spellcheck operations
   spellcheck: {
     onShow: (callback) => ipcRenderer.on('spellcheck:show', (event, data) => callback(data)),

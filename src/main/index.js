@@ -345,6 +345,66 @@ function registerIPCHandlers() {
     console.log(message)
   })
 
+  // ============================================
+  // EXPORT HANDLERS
+  // ============================================
+
+  ipcMain.handle('export:saveDocx', async (event, { fileIds, options }) => {
+    if (!currentProjectPath || !currentManifest) {
+      return { success: false, error: 'No project loaded' }
+    }
+
+    try {
+      // Show save dialog
+      const saveResult = await dialog.showSaveDialog({
+        title: 'Export Document',
+        defaultPath: `${currentManifest.name || 'Exported'}.docx`,
+        filters: [
+          { name: 'Word Document', extensions: ['docx'] }
+        ]
+      })
+
+      if (saveResult.canceled || !saveResult.filePath) {
+        return { success: false, cancelled: true }
+      }
+
+      // Collect file data in the specified order
+      const filesData = []
+      for (const fileId of fileIds) {
+        const item = currentManifest.tree[fileId]
+        if (!item || item.type !== 'file') continue
+
+        const readResult = await fileManager.readFile(currentProjectPath, item)
+        if (readResult.success) {
+          filesData.push({
+            id: fileId,
+            name: item.name || 'Untitled',
+            content: readResult.content
+          })
+        }
+      }
+
+      if (filesData.length === 0) {
+        return { success: false, error: 'No valid files to export' }
+      }
+
+      // Import combineToDocx from docxService
+      const { combineToDocx } = await import('./services/docxService.js')
+
+      // Generate combined DOCX
+      const buffer = await combineToDocx(filesData, options, currentProjectPath)
+
+      // Write to file
+      const fs = await import('fs')
+      fs.writeFileSync(saveResult.filePath, buffer)
+
+      return { success: true, path: saveResult.filePath }
+    } catch (error) {
+      console.error('[Export] Failed to export:', error)
+      return { success: false, error: error.message }
+    }
+  })
+
 
 
   // console.log('[IPC] All handlers registered')

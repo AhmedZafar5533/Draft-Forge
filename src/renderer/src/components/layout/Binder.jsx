@@ -491,6 +491,8 @@ const Binder = () => {
   const addOpenNote = useStore((state) => state.addOpenNote)
   const selectItem = useStore((state) => state.selectItem)
   const loadItemsFromManifest = useStore((state) => state.loadItemsFromManifest)
+  const selectedItemId = useStore((state) => state.selectedItemId)
+  const setItemToDelete = useStore((state) => state.setItemToDelete)
 
   // We only need ROOT item existence to start rendering
   const hasRoot = useStore((state) => !!state.items['root'])
@@ -706,6 +708,42 @@ const Binder = () => {
       window.removeEventListener('mouseup', stopResizing)
     }
   }, [isResizing, resize, stopResizing])
+
+  // Keyboard shortcuts for Binder (F2 = Rename, Delete = Delete)
+  React.useEffect(() => {
+    const handleKeyDown = (e) => {
+      // Only handle if Binder is open and an item is selected
+      if (!isBinderOpen || !selectedItemId) return
+
+      // Don't interfere if user is typing in an input
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return
+
+      const item = itemsRef.current[selectedItemId]
+      if (!item) return
+
+      switch (e.key) {
+        case 'F2':
+          e.preventDefault()
+          setRenamingId(selectedItemId)
+          break
+
+        case 'Delete':
+          e.preventDefault()
+          setItemToDelete(selectedItemId)
+          break
+
+        default:
+          break
+      }
+    }
+
+    if (isBinderOpen) {
+      window.addEventListener('keydown', handleKeyDown)
+      return () => {
+        window.removeEventListener('keydown', handleKeyDown)
+      }
+    }
+  }, [isBinderOpen, selectedItemId, setRenamingId, setItemToDelete])
 
   const isSplitView = useStore((state) => state.isSplitView)
   const isOverlayMode = isCompactView || !isBinderOpen || isSplitView
