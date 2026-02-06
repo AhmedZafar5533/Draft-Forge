@@ -20,13 +20,13 @@ const FontSize = Extension.create({
         attributes: {
           fontSize: {
             default: null,
-            parseHTML: (element) => element.style.fontSize?.replace('px', '') || null,
+            parseHTML: (element) => element.style.fontSize?.replace('pt', '') || null,
             renderHTML: (attributes) => {
               if (!attributes.fontSize) {
                 return {}
               }
               return {
-                style: `font-size: ${attributes.fontSize}px`
+                style: `font-size: ${attributes.fontSize}pt`
               }
             }
           }
@@ -39,14 +39,14 @@ const FontSize = Extension.create({
     return {
       setFontSize:
         (fontSize) =>
-        ({ chain }) => {
-          return chain().setMark('textStyle', { fontSize }).run()
-        },
+          ({ chain }) => {
+            return chain().setMark('textStyle', { fontSize }).run()
+          },
       unsetFontSize:
         () =>
-        ({ chain }) => {
-          return chain().setMark('textStyle', { fontSize: null }).removeEmptyTextStyle().run()
-        }
+          ({ chain }) => {
+            return chain().setMark('textStyle', { fontSize: null }).removeEmptyTextStyle().run()
+          }
     }
   }
 })

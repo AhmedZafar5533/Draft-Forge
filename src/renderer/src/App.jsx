@@ -199,7 +199,7 @@ const App = () => {
       <Binder />
 
       {/* Main Content Area */}
-      <main className="flex-1 flex flex-col relative min-w-0 bg-white dark:bg-neutral-800 shadow-xl shadow-gray-200/50 dark:shadow-black/30 z-10 border-x border-gray-100 dark:border-neutral-700 transition-all duration-300 ease-out">
+      <main className="flex-1 flex flex-col relative min-w-0 bg-[var(--color-notion-bg)] dark:bg-[var(--color-notion-dark-bg)] shadow-xl shadow-gray-200/50 dark:shadow-black/30 z-10 border-x border-[var(--color-notion-border)] dark:border-[var(--color-notion-dark-border)] transition-all duration-300 ease-out">
         <UnifiedToolbar editor={activeEditor} />
         <div
           className="flex-1 flex min-h-0 relative"
@@ -275,7 +275,7 @@ const App = () => {
         <StatusBar />
       </main>
 
-      <Suspense fallback={<div className="w-80 h-full bg-stone-50 dark:bg-neutral-900 border-l border-stone-200 dark:border-neutral-700" />}>
+      <Suspense fallback={<div className="w-80 h-full bg-[var(--color-notion-sidebar)] dark:bg-[var(--color-notion-dark-sidebar)] border-l border-[var(--color-notion-border)] dark:border-[var(--color-notion-dark-border)]" />}>
         {isSnapshotSidebarOpen ? (
           <VersionHistorySidebar />
         ) : isSpellCheckSidebarOpen ? (

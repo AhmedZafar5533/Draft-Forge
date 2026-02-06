@@ -104,12 +104,12 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
             // Sync store immediately so SnapshotDiffView has current content
             updateItemContent(fileId, content)
 
-            // PREVENT INITIAL LOAD SNAPSHOT: sync the ref to loaded content length
-            // Use meaningful length (no whitespace) to match trigger logic
             lastSnapshotRef.current = {
               time: Date.now(),
               charCount: editor.getText().replace(/\s/g, '').length
             }
+            // Auto-focus the editor
+            editor.commands.focus()
           }
         } else {
           // Fallback to local state if IPC fails

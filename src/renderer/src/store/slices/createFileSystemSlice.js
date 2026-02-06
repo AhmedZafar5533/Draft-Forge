@@ -116,7 +116,11 @@ export const createFileSystemSlice = (set, get) => ({
 
     // Persist to file system via IPC
     try {
-      await window.api.file.write(id, content)
+      const result = await window.api.file.write(id, content)
+      if (!result.success) {
+        console.error('Failed to save content:', result.error)
+        get().addNotification('error', `Save failed: ${result.error}. Please close the file if it is open in Word/another app.`)
+      }
     } catch (error) {
       console.error('Failed to save content:', error)
       get().addNotification('error', `Failed to save content: ${error.message}`)

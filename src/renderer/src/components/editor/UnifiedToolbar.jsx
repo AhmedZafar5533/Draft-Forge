@@ -47,23 +47,22 @@ import LinkModal from '../ui/LinkModal'
 import SearchableDropdown from '../ui/SearchableDropdown'
 import Tooltip from '../ui/Tooltip'
 import ThemeToggle from '../ui/ThemeToggle'
-import CreateProjectModal from '../ui/CreateProjectModal'
+
 import { useStore } from '../../store/store'
 import { useProjectStore } from '../../store/projectStore'
 
-// Font sizes
-const FONT_SIZES = Array.from({ length: 17 }, (_, i) => ({ value: i + 8, label: `${i + 8}` }))
+// Font sizes (Word Standard)
+const FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72].map(s => ({ value: s, label: `${s}` }))
 
 // Font families
 const FONT_FAMILIES = [
   { value: 'Arial', label: 'Arial' },
   { value: 'Calibri', label: 'Calibri' },
   { value: 'Times New Roman', label: 'Times New Roman' },
+  { value: 'Courier New', label: 'Courier New' },
   { value: 'Georgia', label: 'Georgia' },
-  { value: 'EB Garamond', label: 'EB Garamond' },
-  { value: 'Merriweather', label: 'Merriweather' },
-  { value: 'Lora', label: 'Lora' },
-  { value: 'Inter', label: 'Inter' },
+  { value: 'EB Garamond', label: 'EB Garamond' }, // Editor specific serif
+  { value: 'Inter', label: 'Inter' }, // Editor specific sans
   { value: 'Roboto', label: 'Roboto' },
   { value: 'Verdana', label: 'Verdana' }
 ]
@@ -152,7 +151,6 @@ const TABS = [
 const UnifiedToolbar = ({ editor }) => {
   const [activeTab, setActiveTab] = useState('editor')
   const [showLinkModal, setShowLinkModal] = useState(false)
-  const [showProjectModal, setShowProjectModal] = useState(false)
   const {
     isFocusMode,
     toggleFocusMode,
@@ -258,7 +256,7 @@ const UnifiedToolbar = ({ editor }) => {
 
   const fontFamily = getEditorValue('textStyle', 'fontFamily', globalFontFamily || 'Inter')
   const rawSize = getEditorValue('textStyle', 'fontSize', String(globalFontSize))
-  const fontSize = rawSize ? parseInt(String(rawSize).replace('px', ''), 10) : ''
+  const fontSize = rawSize ? parseInt(String(rawSize).replace('pt', ''), 10) : ''
 
   // Apply font family to selection ONLY (not global store)
   const applyFontFamily = useCallback(
@@ -325,21 +323,9 @@ const UnifiedToolbar = ({ editor }) => {
       <LabeledButton
         icon={FolderInput}
         label="New Project"
-        onClick={() => setShowProjectModal(true)}
+        onClick={useStore.getState().openCreateProjectModal}
         title="New Project"
-        desc="Create a new project"
-      />
-      <CreateProjectModal
-        isOpen={showProjectModal}
-        onClose={() => setShowProjectModal(false)}
-        onSubmit={async (name) => {
-          try {
-            if (name) await createNewProject(name)
-          } catch (err) {
-            console.error('[Toolbar] New Project error:', err)
-            useStore.getState().addNotification('error', `Project creation failed: ${err.message}`)
-          }
-        }}
+        desc="Create a new project (Ctrl+Shift+N)"
       />
 
       <LabeledButton
@@ -354,7 +340,12 @@ const UnifiedToolbar = ({ editor }) => {
         label="Save"
         onClick={async () => {
           if (isProjectLoaded) {
-            await window.api.project.save()
+            const result = await window.api.project.save()
+            if (result && !result.success) {
+              useStore.getState().addNotification('error', `Save failed: ${result.error}. Please check if files are open externally.`)
+            } else {
+              useStore.getState().addNotification('success', 'Project saved successfully')
+            }
           }
         }}
         title="Save"
@@ -631,20 +622,20 @@ const UnifiedToolbar = ({ editor }) => {
           size={16}
         />
         <IconButton
-          icon={Quote}
+          icon={TextQuote}
           onClick={() => editor?.chain().focus().toggleBlockquote().run()}
           isActive={editor?.isActive('blockquote')}
-          title="Block Quote"
+          title="Block Quote" // Now using TextQuote icon
           size={16}
         />
         <IconButton
-          icon={TextQuote}
+          icon={Quote}
           onClick={() => {
             const { from, to } = editor.state.selection
             const text = editor.state.doc.textBetween(from, to)
             editor.chain().focus().insertContent(`“${text}”`).run()
           }}
-          title="Simple Quote"
+          title="Simple Quote" // Now using Quote icon
           size={16}
         />
       </div>
@@ -758,9 +749,9 @@ const UnifiedToolbar = ({ editor }) => {
         accept="image/*"
       />
 
-      <div className="sticky top-0 z-50 bg-white dark:bg-neutral-800 border-b border-gray-200 dark:border-neutral-700">
+      <div className="sticky top-0 z-50 bg-[var(--color-notion-bg)] dark:bg-neutral-800 border-b border-[var(--color-notion-border)] dark:border-neutral-700">
         {/* Tab Bar */}
-        <div className="flex items-center px-4 py-2 border-b border-gray-100 dark:border-neutral-700 gap-1">
+        <div className="flex items-center px-4 py-2 border-b border-[var(--color-notion-border)] dark:border-neutral-700 gap-1">
           {TABS.map((tab) => (
             <button
               key={tab.id}

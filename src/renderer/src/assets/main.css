@@ -5,9 +5,18 @@
 @theme {
   --font-sans: 'Inter', sans-serif;
   --color-notion-bg: #ffffff;
-  --color-notion-sidebar: #fbfbfb;
-  --color-notion-hover: #efefef;
-  --color-notion-border: #e5e5e5;
+  /* Keeping main content white for contrast */
+  --color-notion-sidebar: #f7f7f5;
+  /* Warm light gray sidebar */
+  --color-notion-hover: #eef0f2;
+  /* Cooler subtle hover */
+  --color-notion-border: #e8e8e6;
+  /* Soft border */
+  --color-notion-text: #37352f;
+  --color-notion-text-dim: rgba(55, 53, 47, 0.65);
+  --color-accent-primary: #2563eb;
+  /* Vibrant Blue */
+  --color-accent-bg: #eff6ff;
   --color-notion-text: #37352f;
   --color-notion-text-dim: rgba(55, 53, 47, 0.65);
 
@@ -38,18 +47,22 @@ body {
 }
 
 *::-webkit-scrollbar-thumb {
-  background: transparent;
-  /* Hidden by default */
+  background: rgba(150, 150, 150, 0.2);
+  /* Visible by default */
   border-radius: 5px;
 }
 
-*:hover::-webkit-scrollbar-thumb {
-  background: rgba(120, 120, 120, 0.2);
-  /* Subtle show on hover */
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(120, 120, 120, 0.4);
+  /* Darker on hover */
 }
 
-.dark *:hover::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.15);
+.dark *::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.dark *::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.25);
 }
 
 /* Global button cursor */

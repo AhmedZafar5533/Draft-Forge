@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, dialog, protocol, net } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
@@ -355,6 +355,41 @@ function registerIPCHandlers() {
 app.whenReady().then(async () => {
   // Set app user model id for windows
   electronApp.setAppUserModelId('com.electron')
+
+  // Register Custom Protocol for Media
+  // Register Custom Protocol for Media
+  protocol.handle('media', (request) => {
+    try {
+      // Decode URL (media://assets/images/foo.png)
+      // request.url is the full URL, including protocol
+      const url = request.url.replace(/^media:\/\//, '')
+      const decodedPath = decodeURIComponent(url)
+
+      // Ensure we have a loaded project
+      if (!currentProjectPath) {
+        return new Response('Forbidden', { status: 403 })
+      }
+
+      // Resolve absolute path
+      // currentProjectPath is the anchor. decodedPath is "assets/foo.png"
+      const absolutePath = join(currentProjectPath, decodedPath)
+
+      // 🔐 Security check: prevent directory traversal
+      if (!absolutePath.startsWith(currentProjectPath)) {
+        console.error('[Main] Blocked access to:', absolutePath)
+        return new Response('Forbidden', { status: 403 })
+      }
+
+      // Normalize for net.fetch (needs file:///)
+      // absolutePath is D:\Projects\... on Windows
+      const fileUrl = `file:///${absolutePath.replace(/\\/g, '/')}`
+
+      return net.fetch(fileUrl)
+    } catch (error) {
+      console.error('[Main] Media protocol error:', error)
+      return new Response('Not Found', { status: 404 })
+    }
+  })
 
   // Initialize database
   await initDatabase()

@@ -8,38 +8,175 @@ import {
   TableRow,
   TableCell,
   BorderStyle,
-  WidthType
+  WidthType,
+  ImageRun
 } from 'docx'
 import mammoth from 'mammoth'
+import { readFileSync, existsSync } from 'fs'
+import { join } from 'path'
+import sizeOf from 'image-size'
+
+import JSZip from 'jszip'
 
 /**
- * Convert DOCX buffer to HTML (for Import)
- * Uses mammoth for best-effort HTML conversion
+ * Convert DOCX buffer to HTML (Custom Parser for Style Fidelity)
+ * Extracts font size/family from document.xml manually.
  */
 export const docxToHtml = async (buffer) => {
   try {
-    const result = await mammoth.convertToHtml({ buffer })
-    return result.value // The generated HTML
+    const zip = await JSZip.loadAsync(buffer)
+    const xmlFile = zip.file("word/document.xml")
+    if (!xmlFile) {
+      throw new Error("Invalid DOCX: missing word/document.xml")
+    }
+
+    const xmlContent = await xmlFile.async("string")
+
+    // Minimalist Custom Parser
+    // 1. Extract Body
+    const bodyMatch = xmlContent.match(/<w:body>([\s\S]*?)<\/w:body>/)
+    if (!bodyMatch) return ""
+
+    const body = bodyMatch[1]
+
+    // 2. Split into Paragraphs (<w:p>)
+    // Regex global match for <w:p> blocks is tricky without a real parser
+    // We'll split by <w:p but text can contain it? No, raw text is simple.
+    // Safe enough for standard docx validation.
+    const paragraphs = body.split('<w:p')
+
+    let html = ""
+
+    for (const pRaw of paragraphs) {
+      if (!pRaw.includes('</w:p>')) continue // Skip empty/malformed parts
+
+      const p = '<w:p' + pRaw // Re-add split token
+
+      // Alignment
+      let align = 'left'
+      const alignMatch = p.match(/<w:jc\s+[^>]*w:val=["'](\w+)["']/)
+      if (alignMatch) align = alignMatch[1] // center, right, both
+
+      // Runs (<w:r>)
+      const runs = p.split('<w:r')
+      let innerHtml = ""
+
+      for (const rRaw of runs) {
+        if (!rRaw.includes('</w:r>')) continue
+
+        const r = '<w:r' + rRaw
+
+        // Extract Text (<w:t>)
+        // Handle w:t with spaces? <w:t xml:space="preserve">
+        const textMatch = r.match(/<w:t[^>]*>([\s\S]*?)<\/w:t>/)
+        if (!textMatch) continue
+
+        let text = textMatch[1]
+
+        // Styles
+        let styles = []
+
+        // Helper to check toggle property (w:b, w:i, w:u)
+        // Default if tag exists is TRUE, unless w:val="0" or "false"
+        const checkToggle = (tag) => {
+          const tagMatch = r.match(new RegExp(`<${tag}[^>]*>`))
+          if (!tagMatch) return false
+          const tagContent = tagMatch[0]
+          if (tagContent.match(/w:val=["'](0|false)["']/)) return false
+          return true
+        }
+
+        // Bold
+        if (checkToggle('w:b')) styles.push('font-weight: bold')
+
+        // Italic
+        if (checkToggle('w:i')) styles.push('font-style: italic')
+
+        // Underline
+        if (checkToggle('w:u')) styles.push('text-decoration: underline')
+
+        // Font Size (Half-points)
+        const szMatch = r.match(/<w:sz\s+[^>]*w:val=["'](\d+)["']/)
+        if (szMatch) {
+          const hp = parseInt(szMatch[1], 10)
+          styles.push(`font-size: ${hp / 2}pt`)
+        }
+
+        // Font Family
+        // <w:rFonts w:ascii="Times New Roman" .../>
+        const fontMatch = r.match(/<w:rFonts\s+[^>]*w:ascii=["']([^"']+)["']/)
+        if (fontMatch) {
+          // Use single quotes for inner CSS string
+          styles.push(`font-family: '${fontMatch[1]}'`)
+        }
+
+        let styleStr = styles.length ? ` style="${styles.join('; ')}"` : ''
+
+        // Simple Bold/Italic wrapping (Tiptap prefers tags over styles sometimes, but marks handle styles too)
+        // Let's use span with style for font/size, and tags for b/i/u if needed, 
+        // BUT standard Tiptap 'textStyle' works best with spans.
+        // 'Bold' mark handles <strong>, but our styles here are explicit.
+        // Let's output clean HTML span.
+
+        innerHtml += `<span${styleStr}>${text}</span>`
+      }
+
+      // Skip empty paragraphs usually, unless just spacing
+      // But we wrap in <p>
+      if (innerHtml) {
+        html += `<p style="text-align: ${align}">${innerHtml}</p>`
+      } else {
+        html += "<p></p>"
+      }
+    }
+
+    return html
+
   } catch (error) {
-    console.error('[DocxService] Convert to HTML error:', error)
-    throw error
+    console.error('[DocxService] Custom Convert error:', error)
+    // Fallback to mammoth if custom fails?
+    try {
+      const result = await mammoth.convertToHtml({ buffer })
+      return result.value
+    } catch (e) {
+      throw error
+    }
   }
 }
 
 /**
  * Convert Tiptap JSON to DOCX Buffer (for Export)
  */
-export const jsonToDocx = async (jsonContent) => {
+export const jsonToDocx = async (jsonContent, projectPath) => {
   try {
     // Determine content array
     // Tiptap doc structure: { type: 'doc', content: [...] }
     const content = jsonContent.content || []
 
-    // Transform nodes
-    const children = content.map((node) => transformNode(node)).filter(Boolean)
+    // Transform nodes (use flatMap to allow lists to return multiple paragraphs)
+    const children = content.flatMap((node) => transformNode(node, projectPath)).filter(Boolean)
 
     // Create Document
     const doc = new Document({
+      styles: {
+        paragraphStyles: [
+          {
+            id: "Normal",
+            name: "Normal",
+            run: {
+              size: 24, // 12pt
+              font: "Calibri" // Standard Word font
+            },
+            paragraph: {
+              spacing: {
+                line: 276, // 1.15 spacing (approx)
+                before: 0,
+                after: 0
+              }
+            }
+          }
+        ]
+      },
       sections: [
         {
           properties: {},
@@ -56,22 +193,156 @@ export const jsonToDocx = async (jsonContent) => {
   }
 }
 
-// Helper: Transform Tiptap Node to Docx Node
-const transformNode = (node) => {
+// Helper: Transform Tiptap Node to Docx Node(s)
+const transformNode = (node, projectPath) => {
   switch (node.type) {
+    case 'image':
+      if (node.attrs && node.attrs.src && projectPath) {
+        try {
+          // Resolve src. It might be 'assets/foo.png' or 'file:///...' or even base64 (though fileManager extracts it first)
+          let imagePath = node.attrs.src
+
+          // 1. Normalize Protocol
+          if (imagePath.startsWith('media://')) {
+            imagePath = decodeURI(imagePath.replace(/^media:\/\//, ''))
+          }
+
+          if (imagePath.startsWith('file://')) {
+            imagePath = imagePath.replace(/^file:\/\/\/?/, '')
+          }
+
+          // 2. Resolve Relative Path (e.g. 'assets/foo.png')
+          if (imagePath.startsWith('assets/') && projectPath) {
+            imagePath = join(projectPath, imagePath)
+          }
+
+          if (existsSync(imagePath)) {
+            const buffer = readFileSync(imagePath)
+
+            // Get Dimensions
+            let width = 600 // Default fallback
+            let height = 400
+
+            try {
+              const dimensions = sizeOf(buffer)
+              if (dimensions) {
+                width = dimensions.width
+                height = dimensions.height
+
+                // Constrain to Page Width (approx 600px for standard margins)
+                const MAX_WIDTH = 600
+                if (width > MAX_WIDTH) {
+                  const ratio = MAX_WIDTH / width
+                  width = MAX_WIDTH
+                  height = Math.round(height * ratio)
+                }
+              }
+            } catch (dimError) {
+              console.warn('[DocxService] Failed to get image dimensions:', dimError)
+            }
+
+            return new Paragraph({
+              children: [
+                new ImageRun({
+                  data: buffer,
+                  transformation: {
+                    width,
+                    height
+                  }
+                })
+              ]
+            })
+          }
+        } catch (e) {
+          console.error('[DocxService] Failed to embed image:', e)
+        }
+      }
+      return null
+
     case 'heading':
       return new Paragraph({
-        text: getNodeText(node), // Helper to extract raw text if needed, OR children handling
+        text: getNodeText(node),
         heading: getHeadingLevel(node.attrs?.level),
-        children: transformChildText(node.content)
+        children: transformChildText(node.content),
+        spacing: { before: 240, after: 120 }
       })
 
     case 'paragraph':
       return new Paragraph({
         children: transformChildText(node.content),
-        // Handle alignment if present
-        alignment: node.attrs?.textAlign // 'left', 'center', 'right', 'justify'
+        alignment: node.attrs?.textAlign
       })
+
+    case 'bulletList':
+    case 'orderedList':
+      // Flatten list items into paragraphs with bullet/numbering
+      if (node.content) {
+        return node.content.flatMap(li => transformNode(li, projectPath))
+      }
+      return []
+
+    case 'listItem':
+      // List Item contains paragraphs.
+      // We need to apply 'bullet' prop to them.
+      if (node.content) {
+        return node.content.flatMap(child => {
+          // If the child is a paragraph, we want its text content (runs)
+          // but wrapped in a NEW Paragraph that has the bullet property.
+          if (child.type === 'paragraph') {
+            return new Paragraph({
+              children: transformChildText(child.content),
+              bullet: { level: 0 }, // Basic bullet level
+              alignment: child.attrs?.textAlign
+            })
+          }
+
+          // If it's a nested list, recurse?
+          // For now, just try to transform it (might return empty if not handled)
+          return transformNode(child, projectPath)
+        })
+      }
+      return []
+
+
+    case 'blockquote':
+      return new Paragraph({
+        indent: { left: 720 },
+        children: transformChildText(node.content),
+        border: { left: { color: "#cccccc", space: 1, value: "single", size: 6 } }
+      })
+
+    case 'horizontalRule':
+      return new Paragraph({
+        border: { bottom: { color: 'auto', space: 1, value: 'single', size: 6 } }
+      })
+
+    // Basic Table Support
+    case 'table':
+      if (node.content) {
+        const rows = node.content.map(row => {
+          if (row.type === 'tableRow' && row.content) {
+            const cells = row.content.map(cell => {
+              // cell.content is usually paragraph(s)
+              const cellChildren = cell.content ? cell.content.flatMap(c => transformNode(c, projectPath)).filter(Boolean) : []
+              return new TableCell({
+                children: cellChildren,
+                width: { size: 3000, type: WidthType.DXA }, // Auto width fallback
+                borders: {
+                  top: { style: BorderStyle.SINGLE, size: 1 },
+                  bottom: { style: BorderStyle.SINGLE, size: 1 },
+                  left: { style: BorderStyle.SINGLE, size: 1 },
+                  right: { style: BorderStyle.SINGLE, size: 1 },
+                }
+              })
+            })
+            return new TableRow({ children: cells })
+          }
+          return null
+        }).filter(Boolean)
+
+        return new Table({ rows: rows })
+      }
+      return null
 
     case 'blockquote':
       // Simple blockquote as indented paragraph
@@ -105,13 +376,34 @@ const transformChildText = (content) => {
   return content
     .map((node) => {
       if (node.type === 'text') {
+        const fontSizePx = getMarkAttribute(node, 'textStyle', 'fontSize')
+        const fontFamily = getMarkAttribute(node, 'textStyle', 'fontFamily')
+
+        // Input is now in POINTS (pt) from editor
+        // Word uses Half-Points (1/144 inch) -> 1pt = 2hp
+        let size = undefined
+        if (fontSizePx) {
+          const val = parseInt(fontSizePx, 10)
+          if (!isNaN(val)) {
+            size = val * 2 // Simple multiplication
+          }
+        }
+
+        // Clean font family string (remove quotes)
+        // Map common web fonts to Windows Safe fonts if needed
+        let font = fontFamily ? fontFamily.replace(/['"]/g, '') : undefined
+
+        // If explicitly Inter (default tailwind sans), map to Calibri or Arial
+        if (font === 'Inter') font = 'Calibri'
+
         return new TextRun({
           text: node.text,
           bold: hasMark(node, 'bold'),
           italics: hasMark(node, 'italic'),
           strike: hasMark(node, 'strike'),
-          underline: hasMark(node, 'underline') ? {} : undefined
-          // Font size/family could be mapped here if stored in marks
+          underline: hasMark(node, 'underline') ? {} : undefined,
+          size: size, // If undefined, inherits Normal (12pt)
+          font: font // If undefined, inherits Normal (Calibri)
         })
       }
       return null
@@ -146,4 +438,12 @@ const getHeadingLevel = (level) => {
 
 const hasMark = (node, type) => {
   return node.marks?.some((m) => m.type === type)
+}
+
+const getMarkAttribute = (node, type, attribute) => {
+  const mark = node.marks?.find((m) => m.type === type)
+  if (mark && mark.attrs) {
+    return mark.attrs[attribute]
+  }
+  return null
 }

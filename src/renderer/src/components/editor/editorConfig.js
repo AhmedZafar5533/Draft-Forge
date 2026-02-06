@@ -20,7 +20,7 @@ export const getEditorExtensions = () => [
   StarterKit,
   Typography,
   Underline,
-  ResizableImage.configure({ inline: true, allowBase64: true }),
+  ResizableImage.configure({ inline: false, allowBase64: true }),
   TextStyle,
   FontFamily,
   FontSize,

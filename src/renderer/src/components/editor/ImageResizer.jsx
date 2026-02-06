@@ -65,8 +65,8 @@ const ImageResizer = ({ node, updateAttributes, selected }) => {
   ]
 
   return (
-    <NodeViewWrapper className="image-resizer-wrapper relative inline-block leading-none">
-      <div className="relative group inline-block">
+    <NodeViewWrapper className="image-resizer-wrapper relative flex justify-center my-4 leading-none">
+      <div className="relative group block">
         <img
           ref={imageRef}
           src={node.attrs.src}

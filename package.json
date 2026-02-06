@@ -77,6 +77,8 @@
     "dictionary-en-us": "^2.2.1",
     "diff": "^8.0.3",
     "docx": "^9.5.1",
+    "image-size": "^2.0.2",
+    "jszip": "^3.10.1",
     "lucide-react": "^0.563.0",
     "mammoth": "^1.11.0",
     "nspell": "^2.1.5",

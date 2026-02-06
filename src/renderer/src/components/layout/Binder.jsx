@@ -756,7 +756,7 @@ const Binder = () => {
           width: isBinderOpen ? (isCompactView ? 280 : binderWidth) : 0,
           ...(isOverlayMode ? { position: 'fixed', zIndex: 40, height: '100vh' } : {})
         }}
-        className={`flex-shrink-0 flex flex-col relative border-r border-gray-200/40 dark:border-neutral-700/50 bg-[#F9F9F9] dark:bg-neutral-900 pt-8 pb-4 transition-all duration-300 ease-out select-none ${!isBinderOpen ? 'opacity-0 overflow-hidden px-0' : ''}`}
+        className={`flex-shrink-0 flex flex-col relative border-r border-[var(--color-notion-border)] dark:border-neutral-700/50 bg-[var(--color-notion-sidebar)] dark:bg-neutral-900 pt-8 pb-4 transition-all duration-300 ease-out select-none ${!isBinderOpen ? 'opacity-0 overflow-hidden px-0' : ''}`}
       >
         <div
           ref={setHeaderRef}
