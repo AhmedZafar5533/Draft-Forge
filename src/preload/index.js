@@ -70,7 +70,8 @@ const api = {
     create: (parentId, name) => ipcRenderer.invoke('file:create', { parentId, name }),
     read: (itemId) => ipcRenderer.invoke('file:read', { itemId }),
     write: (fileId, content, options) =>
-      ipcRenderer.invoke('file:write', { fileId, content, options })
+      ipcRenderer.invoke('file:write', { fileId, content, options }),
+    getStats: (fileIds) => ipcRenderer.invoke('file:getStats', { fileIds })
   },
 
   // Note operations
@@ -106,7 +107,8 @@ const api = {
 
   // Export operations
   export: {
-    saveDocx: (fileIds, options) => ipcRenderer.invoke('export:saveDocx', { fileIds, options })
+    saveDocx: (fileIds, options) => ipcRenderer.invoke('export:saveDocx', { fileIds, options }),
+    savePdf: (fileIds, options) => ipcRenderer.invoke('export:savePdf', { fileIds, options })
   },
 
   // Spellcheck operations

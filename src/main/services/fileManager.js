@@ -1141,6 +1141,119 @@ export const handleExternalChange = (projectPath, manifest, eventType, absoluteF
     }
 }
 
+// Helper: Extract plain text from Tiptap JSON
+const extractTextFromTiptap = (node) => {
+    if (!node) return ''
+    if (typeof node === 'string') return node
+
+    let text = ''
+    if (node.text) text += node.text
+
+    if (node.content && Array.isArray(node.content)) {
+        node.content.forEach(child => {
+            text += ' ' + extractTextFromTiptap(child)
+        })
+    }
+    return text
+}
+
+/**
+ * Get stats for a list of file IDs (Word Count)
+ */
+export const getFileStats = async (projectPath, manifest, fileIds) => {
+    console.log('[FileManager] getFileStats called')
+    console.log('[FileManager] projectPath:', projectPath)
+    console.log('[FileManager] fileIds:', fileIds)
+
+    if (!fileIds || !Array.isArray(fileIds) || !manifest?.tree) {
+        console.log('[FileManager] Invalid input to getFileStats')
+        return []
+    }
+
+    const stats = []
+
+    for (const id of fileIds) {
+        try {
+            const item = manifest.tree[id]
+            console.log('[FileManager] Processing item:', id, item)
+
+            if (!item) {
+                console.log('[FileManager] Item not found in manifest tree for id:', id)
+                stats.push({ id, wordCount: 0 })
+                continue
+            }
+
+            // Check if it has filePath
+            if (!item.filePath) {
+                console.log('[FileManager] No filePath for item:', id, 'type:', item.type)
+                stats.push({ id, wordCount: 0 })
+                continue
+            }
+
+            const fullPath = join(projectPath, item.filePath)
+            console.log('[FileManager] fullPath:', fullPath)
+            console.log('[FileManager] filePath ends with .docx?', item.filePath.endsWith('.docx'))
+            console.log('[FileManager] filePath ends with .json?', item.filePath.endsWith('.json'))
+
+            let content = ''
+
+            // Try JSON cache first for DOCX files
+            if (item.filePath.endsWith('.docx')) {
+                const jsonPath = fullPath.replace('.docx', '.json')
+                console.log('[FileManager] Looking for JSON cache at:', jsonPath)
+                console.log('[FileManager] JSON exists?', existsSync(jsonPath))
+
+                if (existsSync(jsonPath)) {
+                    try {
+                        const jsonContent = readFileSync(jsonPath, 'utf-8')
+                        const parsed = JSON.parse(jsonContent)
+                        content = extractTextFromTiptap(parsed)
+                        console.log('[FileManager] Extracted content length:', content.length)
+                    } catch (parseErr) {
+                        console.warn('[FileManager] Failed to parse JSON for', id, parseErr.message)
+                    }
+                }
+            } else if (item.filePath.endsWith('.json')) {
+                // Notes or direct JSON files
+                console.log('[FileManager] JSON file, checking existence at:', fullPath)
+                console.log('[FileManager] JSON exists?', existsSync(fullPath))
+
+                if (existsSync(fullPath)) {
+                    try {
+                        const jsonContent = readFileSync(fullPath, 'utf-8')
+                        const parsed = JSON.parse(jsonContent)
+                        if (typeof parsed === 'string') {
+                            content = parsed
+                        } else if (parsed.content) {
+                            content = typeof parsed.content === 'string'
+                                ? parsed.content
+                                : extractTextFromTiptap(parsed.content)
+                        } else if (parsed.type === 'doc') {
+                            content = extractTextFromTiptap(parsed)
+                        }
+                        console.log('[FileManager] Extracted content length:', content.length)
+                    } catch (parseErr) {
+                        console.warn('[FileManager] Failed to parse JSON for', id, parseErr.message)
+                    }
+                }
+            } else {
+                console.log('[FileManager] Unknown file extension for:', item.filePath)
+            }
+
+            const wordCount = content.trim().split(/\s+/).filter(w => w.length > 0).length
+            console.log('[FileManager] Word count for', id, ':', wordCount)
+            stats.push({ id, wordCount })
+
+        } catch (e) {
+            console.warn(`[FileManager] Error for ${id}:`, e?.message || e)
+            stats.push({ id, wordCount: 0 })
+        }
+    }
+
+    console.log('[FileManager] Returning stats:', stats)
+    return stats
+}
+
 export default {
     createProject,
     openProject,
@@ -1154,5 +1267,6 @@ export default {
     renameItem,
     moveItem,
     updateItemPriority,
-    handleExternalChange
+    handleExternalChange,
+    getFileStats
 }

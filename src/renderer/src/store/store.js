@@ -45,6 +45,7 @@ export const useStore = create(
       isBinderOpen: true,
       isSnapshotSidebarOpen: false, // Explicitly false default
       isSpellCheckSidebarOpen: false, // New Spellcheck state
+      toggleSpellCheckSidebar: () => set((state) => ({ isSpellCheckSidebarOpen: !state.isSpellCheckSidebarOpen })),
       lastSidebarState: { isBinderOpen: true, isBibleOpen: true }, // For restoring state
       isPrivacyActive: true,
       windowWidth: typeof window !== 'undefined' ? window.innerWidth : 1200,
@@ -420,6 +421,11 @@ export const useStore = create(
       isCreateModalOpen: false,
       createModalParentId: 'root',
 
+      // Export Modal State
+      isExportModalOpen: false,
+      openExportModal: () => set({ isExportModalOpen: true }),
+      closeExportModal: () => set({ isExportModalOpen: false }),
+
       // Sidebar widths
       binderWidth: 256,
       bibleWidth: 320,
@@ -766,10 +772,6 @@ export const useStore = create(
       openCreateProjectModal: () => set({ isCreateProjectModalOpen: true }),
       closeCreateProjectModal: () => set({ isCreateProjectModalOpen: false }),
 
-      // Export Modal State
-      isExportModalOpen: false,
-      openExportModal: () => set({ isExportModalOpen: true }),
-      closeExportModal: () => set({ isExportModalOpen: false }),
 
     }),
     {

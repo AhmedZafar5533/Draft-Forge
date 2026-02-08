@@ -2,23 +2,13 @@
  * File System Slice - Manages file tree structure
  * Now integrated with project system for persistence
  */
+// Helper to merge new manifest with existing items (preserving content)
 const mergeManifest = (currentItems, newItems) => {
   const merged = { ...newItems }
   Object.keys(merged).forEach((id) => {
-    // If item exists in both, preserve local state
-    if (currentItems[id]) {
-      // Preserve content if defined
-      if (currentItems[id].content !== undefined) {
-        merged[id] = { ...merged[id], content: currentItems[id].content }
-      }
-      // Preserve title if defined
-      if (currentItems[id].title !== undefined) {
-        merged[id] = { ...merged[id], title: currentItems[id].title }
-      }
-      // Preserve scrollPosition if defined
-      if (currentItems[id].scrollPosition !== undefined) {
-        merged[id] = { ...merged[id], scrollPosition: currentItems[id].scrollPosition }
-      }
+    // If item exists in both, preserve local content
+    if (currentItems[id]?.content !== undefined) {
+      merged[id] = { ...merged[id], content: currentItems[id].content }
     }
   })
   return merged
@@ -135,26 +125,6 @@ export const createFileSystemSlice = (set, get) => ({
       console.error('Failed to save content:', error)
       get().addNotification('error', `Failed to save content: ${error.message}`)
     }
-  },
-
-  // Update item title (local state only for now, unless we want to rename the file which is separate)
-  updateItemTitle: (id, title) => {
-    set((state) => ({
-      items: {
-        ...state.items,
-        [id]: { ...state.items[id], title }
-      }
-    }))
-  },
-
-  // Update item scroll position (local state only)
-  updateItemScrollPosition: (id, scrollPosition) => {
-    set((state) => ({
-      items: {
-        ...state.items,
-        [id]: { ...state.items[id], scrollPosition }
-      }
-    }))
   },
 
   // Add item with IPC persistence

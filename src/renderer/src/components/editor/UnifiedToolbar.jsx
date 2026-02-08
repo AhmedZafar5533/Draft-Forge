@@ -166,10 +166,11 @@ const UnifiedToolbar = ({ editor }) => {
     isSnapshotSidebarOpen,
     activeSnapshot,
     closeSnapshotView,
-    toggleSpellCheckSidebar,
     isSpellCheckSidebarOpen,
+    toggleSpellCheckSidebar,
     openFileSearch,
-    toggleShortcutsModal
+    toggleShortcutsModal,
+    openExportModal
   } = useStore()
 
   // Project store for project management
@@ -427,9 +428,9 @@ const UnifiedToolbar = ({ editor }) => {
       <LabeledButton
         icon={Upload}
         label="Export"
-        onClick={() => useStore.getState().openExportModal()}
+        onClick={openExportModal}
         title="Export"
-        desc="Compile documents to Word"
+        desc="Convert to PDF/Word"
       />
       <Divider />
       <div className="flex items-center gap-1">

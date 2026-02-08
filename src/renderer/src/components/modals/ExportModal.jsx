@@ -1,33 +1,38 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import {
     DndContext,
     closestCenter,
     KeyboardSensor,
     PointerSensor,
     useSensor,
-    useSensors
+    useSensors,
+    DragOverlay
 } from '@dnd-kit/core'
 import {
     arrayMove,
     SortableContext,
     sortableKeyboardCoordinates,
     useSortable,
-    verticalListSortingStrategy
+    rectSortingStrategy
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import {
-    GripVertical,
     FileText,
-    X,
     Download,
     ChevronDown,
-    Heading1,
-    SplitSquareVertical,
+    Check,
+    X,
     Minus,
     Sparkles,
-    Space
+    Space,
+    BookOpen,
+    FileJson,
+    LayoutGrid,
+    Settings,
+    GripVertical
 } from 'lucide-react'
 import { useStore } from '../../store/store'
+import { createPortal } from 'react-dom'
 
 // Chapter break style options
 const CHAPTER_BREAK_STYLES = [
@@ -37,55 +42,152 @@ const CHAPTER_BREAK_STYLES = [
     { id: 'spaced', label: 'Spaced', icon: Space }
 ]
 
-// Sortable file item component
-const SortableFileItem = ({ file, index }) => {
-    const {
-        attributes,
-        listeners,
-        setNodeRef,
-        transform,
-        transition,
-        isDragging
-    } = useSortable({ id: file.id })
+// Export Formats
+const EXPORT_FORMATS = [
+    { id: 'docx', label: 'Word Document', icon: FileText, ext: 'docx' },
+    { id: 'pdf', label: 'PDF Document', icon: FileJson, ext: 'pdf' },
+    { id: 'epub', label: 'EPUB Ebook', icon: BookOpen, ext: 'epub' }
+]
 
+// Smart Dropdown Component with proper animations
+const SmartDropdown = ({ isOpen, onClose, trigger, options, value, onChange, renderOption }) => {
+    const triggerRef = useRef(null)
+    const dropdownRef = useRef(null)
+    const [position, setPosition] = useState({ top: 0, left: 0, width: 0, openUp: false })
+    const [shouldRender, setShouldRender] = useState(false)
+    const [animating, setAnimating] = useState(false)
+
+    // Handle open/close with animation delay
+    useEffect(() => {
+        if (isOpen) {
+            setShouldRender(true)
+            if (triggerRef.current) {
+                const rect = triggerRef.current.getBoundingClientRect()
+                const spaceBelow = window.innerHeight - rect.bottom
+                const dropdownHeight = options.length * 44 + 8
+                const openUp = spaceBelow < dropdownHeight && rect.top > spaceBelow
+
+                setPosition({
+                    top: openUp ? rect.top : rect.bottom + 4,
+                    left: rect.left,
+                    width: rect.width,
+                    openUp
+                })
+            }
+            requestAnimationFrame(() => setAnimating(true))
+        } else {
+            setAnimating(false)
+            const timer = setTimeout(() => setShouldRender(false), 150)
+            return () => clearTimeout(timer)
+        }
+    }, [isOpen, options.length])
+
+    // Click outside to close
+    useEffect(() => {
+        if (!isOpen) return
+        const handleClickOutside = (e) => {
+            if (
+                dropdownRef.current && !dropdownRef.current.contains(e.target) &&
+                triggerRef.current && !triggerRef.current.contains(e.target)
+            ) {
+                onClose()
+            }
+        }
+        document.addEventListener('mousedown', handleClickOutside)
+        return () => document.removeEventListener('mousedown', handleClickOutside)
+    }, [isOpen, onClose])
+
+    return (
+        <>
+            <div ref={triggerRef}>{trigger}</div>
+            {shouldRender && createPortal(
+                <div
+                    ref={dropdownRef}
+                    style={{
+                        position: 'fixed',
+                        top: position.openUp ? 'auto' : position.top,
+                        bottom: position.openUp ? window.innerHeight - position.top + 4 : 'auto',
+                        left: position.left,
+                        width: position.width,
+                        zIndex: 9999,
+                        transformOrigin: position.openUp ? 'bottom' : 'top',
+                        opacity: animating ? 1 : 0,
+                        transform: animating ? 'translateY(0) scaleY(1)' : `translateY(${position.openUp ? '8px' : '-8px'}) scaleY(0.95)`,
+                        transition: 'opacity 150ms ease-out, transform 150ms ease-out'
+                    }}
+                    className="bg-[#21262d] border border-[#30363d] rounded-lg shadow-2xl overflow-hidden"
+                >
+                    {options.map(option => (
+                        <button
+                            key={option.id}
+                            onClick={() => { onChange(option.id); onClose() }}
+                            className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-[#30363d] text-left transition-colors"
+                        >
+                            {renderOption(option, value === option.id)}
+                        </button>
+                    ))}
+                </div>,
+                document.body
+            )}
+        </>
+    )
+}
+
+// Chapter Card Component (for overlay)
+const ChapterCard = ({ file, index, isSelected, wordCount, isDragging = false }) => (
+    <div
+        className={`
+            relative flex flex-col p-3 rounded-lg min-h-[80px]
+            ${isSelected ? 'bg-blue-600/20 border-2 border-blue-500' : 'bg-[#1a1f2e] border-2 border-transparent'}
+            ${isDragging ? 'shadow-2xl scale-105 rotate-2 opacity-95' : ''}
+        `}
+    >
+        <div className={`absolute top-2 left-2 w-5 h-5 rounded flex items-center justify-center ${isSelected ? 'bg-blue-500 text-white' : 'bg-[#2a3040]'}`}>
+            {isSelected && <Check size={12} strokeWidth={3} />}
+        </div>
+        <div className="mt-7 mb-1">
+            <div className="flex items-center gap-2">
+                <FileText size={13} className="text-blue-400 flex-shrink-0" />
+                <span className="text-sm font-medium text-white truncate">{file.name}</span>
+            </div>
+        </div>
+        <div className="flex justify-between items-center mt-auto">
+            <span className="text-xs text-gray-500">{wordCount != null ? `${wordCount} words` : '0 words'}</span>
+            <span className="text-xs font-mono text-blue-400 bg-blue-500/20 px-1.5 py-0.5 rounded">{index + 1}</span>
+        </div>
+    </div>
+)
+
+// Sortable Chapter Card
+const SortableChapterCard = ({ file, index, isSelected, onToggleSelect, wordCount }) => {
+    const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: file.id })
     const style = {
         transform: CSS.Transform.toString(transform),
-        transition,
-        zIndex: isDragging ? 10 : 1
+        transition: transition || 'transform 150ms ease',
+        opacity: isDragging ? 0.4 : 1
     }
 
     return (
-        <div
-            ref={setNodeRef}
-            style={style}
-            className={`
-        flex items-center gap-3 px-4 py-3 bg-white dark:bg-neutral-800
-        border border-gray-200 dark:border-neutral-700 rounded-lg
-        transition-shadow
-        ${isDragging ? 'shadow-lg ring-2 ring-blue-500/20' : 'hover:shadow-md'}
-      `}
-        >
-            {/* Drag Handle */}
-            <button
-                {...attributes}
-                {...listeners}
-                className="cursor-grab active:cursor-grabbing p-1 rounded hover:bg-gray-100 dark:hover:bg-neutral-700 text-gray-400"
-            >
-                <GripVertical size={18} />
-            </button>
-
-            {/* Order Number */}
-            <span className="w-6 h-6 flex items-center justify-center text-xs font-medium bg-gray-100 dark:bg-neutral-700 text-gray-600 dark:text-gray-300 rounded">
-                {index + 1}
-            </span>
-
-            {/* File Icon */}
-            <FileText size={18} className="text-blue-500 dark:text-blue-400 flex-shrink-0" />
-
-            {/* File Name */}
-            <span className="flex-1 text-sm font-medium text-gray-800 dark:text-gray-200 truncate">
-                {file.name}
-            </span>
+        <div ref={setNodeRef} style={style} {...attributes} {...listeners} className="cursor-grab active:cursor-grabbing">
+            <div className={`relative flex flex-col p-3 rounded-lg min-h-[80px] transition-all duration-150 ${isSelected ? 'bg-blue-600/20 border-2 border-blue-500' : 'bg-[#1a1f2e] border-2 border-transparent hover:border-[#333]'}`}>
+                <button
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => { e.stopPropagation(); onToggleSelect(file.id) }}
+                    className={`absolute top-2 left-2 w-5 h-5 rounded flex items-center justify-center transition-colors z-10 ${isSelected ? 'bg-blue-500 text-white' : 'bg-[#2a3040] hover:bg-[#3a4050]'}`}
+                >
+                    {isSelected && <Check size={12} strokeWidth={3} />}
+                </button>
+                <div className="mt-7 mb-1">
+                    <div className="flex items-center gap-2">
+                        <FileText size={13} className="text-blue-400 flex-shrink-0" />
+                        <span className="text-sm font-medium text-white truncate">{file.name}</span>
+                    </div>
+                </div>
+                <div className="flex justify-between items-center mt-auto">
+                    <span className="text-xs text-gray-500">{wordCount != null ? `${wordCount} words` : '0 words'}</span>
+                    <span className="text-xs font-mono text-blue-400 bg-blue-500/20 px-1.5 py-0.5 rounded">{index + 1}</span>
+                </div>
+            </div>
         </div>
     )
 }
@@ -96,49 +198,78 @@ const ExportModal = () => {
     const items = useStore((state) => state.items)
     const addNotification = useStore((state) => state.addNotification)
 
-    // Export options state
+    // Export options
     const [includeTitles, setIncludeTitles] = useState(true)
     const [startNewPage, setStartNewPage] = useState(true)
-    const [chapterBreakStyle, setChapterBreakStyle] = useState('line')
-    const [showBreakDropdown, setShowBreakDropdown] = useState(false)
+    const [chapterBreakStyle, setChapterBreakStyle] = useState('ornamental')
+    const [exportFormat, setExportFormat] = useState('docx')
     const [isExporting, setIsExporting] = useState(false)
 
-    // Get all document files from items (files only, not notes or folders)
-    const documentFiles = useMemo(() => {
-        return Object.values(items)
-            .filter(item => item.type === 'file')
-            .map(file => ({
-                id: file.id,
-                name: file.name || 'Untitled'
-            }))
-    }, [items])
+    // UI State
+    const [isConfigExpanded, setIsConfigExpanded] = useState(true)
+    const [showBreakDropdown, setShowBreakDropdown] = useState(false)
+    const [showFormatDropdown, setShowFormatDropdown] = useState(false)
+    const [activeId, setActiveId] = useState(null)
 
-    // Local state for file order (user can reorder via drag-drop)
+    // Data
     const [orderedFiles, setOrderedFiles] = useState([])
+    const [selectedIds, setSelectedIds] = useState(new Set())
+    const [wordCounts, setWordCounts] = useState({})
 
-    // Initialize ordered files when modal opens or document files change
+    // Close dropdowns callback
+    const closeFormatDropdown = useCallback(() => setShowFormatDropdown(false), [])
+    const closeBreakDropdown = useCallback(() => setShowBreakDropdown(false), [])
+
+    // Initialize
     useEffect(() => {
         if (isOpen) {
-            setOrderedFiles(documentFiles)
-        }
-    }, [isOpen, documentFiles])
+            const files = Object.values(items)
+                .filter(item => item.type === 'file')
+                .map(file => ({ id: file.id, name: file.name || 'Untitled' }))
 
-    // Drag and drop sensors
-    const sensors = useSensors(
-        useSensor(PointerSensor, {
-            activationConstraint: {
-                distance: 8
+            setOrderedFiles(files)
+            setSelectedIds(new Set(files.map(f => f.id)))
+            setWordCounts({})
+
+            if (window.api?.file?.getStats && files.length > 0) {
+                window.api.file.getStats(files.map(f => f.id))
+                    .then(result => {
+                        const stats = Array.isArray(result) ? result : (result?.stats || [])
+                        if (Array.isArray(stats)) {
+                            const counts = {}
+                            stats.forEach(s => { counts[s.id] = s.wordCount || 0 })
+                            setWordCounts(counts)
+                        }
+                    })
+                    .catch(err => console.error("Stats error:", err))
             }
-        }),
-        useSensor(KeyboardSensor, {
-            coordinateGetter: sortableKeyboardCoordinates
-        })
+        } else {
+            setShowFormatDropdown(false)
+            setShowBreakDropdown(false)
+        }
+    }, [isOpen, items])
+
+    // DnD Sensors
+    const sensors = useSensors(
+        useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+        useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
     )
 
-    // Handle drag end
+    // Selection
+    const toggleSelect = (id) => {
+        const newSet = new Set(selectedIds)
+        if (newSet.has(id)) newSet.delete(id)
+        else newSet.add(id)
+        setSelectedIds(newSet)
+    }
+    const selectAll = () => setSelectedIds(new Set(orderedFiles.map(f => f.id)))
+    const selectNone = () => setSelectedIds(new Set())
+
+    // Drag handlers
+    const handleDragStart = (event) => setActiveId(event.active.id)
     const handleDragEnd = (event) => {
         const { active, over } = event
-
+        setActiveId(null)
         if (over && active.id !== over.id) {
             setOrderedFiles((files) => {
                 const oldIndex = files.findIndex(f => f.id === active.id)
@@ -147,220 +278,264 @@ const ExportModal = () => {
             })
         }
     }
+    const handleDragCancel = () => setActiveId(null)
 
-    // Handle export
+    const activeFile = activeId ? orderedFiles.find(f => f.id === activeId) : null
+    const activeIndex = activeFile ? orderedFiles.indexOf(activeFile) : -1
+
+    // Export
     const handleExport = async () => {
-        if (orderedFiles.length === 0) {
-            addNotification('error', 'No documents to export')
+        const filesToExport = orderedFiles.filter(f => selectedIds.has(f.id))
+        if (filesToExport.length === 0) {
+            addNotification('error', 'No chapters selected')
             return
         }
 
         setIsExporting(true)
-
         try {
-            // Get file IDs in order
-            const fileIds = orderedFiles.map(f => f.id)
+            const fileIds = filesToExport.map(f => f.id)
+            const options = { includeTitles, startNewPage, chapterBreakStyle, format: exportFormat }
 
-            // Call IPC to export
-            const result = await window.api.export.saveDocx(fileIds, {
-                includeTitles,
-                startNewPage,
-                chapterBreakStyle
-            })
-
-            if (result.success) {
-                addNotification('success', 'Document exported successfully!')
-                closeExportModal()
-            } else if (result.cancelled) {
-                // User cancelled save dialog, do nothing
+            let result
+            if (exportFormat === 'docx') {
+                result = await window.api.export.saveDocx(fileIds, options)
+            } else if (exportFormat === 'pdf' && window.api.export.savePdf) {
+                result = await window.api.export.savePdf(fileIds, options)
             } else {
+                addNotification('warning', 'EPUB coming soon! Exporting as DOCX.')
+                result = await window.api.export.saveDocx(fileIds, options)
+            }
+
+            if (result?.success) {
+                addNotification('success', 'Export successful!')
+                closeExportModal()
+            } else if (result && !result.canceled) {
                 addNotification('error', result.error || 'Export failed')
             }
         } catch (error) {
-            console.error('Export failed:', error)
-            addNotification('error', `Export failed: ${error.message}`)
+            console.error('Export error:', error)
+            addNotification('error', 'Export failed')
         } finally {
             setIsExporting(false)
         }
     }
 
+    // Stats
+    const selectedStats = useMemo(() => {
+        let totalWords = 0
+        let count = 0
+        orderedFiles.forEach(f => {
+            if (selectedIds.has(f.id)) {
+                count++
+                totalWords += wordCounts[f.id] || 0
+            }
+        })
+        return { count, totalWords }
+    }, [orderedFiles, selectedIds, wordCounts])
+
     if (!isOpen) return null
 
-    const selectedBreakStyle = CHAPTER_BREAK_STYLES.find(s => s.id === chapterBreakStyle)
+    const currentFormat = EXPORT_FORMATS.find(f => f.id === exportFormat)
+    const currentStyle = CHAPTER_BREAK_STYLES.find(s => s.id === chapterBreakStyle)
 
     return (
-        <div
-            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30 backdrop-blur-sm"
-            onClick={closeExportModal}
-        >
-            <div
-                className="w-[600px] max-w-[90vw] max-h-[80vh] bg-white dark:bg-[#1E1E1E] rounded-xl shadow-2xl overflow-hidden border border-gray-200 dark:border-[#333] flex flex-col"
-                onClick={e => e.stopPropagation()}
-            >
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 backdrop-blur-sm" onClick={closeExportModal}>
+            <div className="w-[1000px] max-w-[92vw] h-[85vh] max-h-[750px] bg-[#0d1117] text-white rounded-2xl shadow-2xl flex flex-col" onClick={e => e.stopPropagation()}>
                 {/* Header */}
-                <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200 dark:border-neutral-700">
+                <div className="flex items-center justify-between px-5 py-4 border-b border-[#21262d] flex-shrink-0">
                     <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-lg bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center">
-                            <Download size={20} className="text-blue-600 dark:text-blue-400" />
+                        <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center">
+                            <Download size={20} className="text-white" />
                         </div>
                         <div>
-                            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Export Document</h2>
-                            <p className="text-sm text-gray-500 dark:text-gray-400">Combine files into a single Word document</p>
+                            <h2 className="text-lg font-bold">Export Project</h2>
+                            <p className="text-xs text-gray-400">
+                                {selectedStats.count} chapters • {selectedStats.totalWords.toLocaleString()} words
+                            </p>
                         </div>
                     </div>
-                    <button
-                        onClick={closeExportModal}
-                        className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-neutral-700 text-gray-400 transition-colors"
-                    >
-                        <X size={20} />
+                    <button onClick={closeExportModal} className="p-2 rounded-lg hover:bg-[#21262d] text-gray-400 transition-colors">
+                        <X size={18} />
                     </button>
                 </div>
 
-                {/* Content */}
-                <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
-                    {/* File List Section */}
-                    <div>
-                        <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
-                            Document Order
-                            <span className="ml-2 text-gray-400 font-normal">({orderedFiles.length} files)</span>
-                        </h3>
+                {/* Chapter Selection */}
+                <div className="flex-1 overflow-hidden flex flex-col px-5 py-4 min-h-0">
+                    <div className="flex justify-between items-center mb-3 flex-shrink-0">
+                        <div className="flex items-center gap-3">
+                            <h3 className="text-xs font-bold text-gray-300 uppercase tracking-wider flex items-center gap-2">
+                                <LayoutGrid size={14} className="text-blue-400" />
+                                Chapter Selection
+                            </h3>
+                            <span className="text-xs text-gray-500 flex items-center gap-1">
+                                <GripVertical size={12} className="text-gray-600" />
+                                Drag to reorder
+                            </span>
+                        </div>
+                        <div className="flex gap-3 text-xs">
+                            <button onClick={selectAll} className="text-blue-400 hover:text-blue-300 font-medium">Select All</button>
+                            <span className="text-gray-600">|</span>
+                            <button onClick={selectNone} className="text-gray-500 hover:text-gray-400">None</button>
+                        </div>
+                    </div>
 
-                        {orderedFiles.length === 0 ? (
-                            <div className="text-center py-8 text-gray-400">
-                                <FileText size={32} className="mx-auto mb-2 opacity-50" />
-                                <p>No document files in this project</p>
+                    {orderedFiles.length === 0 ? (
+                        <div className="flex-1 flex items-center justify-center text-gray-500">
+                            <div className="text-center">
+                                <FileText size={36} className="mx-auto mb-2 opacity-30" />
+                                <p className="text-sm">No chapters in this project.</p>
                             </div>
-                        ) : (
-                            <DndContext
-                                sensors={sensors}
-                                collisionDetection={closestCenter}
-                                onDragEnd={handleDragEnd}
-                            >
-                                <SortableContext
-                                    items={orderedFiles.map(f => f.id)}
-                                    strategy={verticalListSortingStrategy}
-                                >
-                                    <div className="space-y-2">
+                        </div>
+                    ) : (
+                        <div className="flex-1 overflow-y-auto overflow-x-hidden pr-1">
+                            <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={handleDragStart} onDragEnd={handleDragEnd} onDragCancel={handleDragCancel}>
+                                <SortableContext items={orderedFiles.map(f => f.id)} strategy={rectSortingStrategy}>
+                                    <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2">
                                         {orderedFiles.map((file, index) => (
-                                            <SortableFileItem key={file.id} file={file} index={index} />
+                                            <SortableChapterCard key={file.id} file={file} index={index} isSelected={selectedIds.has(file.id)} onToggleSelect={toggleSelect} wordCount={wordCounts[file.id]} />
                                         ))}
                                     </div>
                                 </SortableContext>
+                                <DragOverlay dropAnimation={{ duration: 200, easing: 'ease' }}>
+                                    {activeFile ? <div className="w-[140px]"><ChapterCard file={activeFile} index={activeIndex} isSelected={selectedIds.has(activeFile.id)} wordCount={wordCounts[activeFile.id]} isDragging /></div> : null}
+                                </DragOverlay>
                             </DndContext>
-                        )}
-                    </div>
+                        </div>
+                    )}
+                </div>
 
-                    {/* Options Section */}
-                    <div className="pt-4 border-t border-gray-200 dark:border-neutral-700">
-                        <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-4">Export Options</h3>
+                {/* Configuration Section */}
+                <div className="border-t border-[#21262d] bg-[#161b22] flex-shrink-0">
+                    <button
+                        onClick={() => setIsConfigExpanded(!isConfigExpanded)}
+                        className="w-full flex items-center justify-between px-5 py-2.5 hover:bg-[#1c2128] transition-colors"
+                    >
+                        <h3 className="text-xs font-bold text-gray-400 uppercase tracking-widest flex items-center gap-2">
+                            <Settings size={12} />
+                            Configuration
+                        </h3>
+                        <ChevronDown
+                            size={14}
+                            className={`text-gray-500 transition-transform duration-200 ease-out ${isConfigExpanded ? '' : '-rotate-90'}`}
+                        />
+                    </button>
 
-                        <div className="space-y-3">
-                            {/* Include Titles Toggle */}
-                            <label className="flex items-center justify-between p-3 bg-gray-50 dark:bg-neutral-800 rounded-lg cursor-pointer hover:bg-gray-100 dark:hover:bg-neutral-750">
-                                <div className="flex items-center gap-3">
-                                    <Heading1 size={18} className="text-gray-500 dark:text-gray-400" />
-                                    <div>
-                                        <span className="text-sm font-medium text-gray-700 dark:text-gray-200">Include chapter titles</span>
-                                        <p className="text-xs text-gray-500 dark:text-gray-400">Add file names as H1 headings</p>
-                                    </div>
-                                </div>
-                                <input
-                                    type="checkbox"
-                                    checked={includeTitles}
-                                    onChange={(e) => setIncludeTitles(e.target.checked)}
-                                    className="w-5 h-5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                                />
-                            </label>
-
-                            {/* Start New Page Toggle */}
-                            <label className="flex items-center justify-between p-3 bg-gray-50 dark:bg-neutral-800 rounded-lg cursor-pointer hover:bg-gray-100 dark:hover:bg-neutral-750">
-                                <div className="flex items-center gap-3">
-                                    <SplitSquareVertical size={18} className="text-gray-500 dark:text-gray-400" />
-                                    <div>
-                                        <span className="text-sm font-medium text-gray-700 dark:text-gray-200">Start chapters on new page</span>
-                                        <p className="text-xs text-gray-500 dark:text-gray-400">Insert page break before each chapter</p>
-                                    </div>
-                                </div>
-                                <input
-                                    type="checkbox"
-                                    checked={startNewPage}
-                                    onChange={(e) => setStartNewPage(e.target.checked)}
-                                    className="w-5 h-5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                                />
-                            </label>
-
-                            {/* Chapter Break Style Dropdown */}
-                            <div className="relative">
-                                <button
-                                    onClick={() => setShowBreakDropdown(!showBreakDropdown)}
-                                    className="w-full flex items-center justify-between p-3 bg-gray-50 dark:bg-neutral-800 rounded-lg hover:bg-gray-100 dark:hover:bg-neutral-750 transition-colors"
-                                >
-                                    <div className="flex items-center gap-3">
-                                        {selectedBreakStyle?.icon && <selectedBreakStyle.icon size={18} className="text-gray-500 dark:text-gray-400" />}
-                                        {!selectedBreakStyle?.icon && <Minus size={18} className="text-gray-500 dark:text-gray-400 opacity-30" />}
-                                        <div className="text-left">
-                                            <span className="text-sm font-medium text-gray-700 dark:text-gray-200">Chapter break style</span>
-                                            <p className="text-xs text-gray-500 dark:text-gray-400">{selectedBreakStyle?.label}</p>
-                                        </div>
-                                    </div>
-                                    <ChevronDown size={18} className={`text-gray-400 transition-transform ${showBreakDropdown ? 'rotate-180' : ''}`} />
-                                </button>
-
-                                {showBreakDropdown && (
-                                    <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-neutral-800 border border-gray-200 dark:border-neutral-700 rounded-lg shadow-lg z-10 overflow-hidden">
-                                        {CHAPTER_BREAK_STYLES.map((style) => (
+                    <div
+                        className="overflow-hidden transition-all duration-200 ease-out"
+                        style={{
+                            maxHeight: isConfigExpanded ? '200px' : '0px',
+                            opacity: isConfigExpanded ? 1 : 0
+                        }}
+                    >
+                        <div className="px-5 pb-3">
+                            <div className="grid grid-cols-3 gap-4">
+                                {/* Format Dropdown */}
+                                <div>
+                                    <label className="block text-xs text-gray-500 uppercase tracking-wider mb-1.5 font-medium">Format</label>
+                                    <SmartDropdown
+                                        isOpen={showFormatDropdown}
+                                        onClose={closeFormatDropdown}
+                                        options={EXPORT_FORMATS}
+                                        value={exportFormat}
+                                        onChange={setExportFormat}
+                                        renderOption={(f, isActive) => (
+                                            <>
+                                                <f.icon size={14} className={isActive ? 'text-blue-400' : 'text-gray-500'} />
+                                                <span className={isActive ? 'text-white font-medium' : 'text-gray-400'}>{f.label}</span>
+                                                {isActive && <Check size={12} className="ml-auto text-blue-400" />}
+                                            </>
+                                        )}
+                                        trigger={
                                             <button
-                                                key={style.id}
-                                                onClick={() => {
-                                                    setChapterBreakStyle(style.id)
-                                                    setShowBreakDropdown(false)
-                                                }}
-                                                className={`w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-gray-50 dark:hover:bg-neutral-700 transition-colors
-                          ${chapterBreakStyle === style.id ? 'bg-blue-50 dark:bg-blue-900/20' : ''}`}
+                                                onClick={() => { setShowFormatDropdown(!showFormatDropdown); setShowBreakDropdown(false) }}
+                                                className="w-full bg-[#21262d] border border-[#30363d] rounded-lg px-3 py-2 flex items-center justify-between hover:bg-[#292e36] transition-colors"
                                             >
-                                                {style.icon && <style.icon size={16} className="text-gray-500 dark:text-gray-400" />}
-                                                {!style.icon && <span className="w-4" />}
-                                                <span className="text-sm text-gray-700 dark:text-gray-200">{style.label}</span>
-                                                {chapterBreakStyle === style.id && (
-                                                    <span className="ml-auto text-blue-600 dark:text-blue-400 text-xs">✓</span>
-                                                )}
+                                                <div className="flex items-center gap-2">
+                                                    <currentFormat.icon size={14} className="text-blue-400" />
+                                                    <span className="text-sm font-medium text-gray-100">{currentFormat.label}</span>
+                                                </div>
+                                                <ChevronDown size={12} className={`text-gray-500 transition-transform duration-150 ${showFormatDropdown ? 'rotate-180' : ''}`} />
                                             </button>
-                                        ))}
+                                        }
+                                    />
+                                </div>
+
+                                {/* Separator Dropdown */}
+                                <div>
+                                    <label className="block text-xs text-gray-500 uppercase tracking-wider mb-1.5 font-medium">Separator</label>
+                                    <SmartDropdown
+                                        isOpen={showBreakDropdown}
+                                        onClose={closeBreakDropdown}
+                                        options={CHAPTER_BREAK_STYLES}
+                                        value={chapterBreakStyle}
+                                        onChange={setChapterBreakStyle}
+                                        renderOption={(s, isActive) => (
+                                            <>
+                                                {s.icon ? <s.icon size={14} className="text-gray-500" /> : <span className="w-3.5" />}
+                                                <span className={isActive ? 'text-white font-medium' : 'text-gray-400'}>{s.label}</span>
+                                            </>
+                                        )}
+                                        trigger={
+                                            <button
+                                                onClick={() => { setShowBreakDropdown(!showBreakDropdown); setShowFormatDropdown(false) }}
+                                                className="w-full bg-[#21262d] border border-[#30363d] rounded-lg px-3 py-2 flex items-center justify-between hover:bg-[#292e36] transition-colors"
+                                            >
+                                                <div className="flex items-center gap-2">
+                                                    {currentStyle.icon ? <currentStyle.icon size={14} className="text-purple-400" /> : <Minus size={14} className="opacity-0" />}
+                                                    <span className="text-sm font-medium text-gray-100">{currentStyle.label}</span>
+                                                </div>
+                                                <ChevronDown size={12} className={`text-gray-500 transition-transform duration-150 ${showBreakDropdown ? 'rotate-180' : ''}`} />
+                                            </button>
+                                        }
+                                    />
+                                </div>
+
+                                {/* Stats */}
+                                <div className="bg-[#21262d] rounded-lg px-3 py-2 border border-[#30363d] flex flex-col justify-center">
+                                    <div className="flex justify-between text-xs mb-1">
+                                        <span className="text-gray-500">Chapters</span>
+                                        <span className="font-bold text-white">{selectedStats.count}</span>
                                     </div>
-                                )}
+                                    <div className="flex justify-between text-xs">
+                                        <span className="text-gray-500">Words</span>
+                                        <span className="font-bold text-blue-400">{selectedStats.totalWords.toLocaleString()}</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Checkboxes */}
+                            <div className="flex items-center gap-6 mt-3">
+                                <label className="flex items-center gap-2 cursor-pointer group">
+                                    <div className={`w-4 h-4 rounded flex items-center justify-center transition-colors ${includeTitles ? 'bg-blue-600' : 'bg-[#21262d] border border-[#30363d]'}`}>
+                                        {includeTitles && <Check size={10} className="text-white" strokeWidth={3} />}
+                                    </div>
+                                    <span className="text-xs text-gray-300 group-hover:text-white">Include Titles</span>
+                                    <input type="checkbox" className="hidden" checked={includeTitles} onChange={e => setIncludeTitles(e.target.checked)} />
+                                </label>
+                                <label className="flex items-center gap-2 cursor-pointer group">
+                                    <div className={`w-4 h-4 rounded flex items-center justify-center transition-colors ${startNewPage ? 'bg-green-600' : 'bg-[#21262d] border border-[#30363d]'}`}>
+                                        {startNewPage && <Check size={10} className="text-white" strokeWidth={3} />}
+                                    </div>
+                                    <span className="text-xs text-gray-300 group-hover:text-white">New Page per Chapter</span>
+                                    <input type="checkbox" className="hidden" checked={startNewPage} onChange={e => setStartNewPage(e.target.checked)} />
+                                </label>
                             </div>
                         </div>
                     </div>
                 </div>
 
                 {/* Footer */}
-                <div className="flex items-center justify-end gap-3 px-5 py-4 border-t border-gray-200 dark:border-neutral-700 bg-gray-50 dark:bg-neutral-800/50">
-                    <button
-                        onClick={closeExportModal}
-                        className="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-neutral-700 rounded-lg transition-colors"
-                    >
-                        Cancel
-                    </button>
-                    <button
-                        onClick={handleExport}
-                        disabled={orderedFiles.length === 0 || isExporting}
-                        className="flex items-center gap-2 px-5 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors"
-                    >
-                        {isExporting ? (
-                            <>
-                                <svg className="animate-spin w-4 h-4" viewBox="0 0 24 24">
-                                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-                                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                                </svg>
-                                Exporting...
-                            </>
-                        ) : (
-                            <>
-                                <Download size={16} />
-                                Export to Word
-                            </>
-                        )}
-                    </button>
+                <div className="px-5 py-3 border-t border-[#21262d] bg-[#0d1117] flex items-center justify-between flex-shrink-0">
+                    <div className="text-xs text-gray-500 flex items-center gap-2">
+                        <BookOpen size={12} />
+                        <span>Export {selectedStats.count} chapter{selectedStats.count !== 1 ? 's' : ''} as {exportFormat.toUpperCase()}</span>
+                    </div>
+                    <div className="flex gap-2">
+                        <button onClick={closeExportModal} className="px-4 py-2 rounded-lg text-gray-400 hover:text-white hover:bg-[#21262d] transition-colors text-sm font-medium">Cancel</button>
+                        <button onClick={handleExport} disabled={isExporting || selectedStats.count === 0} className={`px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold transition-all ${isExporting ? 'opacity-70 cursor-wait' : ''} disabled:opacity-50 disabled:cursor-not-allowed`}>
+                            {isExporting ? 'Exporting...' : 'Export'}
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>

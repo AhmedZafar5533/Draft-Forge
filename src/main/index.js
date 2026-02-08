@@ -14,6 +14,8 @@ import {
 import * as fileManager from './services/fileManager.js'
 import { startWatcher, stopWatcher } from './services/watcherService.js'
 import snapshotManager from './services/snapshotManager.js'
+import { exportFilesToDocx } from './services/docxService.js'
+import { writeFileSync } from 'fs'
 
 // Store current project path in memory
 let currentProjectPath = null
@@ -229,6 +231,15 @@ function registerIPCHandlers() {
     return fileManager.writeFile(currentProjectPath, item, content, options)
   })
 
+  // Get file stats (word counts)
+  ipcMain.handle('file:getStats', async (event, { fileIds }) => {
+    console.log(fileIds)
+    if (!currentProjectPath || !currentManifest) {
+      return { success: false, error: 'No project loaded' }
+    }
+    return fileManager.getFileStats(currentProjectPath, currentManifest, fileIds)
+  })
+
   // Delete item
   ipcMain.handle('item:delete', async (event, { itemId }) => {
     if (!currentProjectPath || !currentManifest) {
@@ -345,62 +356,127 @@ function registerIPCHandlers() {
     console.log(message)
   })
 
-  // ============================================
-  // EXPORT HANDLERS
-  // ============================================
-
+  // Export Handler
   ipcMain.handle('export:saveDocx', async (event, { fileIds, options }) => {
-    if (!currentProjectPath || !currentManifest) {
-      return { success: false, error: 'No project loaded' }
-    }
-
     try {
-      // Show save dialog
-      const saveResult = await dialog.showSaveDialog({
-        title: 'Export Document',
-        defaultPath: `${currentManifest.name || 'Exported'}.docx`,
-        filters: [
-          { name: 'Word Document', extensions: ['docx'] }
-        ]
-      })
-
-      if (saveResult.canceled || !saveResult.filePath) {
-        return { success: false, cancelled: true }
+      if (!currentProjectPath || !currentManifest) {
+        return { success: false, error: 'No project open' }
       }
 
-      // Collect file data in the specified order
       const filesData = []
-      for (const fileId of fileIds) {
-        const item = currentManifest.tree[fileId]
-        if (!item || item.type !== 'file') continue
+      for (const id of fileIds) {
+        const item = currentManifest.tree[id]
+        if (item) {
+          // fileManager.readFile handles legacy .json/.html and new canonical .docx
+          // It returns { success: true, content: ... }
+          // content might be Tiptap JSON object or String
+          const result = await fileManager.readFile(currentProjectPath, item)
 
-        const readResult = await fileManager.readFile(currentProjectPath, item)
-        if (readResult.success) {
-          filesData.push({
-            id: fileId,
-            name: item.name || 'Untitled',
-            content: readResult.content
-          })
+          if (result.success) {
+            let content = result.content
+            if (typeof content === 'string') {
+              try {
+                // If it looks like JSON, parse it
+                if (content.trim().startsWith('{')) {
+                  content = JSON.parse(content)
+                  // If wrapped in { content: ... } or { body: ... }, normalize?
+                  // Tiptap JSON usually starts with { type: 'doc' ... }
+                }
+              } catch (e) {
+                // If parse fails, it might be HTML string (legacy)
+                // docxService needs Tiptap JSON.
+                // If we have HTML, we might need to convert HTML -> Tiptap JSON?
+                // Or docxService handles HTML fallback?
+                // For now, assume Tiptap JSON is present (as per fileManager logic).
+              }
+            }
+            filesData.push({ title: item.name, content })
+          }
         }
       }
 
       if (filesData.length === 0) {
-        return { success: false, error: 'No valid files to export' }
+        return { success: false, error: 'No files to export' }
       }
 
-      // Import combineToDocx from docxService
-      const { combineToDocx } = await import('./services/docxService.js')
+      // Generate Buffer
+      const buffer = await exportFilesToDocx(filesData, options, currentProjectPath)
 
-      // Generate combined DOCX
-      const buffer = await combineToDocx(filesData, options, currentProjectPath)
+      // Default Filename
+      const now = new Date()
+      const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+      const defaultName = `${currentManifest.name}_Export_${dateStr}.docx`
 
-      // Write to file
-      const fs = await import('fs')
-      fs.writeFileSync(saveResult.filePath, buffer)
+      // Save Dialog
+      const { filePath, canceled } = await dialog.showSaveDialog({
+        title: 'Export to Word',
+        defaultPath: defaultName,
+        filters: [{ name: 'Word Document', extensions: ['docx'] }]
+      })
 
-      return { success: true, path: saveResult.filePath }
+      if (canceled || !filePath) return { success: false, canceled: true }
+
+      // Write File
+      writeFileSync(filePath, buffer)
+      return { success: true, filePath }
+
     } catch (error) {
-      console.error('[Export] Failed to export:', error)
+      console.error('Export failed:', error)
+      return { success: false, error: error.message }
+    }
+
+  })
+
+  // Export Handler (PDF)
+  ipcMain.handle('export:savePdf', async (event, { fileIds, options }) => {
+    try {
+      if (!currentProjectPath || !currentManifest) {
+        return { success: false, error: 'No project open' }
+      }
+
+      const filesData = []
+      // Re-use logic for file reading (duplicate for now to avoid refactor risk)
+      for (const id of fileIds) {
+        const item = currentManifest.tree[id]
+        if (item) {
+          const result = await fileManager.readFile(currentProjectPath, item)
+          if (result.success) {
+            let content = result.content
+            if (typeof content === 'string') {
+              try {
+                if (content.trim().startsWith('{')) content = JSON.parse(content)
+              } catch (e) { }
+            }
+            filesData.push({ title: item.name, content })
+          }
+        }
+      }
+
+      if (filesData.length === 0) return { success: false, error: 'No files to export' }
+
+      // Dynamic import
+      const { generatePdf } = await import('./services/pdfService.js')
+      const buffer = await generatePdf(filesData, options, currentProjectPath)
+
+      // Default Filename
+      const now = new Date()
+      const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+      const defaultName = `${currentManifest.name}_Export_${dateStr}.pdf`
+
+      // Save Dialog
+      const { filePath, canceled } = await dialog.showSaveDialog({
+        title: 'Export to PDF',
+        defaultPath: defaultName,
+        filters: [{ name: 'PDF Document', extensions: ['pdf'] }]
+      })
+
+      if (canceled || !filePath) return { success: false, canceled: true }
+
+      writeFileSync(filePath, buffer)
+      return { success: true, filePath }
+
+    } catch (error) {
+      console.error('PDF Export failed:', error)
       return { success: false, error: error.message }
     }
   })

@@ -44,13 +44,13 @@ const TabBar = ({ pane = null }) => {
     <div
       className={`
         flex items-center gap-0.5 bg-gray-100 dark:bg-neutral-900 border-b border-gray-200 dark:border-neutral-700 
-        px-2 py-1
+        px-2 py-1 overflow-x-auto scrollbar-thin scrollbar-thumb-gray-300 dark:scrollbar-thumb-neutral-600
         ${pane && !isActivePane ? 'opacity-70' : ''}
       `}
       onClick={handlePaneClick}
     >
-      {/* Tabs - scrollable container */}
-      <div className="flex items-center gap-0.5 flex-1 min-w-0 overflow-x-auto scrollbar-thin scrollbar-thumb-gray-300 dark:scrollbar-thumb-neutral-600">
+      {/* Tabs */}
+      <div className="flex items-center gap-0.5 flex-1 min-w-0">
         {openTabs
           // In split view, filter out the tab that's open in the OTHER pane
           .filter((tabId) => {
@@ -71,10 +71,11 @@ const TabBar = ({ pane = null }) => {
                 className={`
                 group flex items-center gap-1.5 px-3 py-1.5 rounded-t-md text-sm font-medium transition-all
                 max-w-[160px] min-w-[80px] shrink-0
-                ${isActive
+                ${
+                  isActive
                     ? 'bg-white dark:bg-neutral-800 text-gray-900 dark:text-gray-100 border border-b-0 border-gray-200 dark:border-neutral-700 shadow-sm'
                     : 'text-gray-500 dark:text-neutral-400 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-gray-200/50 dark:hover:bg-neutral-800/50'
-                  }
+                }
               `}
               >
                 <FileText size={14} className="flex-shrink-0 opacity-60" />
@@ -103,9 +104,10 @@ const TabBar = ({ pane = null }) => {
           onClick={toggleSplitView}
           className={`
             p-1.5 rounded-md transition-colors ml-2 flex-shrink-0
-            ${isSplitView
-              ? 'bg-blue-100 dark:bg-blue-900/50 text-blue-600 dark:text-blue-400'
-              : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-200 dark:hover:bg-neutral-700'
+            ${
+              isSplitView
+                ? 'bg-blue-100 dark:bg-blue-900/50 text-blue-600 dark:text-blue-400'
+                : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-200 dark:hover:bg-neutral-700'
             }
           `}
           title={isSplitView ? 'Exit Split View' : 'Split View'}

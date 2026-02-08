@@ -9,7 +9,9 @@ import {
   TableCell,
   BorderStyle,
   WidthType,
-  ImageRun
+  ImageRun,
+  PageBreak,
+  AlignmentType
 } from 'docx'
 import mammoth from 'mammoth'
 import { readFileSync, existsSync } from 'fs'
@@ -193,6 +195,104 @@ export const jsonToDocx = async (jsonContent, projectPath) => {
   }
 }
 
+/**
+ * Export Multiple Files to Single DOCX
+ * @param {Array} filesData - Array of { title, content } objects
+ * @param {Object} options - { includeTitles, chapterBreaks }
+ * @param {String} projectPath - Path for resolving assets
+ */
+export const exportFilesToDocx = async (filesData, options, projectPath) => {
+  try {
+    const allChildren = []
+
+    for (const [index, file] of filesData.entries()) {
+      const isLastChapter = index === filesData.length - 1
+
+      // 1. Add Title (Bold)
+      if (options.includeTitles && file.title) {
+        allChildren.push(new Paragraph({
+          children: [
+            new TextRun({
+              text: file.title,
+              bold: true,
+              size: 32, // 16pt for heading
+            })
+          ],
+          heading: HeadingLevel.HEADING_1,
+          alignment: AlignmentType.CENTER,
+          spacing: { before: 240, after: 240 }
+        }))
+      }
+
+      // 2. Transform Content
+      if (file.content && file.content.content) {
+        const nodes = file.content.content.flatMap(node => transformNode(node, projectPath)).filter(Boolean)
+        allChildren.push(...nodes)
+      } else if (Array.isArray(file.content)) {
+        const nodes = file.content.flatMap(node => transformNode(node, projectPath)).filter(Boolean)
+        allChildren.push(...nodes)
+      }
+
+      // 3. Separator Style (AFTER each chapter content, including last)
+      if (options.chapterBreakStyle === 'line') {
+        allChildren.push(new Paragraph({
+          border: { bottom: { color: "auto", space: 1, value: "single", size: 6 } },
+          spacing: { before: 240, after: 240 }
+        }))
+      } else if (options.chapterBreakStyle === 'ornamental') {
+        allChildren.push(new Paragraph({
+          text: "* * *",
+          alignment: AlignmentType.CENTER,
+          spacing: { before: 240, after: 240 },
+          style: "Normal"
+        }))
+      } else if (options.chapterBreakStyle === 'spaced') {
+        allChildren.push(new Paragraph({ text: "", spacing: { before: 480, after: 480 } }))
+      }
+
+      // 4. Page Break (only between chapters, not after last)
+      if (!isLastChapter && options.startNewPage) {
+        allChildren.push(new Paragraph({ children: [new PageBreak()] }))
+      }
+    }
+
+    // Create Document
+    const doc = new Document({
+      styles: {
+        paragraphStyles: [
+          {
+            id: "Normal",
+            name: "Normal",
+            run: {
+              size: 24, // 12pt
+              font: "Calibri"
+            },
+            paragraph: {
+              spacing: {
+                line: 276, // 1.15
+                before: 0,
+                after: 0
+              }
+            }
+          }
+        ]
+      },
+      sections: [
+        {
+          properties: {},
+          children: allChildren
+        }
+      ]
+    })
+
+    return await Packer.toBuffer(doc)
+
+  } catch (error) {
+    console.error('[DocxService] Export Files error:', error)
+    throw error // Re-throw for main process to handle
+  }
+}
+
 // Helper: Transform Tiptap Node to Docx Node(s)
 const transformNode = (node, projectPath) => {
   switch (node.type) {
@@ -344,19 +444,7 @@ const transformNode = (node, projectPath) => {
       }
       return null
 
-    case 'blockquote':
-      // Simple blockquote as indented paragraph
-      return new Paragraph({
-        indent: { left: 720 }, // ~0.5 inch
-        children: transformChildText(node.content)
-      })
 
-    case 'horizontalRule':
-      // Return empty paragraph with bottom border? Or special element?
-      // docx doesn't handle HR natively well without hacks. Skipping for now or using strict border.
-      return new Paragraph({
-        border: { bottom: { color: 'auto', space: 1, value: 'single', size: 6 } }
-      })
 
     // TODO: List support (bulletList, orderedList)
     // For now, treat lists as paragraphs with bullets?
@@ -446,130 +534,4 @@ const getMarkAttribute = (node, type, attribute) => {
     return mark.attrs[attribute]
   }
   return null
-}
-
-/**
- * Combine multiple Tiptap JSON documents into a single DOCX Buffer
- * @param {Array} filesData - Array of { id, name, content (JSON) } in order
- * @param {Object} options - { includeTitles, startNewPage, chapterBreakStyle }
- * @param {string} projectPath - Project path for resolving assets
- */
-export const combineToDocx = async (filesData, options, projectPath) => {
-  try {
-    const { includeTitles = true, startNewPage = true, chapterBreakStyle = 'line' } = options
-
-    const allChildren = []
-
-    filesData.forEach((file, index) => {
-      const isFirstFile = index === 0
-
-      // Add page break for new chapters (except first)
-      if (!isFirstFile && startNewPage) {
-        allChildren.push(
-          new Paragraph({
-            pageBreakBefore: true
-          })
-        )
-      }
-
-      // Add chapter break decoration (except first and if not starting new page)
-      if (!isFirstFile && !startNewPage && chapterBreakStyle !== 'none') {
-        allChildren.push(...getChapterBreakDecoration(chapterBreakStyle))
-      }
-
-      // Add chapter title if enabled
-      if (includeTitles) {
-        allChildren.push(
-          new Paragraph({
-            text: file.name || 'Untitled',
-            heading: HeadingLevel.HEADING_1,
-            spacing: { before: 400, after: 200 }
-          })
-        )
-      }
-
-      // Transform and add file content
-      const content = file.content?.content || []
-      const fileChildren = content.flatMap((node) => transformNode(node, projectPath)).filter(Boolean)
-      allChildren.push(...fileChildren)
-
-      // Add chapter break decoration after content (if not starting new page and not last file)
-      if (chapterBreakStyle !== 'none' && startNewPage === false && index < filesData.length - 1) {
-        // Break is added before next chapter, so no need here
-      }
-    })
-
-    // Create combined document
-    const doc = new Document({
-      styles: {
-        paragraphStyles: [
-          {
-            id: 'Normal',
-            name: 'Normal',
-            run: {
-              size: 24, // 12pt
-              font: 'Calibri'
-            },
-            paragraph: {
-              spacing: {
-                line: 276,
-                before: 0,
-                after: 0
-              }
-            }
-          }
-        ]
-      },
-      sections: [
-        {
-          properties: {},
-          children: allChildren
-        }
-      ]
-    })
-
-    return await Packer.toBuffer(doc)
-  } catch (error) {
-    console.error('[DocxService] Combine to DOCX error:', error)
-    throw error
-  }
-}
-
-/**
- * Get decoration paragraphs for chapter breaks
- */
-const getChapterBreakDecoration = (style) => {
-  switch (style) {
-    case 'line':
-      return [
-        new Paragraph({ spacing: { before: 400, after: 200 } }),
-        new Paragraph({
-          border: { bottom: { color: 'auto', space: 1, value: 'single', size: 6 } },
-          spacing: { after: 400 }
-        })
-      ]
-    case 'ornamental':
-      return [
-        new Paragraph({ spacing: { before: 400 } }),
-        new Paragraph({
-          alignment: 'center',
-          children: [
-            new TextRun({
-              text: '✦  ✦  ✦',
-              size: 24,
-              color: '666666'
-            })
-          ],
-          spacing: { before: 200, after: 200 }
-        }),
-        new Paragraph({ spacing: { after: 400 } })
-      ]
-    case 'spaced':
-      return [
-        new Paragraph({ spacing: { before: 600 } }),
-        new Paragraph({ spacing: { after: 600 } })
-      ]
-    default:
-      return []
-  }
 }
