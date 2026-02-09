@@ -22,8 +22,12 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
 
   // Select specific item content safely
   const itemContent = useStore(useCallback((state) => state.items[fileId]?.content, [fileId]))
+  const itemName = useStore(useCallback((state) => state.items[fileId]?.name, [fileId]))
   const itemType = useStore(useCallback((state) => state.items[fileId]?.type, [fileId]))
   const itemExists = useStore(useCallback((state) => !!state.items[fileId], [fileId]))
+
+  const tabScrollPositions = useStore((state) => state.tabScrollPositions)
+  const setScrollPosition = useStore((state) => state.setScrollPosition)
 
   const lastSavedContent = useRef('')
   const saveTimeoutRef = useRef(null)
@@ -42,7 +46,7 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
           class:
             'prose prose-lg prose-slate dark:prose-invert focus:outline-none max-w-none min-h-[50vh] prose-img:rounded-xl prose-headings:font-medium prose-p:leading-relaxed prose-a:no-underline hover:prose-a:underline',
           style: `font-family: "${fontFamily}", sans-serif; font-size: ${fontSize}px;`,
-          spellcheck: 'true'
+          spellcheck: 'false'
         }
       }
     },
@@ -65,7 +69,7 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
             class:
               'prose prose-lg prose-stone dark:prose-invert focus:outline-none max-w-none min-h-[70vh] prose-img:rounded-xl prose-headings:font-serif',
             style: `font-family: "${fontFamily}", serif; font-size: ${fontSize}px; line-height: 1.8;`,
-            spellcheck: 'true'
+            spellcheck: 'false'
           }
         }
       })
@@ -108,8 +112,19 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
               time: Date.now(),
               charCount: editor.getText().replace(/\s/g, '').length
             }
-            // Auto-focus the editor
+            // Auto-focus the editor if it's a new file open, but if restoring scroll, maybe not?
+            // Actually, focusing grabs scroll.
+            // If we want to restore scroll, we should do it AFTER focus or normalize it.
             editor.commands.focus()
+
+            // Restore Scroll Position
+            requestAnimationFrame(() => {
+              const savedPos = useStore.getState().tabScrollPositions[fileId] || 0
+              if (editorContainerRef.current) {
+                editorContainerRef.current.scrollTop = savedPos
+                // console.log('[Editor] Restored scroll:', savedPos)
+              }
+            })
           }
         } else {
           // Fallback to local state if IPC fails
@@ -132,7 +147,51 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
     }
 
     loadContent()
-  }, [editor, fileId]) // Removed itemContent dependency to avoid loop? No, fileId change triggers this.
+  }, [editor, fileId])
+
+  // Scroll Persistence: Save on unmount/change
+  useEffect(() => {
+    // Restore logic is handled in loadContent for initial load.
+    // But what if we switch back to a loaded editor?
+    // Tiptap useEditor might preserve instance, but loadContent re-runs on fileId change.
+
+    return () => {
+      // Save scroll position for the CURRENT fileId before it changes
+      if (fileId && editorContainerRef.current) {
+        const pos = editorContainerRef.current.scrollTop
+        setScrollPosition(fileId, pos)
+        // console.log('[Editor] Saved scroll for', fileId, pos)
+      }
+    }
+  }, [fileId, setScrollPosition])
+
+  // Title Logic
+  const [title, setTitle] = React.useState(itemName || '')
+
+  useEffect(() => {
+    setTitle(itemName || '')
+  }, [itemName])
+
+  const titleTimeoutRef = useRef(null)
+  const handleTitleChange = (e) => {
+    const newName = e.target.value
+    setTitle(newName)
+
+    // Debounced Rename
+    if (titleTimeoutRef.current) clearTimeout(titleTimeoutRef.current)
+    titleTimeoutRef.current = setTimeout(() => {
+      window.api.item.rename(fileId, newName)
+    }, 500)
+  }
+
+  // Auto-resize title textarea
+  const titleRef = useRef(null)
+  useEffect(() => {
+    if (titleRef.current) {
+      titleRef.current.style.height = 'auto'
+      titleRef.current.style.height = titleRef.current.scrollHeight + 'px'
+    }
+  }, [title])
 
   // Debounced save function
   const saveContent = useCallback(() => {
@@ -355,6 +414,127 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
     // };
   }, [editor, isTypewriterMode])
 
+  // ============================================
+  // SPELL CHECK INTEGRATION
+  // ============================================
+
+  // Debounced text emission for spell check sidebar
+  const spellCheckEmitRef = useRef(null)
+
+  // Emit text updates for spell check sidebar
+  useEffect(() => {
+    if (!editor || !isActive) return
+
+    const emitTextUpdate = () => {
+      const text = editor.getText()
+      window.dispatchEvent(new CustomEvent('spellcheck:textUpdate', {
+        detail: { text }
+      }))
+    }
+
+    // Emit on update with debounce
+    const handleUpdate = () => {
+      if (spellCheckEmitRef.current) clearTimeout(spellCheckEmitRef.current)
+      spellCheckEmitRef.current = setTimeout(emitTextUpdate, 500)
+    }
+
+    // Listen for text requests from sidebar
+    const handleTextRequest = () => {
+      emitTextUpdate()
+    }
+
+    editor.on('update', handleUpdate)
+    window.addEventListener('spellcheck:requestText', handleTextRequest)
+
+    // Initial emit
+    emitTextUpdate()
+
+    return () => {
+      editor.off('update', handleUpdate)
+      window.removeEventListener('spellcheck:requestText', handleTextRequest)
+      if (spellCheckEmitRef.current) clearTimeout(spellCheckEmitRef.current)
+    }
+  }, [editor, isActive])
+
+  // Handle replacement events from spell check sidebar
+  useEffect(() => {
+    if (!editor || !isActive) return
+
+    const handleReplace = (event) => {
+      const { globalStart, globalEnd, replacement, word } = event.detail || {}
+      if (globalStart === undefined || !replacement) return
+
+      try {
+        // Get the word to search for from the event or extract from positions
+        const textContent = editor.getText()
+        const targetWord = word || textContent.slice(globalStart, globalEnd)
+
+        if (!targetWord) {
+          console.warn('[SpellCheck] No target word to replace')
+          return
+        }
+
+        // Search for the word in the document using TextSelection
+        // We'll find all occurrences and pick the one closest to globalStart
+        const doc = editor.state.doc
+        let bestMatch = null
+        let bestDistance = Infinity
+
+        doc.descendants((node, pos) => {
+          if (!node.isText) return true
+
+          const text = node.text
+          let searchPos = 0
+
+          while (searchPos < text.length) {
+            const idx = text.indexOf(targetWord, searchPos)
+            if (idx === -1) break
+
+            // Check if it's a whole word match (not part of another word)
+            const beforeChar = idx > 0 ? text[idx - 1] : ' '
+            const afterChar = idx + targetWord.length < text.length ? text[idx + targetWord.length] : ' '
+            const isWholeWord = !/\w/.test(beforeChar) && !/\w/.test(afterChar)
+
+            if (isWholeWord) {
+              const matchStart = pos + idx
+              const matchEnd = matchStart + targetWord.length
+
+              // Calculate a rough distance from expected position
+              // This is approximate since getText() positions differ from doc positions
+              const distance = Math.abs(matchStart - globalStart)
+
+              if (distance < bestDistance) {
+                bestDistance = distance
+                bestMatch = { from: matchStart, to: matchEnd }
+              }
+            }
+
+            searchPos = idx + 1
+          }
+          return true
+        })
+
+        if (bestMatch) {
+          // Use deleteRange + insertText for more reliable replacement
+          editor
+            .chain()
+            .focus()
+            .setTextSelection({ from: bestMatch.from, to: bestMatch.to })
+            .deleteSelection()
+            .insertContent(replacement)
+            .run()
+        } else {
+          console.warn('[SpellCheck] Word not found in document:', targetWord)
+        }
+      } catch (err) {
+        console.error('[SpellCheck] Replacement failed:', err)
+      }
+    }
+
+    window.addEventListener('spellcheck:replace', handleReplace)
+    return () => window.removeEventListener('spellcheck:replace', handleReplace)
+  }, [editor, isActive])
+
   // Snapshot View Mode Logic
   // ... (ref checks removed)
 
@@ -429,20 +609,10 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
             editor.chain().setTextSelection({ from: absFrom, to: absTo }).run()
           }
 
-          // Check Spell Check
-          const results = await window.api.spellcheck.checkSpelling(cleanWord)
-          const match = results.find(r => r.word === cleanWord)
 
-          if (match && match.suggestions) {
-            spellCheckData = {
-              word: match.word,
-              suggestions: match.suggestions,
-              range: { from: absFrom, to: absTo }
-            }
-          }
         }
       } catch (err) {
-        console.warn('[ContextMenu] Spell check lookup failed', err)
+        console.warn('Context menu word selection failed', err)
       }
     }
 
@@ -546,6 +716,26 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
       onContextMenu={handleContextMenu}
     >
       <div className={`max-w-[90%] mx-auto ${isFocusMode ? 'focus-mode-editor' : ''}`}>
+
+        {/* Notion-like Title */}
+        {itemType !== 'note' && (
+          <textarea
+            ref={titleRef}
+            value={title}
+            onChange={handleTitleChange}
+            placeholder="Untitled"
+            rows={1}
+            className="w-full text-4xl font-bold text-stone-800 dark:text-stone-100 bg-transparent outline-none border-none resize-none overflow-hidden mb-6 placeholder:text-stone-300 dark:placeholder:text-stone-700 font-serif leading-tight"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                editor?.commands.focus()
+              }
+            }}
+          />
+        )}
+
         <EditorContent editor={editor} />
       </div>
 

@@ -1,376 +1,369 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
-import { X, Check, BookOpen, Ban, ArrowRight, RefreshCw, Layers } from 'lucide-react'
+import React, { useState, useCallback, useEffect, useRef, memo } from 'react'
+import { List } from 'react-window'
+import { SpellCheck, X, RefreshCw, Check, Plus, Loader2, AlertCircle, BookOpen } from 'lucide-react'
 import { useStore } from '../../store/store'
+import { useIncrementalSpellCheck } from '../../hooks/useIncrementalSpellCheck'
 
-const SpellCheckSidebar = ({ editor, onClose }) => {
-  const { 
-    spellCheckSidebarWidth, 
-    setSpellCheckSidebarWidth,
-    windowWidth
-  } = useStore()
-  
-  const [errors, setErrors] = useState([])
-  const [currentIndex, setCurrentIndex] = useState(0)
-  const [isScanning, setIsScanning] = useState(false)
-  
-  // Session-based ignored words
-  const [ignoredWords, setIgnoredWords] = useState(new Set())
-  const [isResizing, setIsResizing] = useState(false)
-  const sidebarRef = useRef(null)
+const getErrorKey = (error) => `${error.word}-${error.globalStart}`
 
-  const isCompactView = windowWidth < 1200 // Match Story Bible breakpoint or standard 900? Let's check store.
-  // Store uses 900 for sidebar collapsing. StoryBible might use bibleWidth.
-  // We'll stick to a reasonable breakpoint or just use the width from store if we want consistency.
-  // Binder uses 900. Let's use 900 for compact view consistency.
-  const isOverlayMode = windowWidth < 900
+const MAX_VISIBLE_SUGGESTIONS = 6
 
-  // --- Resizing ---
-  const startResizing = useCallback((e) => {
-    e.preventDefault()
-    setIsResizing(true)
-  }, [])
-  const stopResizing = useCallback(() => {
-    setIsResizing(false)
-  }, [])
-  const resize = useCallback(
-    (e) => {
-      if (isResizing && sidebarRef.current) {
-        // Right sidebar: width = windowWidth - mouseX
-        const newWidth = window.innerWidth - e.clientX
-        if (newWidth >= 280 && newWidth <= 500) setSpellCheckSidebarWidth(newWidth)
-      }
-    },
-    [isResizing, setSpellCheckSidebarWidth]
-  )
+const SpellCheckRow = memo(({
+    index,
+    style,
+    errors,
+    selectedKey,
+    suggestions,
+    loadingSuggestions,
+    onItemClick,
+    onSuggestionClick,
+    onAddToDictionary,
+    fullTextRef,
+}) => {
+    const error = errors[index]
+    if (!error) return null
 
-  useEffect(() => {
-    if (isResizing) {
-      window.addEventListener('mousemove', resize)
-      window.addEventListener('mouseup', stopResizing)
-    }
-    return () => {
-      window.removeEventListener('mousemove', resize)
-      window.removeEventListener('mouseup', stopResizing)
-    }
-  }, [isResizing, resize, stopResizing])
-
-  // --- Scanning ---
-
-  const scanDocument = useCallback(async () => {
-    if (!editor) return
-    setIsScanning(true)
-    const text = editor.getText()
-
-    
-    try {
-        const results = await window.api.spellcheck.checkSpelling(text)
-        // console.log('[Sidebar] Scan results:', results)
-        
-        // Filter out ignored words
-        const filtered = results.filter(err => !ignoredWords.has(err.word))
-        
-        setErrors(filtered)
-        // Reset index if out of bounds, but try to keep position if possible? 
-        // Simpler to reset to 0 or stay at current if valid.
-        setCurrentIndex(prev => Math.min(prev, Math.max(0, filtered.length - 1)))
-    } catch (e) {
-        console.error('Spellcheck failed:', e)
-        useStore.getState().addNotification('error', 'Spellcheck failed')
-    } finally {
-        setIsScanning(false)
-    }
-  }, [editor, ignoredWords])
-
-  // Initial Scan & Re-scan when ignored list changes
-  useEffect(() => {
-    scanDocument()
-  }, [scanDocument])
-
-  // Listen for editor updates
-  const scanTimeoutRef = useRef(null)
-
-  useEffect(() => {
-    if (!editor) return
-
-    const handleUpdate = () => {
-      // Clear existing timeout
-      if (scanTimeoutRef.current) {
-        clearTimeout(scanTimeoutRef.current)
-      }
-      
-      // Set new timeout (debounce)
-      scanTimeoutRef.current = setTimeout(() => {
-        scanDocument()
-      }, 1000)
-    }
-
-    editor.on('update', handleUpdate)
-
-    return () => {
-      editor.off('update', handleUpdate)
-      if (scanTimeoutRef.current) {
-        clearTimeout(scanTimeoutRef.current)
-      }
-    }
-  }, [editor, scanDocument])
-
-  // --- Navigation & Highlighting ---
-
-  const currentError = errors[currentIndex]
-
-  // Highlight current error in editor
-  useEffect(() => {
-    if (!editor || !currentError) return
-    
-    // Select the error
-    try {
-        editor.commands.setTextSelection({
-            from: currentError.index + 1,
-            to: currentError.index + currentError.length + 1
-        })
-        editor.commands.scrollIntoView()
-    } catch (e) {
-        console.warn('Could not select error (document changed?)', e)
-    }
-  }, [editor, currentError]) // Only run when currentError changes
-
-  // --- Context Extraction ---
-  
-  const contextSentence = useMemo(() => {
-    if (!editor || !currentError) return null
-    
-    const text = editor.getText()
-    const { index, length } = currentError
-    
-    // Simple sentence detection (look for . ! ? or line breaks)
-    // Working backwards from error
-    let start = index
-    while (start > 0 && !/[.!?\n]/.test(text[start - 1])) {
-        start--
-    }
-    
-    // Working forwards from error
-    let end = index + length
-    while (end < text.length && !/[.!?\n]/.test(text[end])) {
-        end++
-    }
-    
-    const prefix = text.slice(start, index).trimStart()
-    const suffix = text.slice(index + length, end + 1).trimEnd() // Include punctuation
-    const word = text.slice(index, index + length)
-    
-    return { prefix, word, suffix }
-  }, [editor, currentError])
-
-
-  // --- Actions ---
-
-  const nextError = () => {
-    if (currentIndex < errors.length - 1) {
-        setCurrentIndex(prev => prev + 1)
-    } else {
-        // Wrap around or finish? Let's stay at end or show "Done" state
-        // If we just fixed the last one, errors.length will decrease, handled by effect
-    }
-  }
-
-  const handleIgnore = () => {
-      // Just move to next
-      nextError()
-  }
-
-  const handleIgnoreAll = () => {
-      if (!currentError) return
-      setIgnoredWords(prev => {
-          const next = new Set(prev)
-          next.add(currentError.word)
-          return next
-      })
-      // Scan will trigger automatically due to dependency
-  }
-
-  const handleAddToDictionary = async () => {
-      if (!currentError) return
-      await window.api.spellcheck.add(currentError.word)
-      // This persists in Electron, so we should also ignore it locally for this session update
-      // Or just re-scan (re-scan should clear it if Electron now accepts it)
-      scanDocument()
-  }
-
-  const handleChange = (suggestion) => {
-      if (!currentError) return
-      
-      // Replace text
-      editor.chain()
-        .focus()
-        .insertContentAt(
-            { from: currentError.index + 1, to: currentError.index + currentError.length + 1 }, 
-            suggestion
+    const currentText = fullTextRef.current
+    if (error.globalEnd > currentText.length) {
+        return (
+            <div style={style} className="px-3 py-1.5">
+                <div className="px-3 py-2.5 text-xs text-gray-400 dark:text-gray-500 italic rounded-lg bg-gray-50 dark:bg-neutral-800/50">
+                    (stale error — text changed)
+                </div>
+            </div>
         )
-        .run()
-      
-      // Re-scan with delay
-      setTimeout(scanDocument, 50)
-  }
+    }
 
-  const handleChangeAll = (suggestion) => {
-      if (!currentError) return
-      const targetWord = currentError.word
-      
-      // Find all occurrences of this word in current error list
-      // We must sort descending by index to replace without breaking indices
-      const occurrences = errors.filter(e => e.word === targetWord).sort((a, b) => b.index - a.index)
-      
-      editor.chain().focus()
-      
-      occurrences.forEach(err => {
-          editor.commands.insertContentAt(
-            { from: err.index + 1, to: err.index + err.length + 1 }, 
-            suggestion
-          )
-      })
-      
-      editor.commands.run()
-      
-      setTimeout(scanDocument, 50)
-  }
+    const errorKey = getErrorKey(error)
+    const isSelected = selectedKey === errorKey
+    const { word, context } = error
+    const visibleSuggestions = suggestions.slice(0, MAX_VISIBLE_SUGGESTIONS)
 
-  // --- Render ---
-
-  if (!editor) return null
-
-  return (
-    <div 
-        ref={sidebarRef}
-        style={{
-            width: isOverlayMode ? 320 : spellCheckSidebarWidth,
-            ...(isOverlayMode ? { position: 'fixed', right: 0, top: 0, height: '100vh', zIndex: 50 } : {}) // High z-index for overlay
-        }}
-        className={`flex flex-col bg-stone-50 dark:bg-neutral-900 border-l border-stone-200 dark:border-neutral-700 shadow-xl relative h-full`}
-    >
-      {/* Resize Handle (Left side) */}
-      {!isOverlayMode && (
-        <div
-            onMouseDown={startResizing}
-            className={`absolute top-0 left-0 w-1 h-full cursor-col-resize hover:bg-blue-500/50 transition-colors z-10 ${isResizing ? 'bg-blue-500' : 'bg-transparent'}`}
-        />
-      )}
-      {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-stone-200 dark:border-neutral-700 bg-white dark:bg-neutral-800">
-        <h2 className="font-serif font-medium text-stone-800 dark:text-stone-200 flex items-center gap-2">
-            <Check className="text-blue-500" size={18} />
-            Spell Check
-        </h2>
-        <button onClick={onClose} className="text-stone-400 hover:text-stone-600 dark:hover:text-stone-300">
-          <X size={18} />
-        </button>
-      </div>
-
-      {/* Content */}
-      <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4">
-         {isScanning && !currentError ? (
-             <div className="flex flex-col items-center justify-center p-8 text-stone-400 gap-2 animate-pulse">
-                 <RefreshCw className="animate-spin" />
-                 <span className="text-sm">Scanning...</span>
-             </div>
-         ) : errors.length === 0 ? (
-             <div className="flex flex-col items-center justify-center p-8 text-green-600 dark:text-green-500 gap-3 text-center">
-                 <div className="w-12 h-12 bg-green-100 dark:bg-green-900/30 rounded-full flex items-center justify-center">
-                    <Check size={24} />
-                 </div>
-                 <div>
-                    <h3 className="font-medium">All clear!</h3>
-                    <p className="text-sm text-stone-500 dark:text-stone-400 mt-1">No spelling errors found.</p>
-                 </div>
-             </div>
-         ) : currentError && (
-             <>
-                 {/* Progress */}
-                 {/* <div className="text-xs text-stone-400 text-right">
-                     Error {currentIndex + 1} of {errors.length}
-                 </div> */}
-
-                 {/* Context Card */}
-                 <div className="bg-white dark:bg-neutral-800 p-4 rounded-xl shadow-sm border border-stone-200 dark:border-neutral-700">
-                     <div className="text-sm font-medium text-stone-400 uppercase tracking-wider mb-3 flex justify-between">
-                        <span>Context</span>
-                        <span>{currentIndex + 1} / {errors.length}</span>
-                     </div>
-                     
-                     <div className="text-lg leading-relaxed text-stone-600 dark:text-stone-300 font-serif">
-                         {contextSentence ? (
-                            <>
-                                {contextSentence.prefix}
-                                <span className="bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 font-bold px-1 rounded mx-0.5 border-b-2 border-red-500 dark:border-red-400">
-                                    {contextSentence.word}
+    return (
+        <div style={style} className="px-3 py-1">
+            <div
+                className={`rounded-xl transition-all duration-200 cursor-pointer h-full ${isSelected
+                    ? 'bg-white dark:bg-neutral-800 shadow-md shadow-gray-200/60 dark:shadow-black/30 ring-1 ring-gray-200/80 dark:ring-neutral-700/80'
+                    : 'bg-white/60 dark:bg-neutral-800/40 hover:bg-white dark:hover:bg-neutral-800/70 hover:shadow-sm ring-1 ring-gray-100 dark:ring-neutral-800 hover:ring-gray-200 dark:hover:ring-neutral-700'
+                    }`}
+                onClick={() => onItemClick(error)}
+            >
+                <div className="px-3.5 pt-3 pb-2.5">
+                    <div className="flex items-start gap-2.5">
+                        <span className="shrink-0 mt-0.5 inline-flex items-center justify-center w-5 h-5 rounded-md bg-red-50 dark:bg-red-900/20 text-[10px] font-bold text-red-500 dark:text-red-400 ring-1 ring-red-100 dark:ring-red-800/30">
+                            {index + 1}
+                        </span>
+                        <div className="text-[13px] leading-relaxed text-gray-500 dark:text-gray-400 break-words min-w-0">
+                            <span className="text-gray-400/80 dark:text-gray-500/80">…{context.before}</span>
+                            <span className="relative mx-0.5 inline-block">
+                                <span className="text-red-600 dark:text-red-400 font-semibold bg-red-50 dark:bg-red-900/25 rounded-md px-1.5 py-0.5 ring-1 ring-red-200/60 dark:ring-red-700/40">
+                                    {word}
                                 </span>
-                                {contextSentence.suffix}
-                            </>
-                         ) : (
-                             <span className="text-red-600 font-bold">{currentError.word}</span>
-                         )}
-                     </div>
-                 </div>
+                            </span>
+                            <span className="text-gray-400/80 dark:text-gray-500/80">{context.after}…</span>
+                        </div>
+                    </div>
+                </div>
 
-                 {/* Suggestions */}
-                 <div className="flex flex-col gap-2">
-                     <span className="text-xs font-semibold text-stone-500 uppercase px-1">Suggestions</span>
-                     {currentError.suggestions.length > 0 ? (
-                        currentError.suggestions.slice(0, 5).map(s => (
-                             <div key={s} className="flex gap-1 group">
-                                <button
-                                    onClick={() => handleChange(s)}
-                                    className="flex-1 bg-white dark:bg-neutral-800 hover:bg-blue-50 dark:hover:bg-blue-900/20 border border-stone-200 dark:border-neutral-700 hover:border-blue-200 dark:hover:border-blue-800 px-3 py-2.5 rounded-lg text-left text-sm font-medium text-stone-700 dark:text-stone-200 transition-all flex items-center gap-2"
-                                >
-                                    {s}
-                                </button>
-                                <button
-                                    onClick={() => handleChangeAll(s)}
-                                    className="px-2 bg-white dark:bg-neutral-800 hover:bg-blue-50 dark:hover:bg-blue-900/20 border border-stone-200 dark:border-neutral-700 hover:border-blue-200 dark:hover:border-blue-800 rounded-lg text-stone-400 hover:text-blue-600 dark:hover:text-blue-400 transition-all"
-                                    title="Change All"
-                                >
-                                    <Layers size={16} />
-                                </button>
-                             </div>
-                        ))
-                     ) : (
-                         <div className="p-4 bg-stone-50 dark:bg-neutral-800/50 rounded-lg text-sm text-stone-500 italic text-center border border-stone-100 dark:border-neutral-800">
-                             No suggestions available
-                         </div>
-                     )}
-                 </div>
-                 
-                 <div className="h-px bg-stone-200 dark:bg-neutral-700 my-1" />
+                {isSelected && (
+                    <div className="px-3.5 pb-3.5 pt-0.5">
+                        <div className="border-t border-gray-100 dark:border-neutral-700/60 pt-3">
+                            {loadingSuggestions ? (
+                                <div className="flex items-center gap-2.5 py-1.5 text-xs text-gray-400 dark:text-gray-500">
+                                    <Loader2 size={13} className="animate-spin text-blue-400" />
+                                    <span>Finding suggestions…</span>
+                                </div>
+                            ) : visibleSuggestions.length > 0 ? (
+                                <div>
+                                    <div className="text-[10px] uppercase tracking-wider font-semibold text-gray-400 dark:text-gray-500 mb-1.5 px-1">
+                                        Suggestions
+                                    </div>
+                                    {visibleSuggestions.map((suggestion) => (
+                                        <button
+                                            key={suggestion}
+                                            className="flex items-center gap-2.5 w-full text-left px-2.5 py-1.5 text-[13px] font-medium text-gray-700 dark:text-gray-200 hover:bg-green-50 dark:hover:bg-green-900/15 rounded-lg transition-all duration-150 group"
+                                            onClick={(e) => {
+                                                e.stopPropagation()
+                                                onSuggestionClick(error, suggestion)
+                                            }}
+                                        >
+                                            <span className="shrink-0 flex items-center justify-center w-5 h-5 rounded-md bg-green-50 dark:bg-green-900/20 group-hover:bg-green-100 dark:group-hover:bg-green-900/30 transition-colors">
+                                                <Check size={11} strokeWidth={3} className="text-green-500 dark:text-green-400" />
+                                            </span>
+                                            <span className="truncate">{suggestion}</span>
+                                        </button>
+                                    ))}
+                                    {suggestions.length > MAX_VISIBLE_SUGGESTIONS && (
+                                        <div className="text-[10px] text-gray-400 dark:text-gray-500 px-2.5 pt-1">
+                                            +{suggestions.length - MAX_VISIBLE_SUGGESTIONS} more
+                                        </div>
+                                    )}
+                                </div>
+                            ) : (
+                                <div className="flex items-center gap-2 py-1.5 text-xs text-gray-400 dark:text-gray-500 italic">
+                                    <AlertCircle size={12} className="shrink-0" />
+                                    No suggestions available
+                                </div>
+                            )}
 
-                 {/* Secondary Actions */}
-                 <div className="flex flex-col gap-2">
-                    <button 
-                        onClick={handleIgnore}
-                        className="w-full flex items-center justify-between px-3 py-2 text-sm text-stone-600 hover:text-stone-900 dark:text-stone-400 dark:hover:text-stone-200 hover:bg-stone-100 dark:hover:bg-neutral-800 rounded-lg transition-colors"
+                            <button
+                                className="flex items-center gap-2.5 w-full text-left px-2.5 py-1.5 mt-1.5 text-xs text-gray-500 dark:text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/15 rounded-lg transition-all duration-150 group"
+                                onClick={(e) => {
+                                    e.stopPropagation()
+                                    onAddToDictionary(word)
+                                }}
+                            >
+                                <span className="shrink-0 flex items-center justify-center w-5 h-5 rounded-md bg-gray-100 dark:bg-neutral-700/50 group-hover:bg-blue-100 dark:group-hover:bg-blue-900/30 transition-colors">
+                                    <Plus size={11} strokeWidth={2.5} className="group-hover:text-blue-500" />
+                                </span>
+                                Add "{word}" to dictionary
+                            </button>
+                        </div>
+                    </div>
+                )}
+            </div>
+        </div>
+    )
+})
+
+const SpellCheckSidebar = () => {
+    const { isSpellCheckSidebarOpen, closeSpellCheckSidebar } = useStore()
+
+    const [fullText, setFullText] = useState('')
+    const fullTextRef = useRef('')
+
+    const [selectedKey, setSelectedKey] = useState(null)
+    const [suggestions, setSuggestions] = useState([])
+    const [loadingSuggestions, setLoadingSuggestions] = useState(false)
+
+    useEffect(() => {
+        const handleTextUpdate = (event) => {
+            const newText = event.detail?.text || ''
+            fullTextRef.current = newText
+            setFullText(newText)
+        }
+        window.addEventListener('spellcheck:textUpdate', handleTextUpdate)
+        window.dispatchEvent(new CustomEvent('spellcheck:requestText'))
+        return () => window.removeEventListener('spellcheck:textUpdate', handleTextUpdate)
+    }, [])
+
+    const { errors = [], isLoading, refreshAll, removeWord } = useIncrementalSpellCheck(fullText, {
+        debounceMs: 400
+    })
+
+    const prevLoadingRef = useRef(false)
+
+    useEffect(() => {
+        const wasLoading = prevLoadingRef.current
+        prevLoadingRef.current = isLoading
+
+        if (wasLoading && !isLoading && errors.length > 0 && !selectedKey) {
+            const firstError = errors[0]
+            const key = getErrorKey(firstError)
+            setSelectedKey(key)
+            setLoadingSuggestions(true)
+            setSuggestions([])
+            window.api?.spell?.getSuggestions(firstError.word)
+                .then(result => setSuggestions(result || []))
+                .catch(() => setSuggestions([]))
+                .finally(() => setLoadingSuggestions(false))
+        }
+    }, [isLoading, errors, selectedKey])
+
+    const handleItemClick = useCallback(async (error) => {
+        const key = getErrorKey(error)
+        if (selectedKey === key) {
+            setSelectedKey(null)
+            setSuggestions([])
+            return
+        }
+        setSelectedKey(key)
+        setLoadingSuggestions(true)
+        setSuggestions([])
+        try {
+            const result = await window.api?.spell?.getSuggestions(error.word)
+            setSuggestions(result || [])
+        } catch (err) {
+            console.error('[SpellCheckSidebar] Failed to get suggestions:', err)
+            setSuggestions([])
+        } finally {
+            setLoadingSuggestions(false)
+        }
+    }, [selectedKey])
+
+    const handleSuggestionClick = useCallback((error, suggestion) => {
+        window.dispatchEvent(new CustomEvent('spellcheck:replace', {
+            detail: {
+                globalStart: error.globalStart,
+                globalEnd: error.globalEnd,
+                replacement: suggestion,
+                word: error.word
+            }
+        }))
+        setSelectedKey(null)
+        setSuggestions([])
+    }, [])
+
+    const handleAddToDictionary = useCallback(async (word) => {
+        try {
+            await window.api?.spell?.addWord(word)
+            // Remove the word from cached errors without full refresh
+            removeWord(word)
+        } catch (err) {
+            console.error('[SpellCheckSidebar] Failed to add word:', err)
+        } finally {
+            setSelectedKey(null)
+            setSuggestions([])
+        }
+    }, [removeWord])
+
+    const containerRef = useRef(null)
+    const listRef = useRef(null)
+    const [listHeight, setListHeight] = useState(500)
+
+    useEffect(() => {
+        const updateHeight = () => {
+            if (containerRef.current) {
+                const height = containerRef.current.clientHeight - 92
+                setListHeight(Math.max(height, 200))
+            }
+        }
+        updateHeight()
+        window.addEventListener('resize', updateHeight)
+        return () => window.removeEventListener('resize', updateHeight)
+    }, [])
+
+    // Force react-window to re-measure rows when selection or suggestions change
+    useEffect(() => {
+        if (listRef.current) {
+            listRef.current.resetAfterIndex?.(0, false)
+        }
+    }, [selectedKey, suggestions, loadingSuggestions])
+
+    const getRowHeight = useCallback(
+        (index) => {
+            const error = errors[index]
+            if (error && selectedKey === getErrorKey(error)) {
+                // Base: context area + outer padding
+                const base = 62
+                // Divider + top spacing
+                const divider = 20
+                // Add-to-dictionary button + margin
+                const addBtn = 42
+                // Bottom padding buffer
+                const buffer = 24
+
+                if (loadingSuggestions) {
+                    // Loading spinner line
+                    return base + divider + 36 + addBtn + buffer
+                }
+
+                const count = Math.min(suggestions.length, MAX_VISIBLE_SUGGESTIONS)
+
+                if (count === 0) {
+                    // "No suggestions" line
+                    return base + divider + 34 + addBtn + buffer
+                }
+
+                // Label + each suggestion row + possible "+N more" text
+                const labelHeight = 28
+                const perSuggestion = 36
+                const overflow = suggestions.length > MAX_VISIBLE_SUGGESTIONS ? 22 : 0
+                const suggestionsBlock = labelHeight + count * perSuggestion + overflow
+
+                return base + divider + suggestionsBlock + addBtn + buffer
+            }
+            return 66
+        },
+        [selectedKey, errors, suggestions, loadingSuggestions]
+    )
+
+    const rowProps = {
+        errors,
+        selectedKey,
+        suggestions,
+        loadingSuggestions,
+        onItemClick: handleItemClick,
+        onSuggestionClick: handleSuggestionClick,
+        onAddToDictionary: handleAddToDictionary,
+        fullTextRef,
+    }
+
+    if (!isSpellCheckSidebarOpen) return null
+
+    return (
+        <div
+            ref={containerRef}
+            className="w-80 h-full flex flex-col bg-gray-50/50 dark:bg-neutral-900/50 backdrop-blur-sm border-l border-gray-200 dark:border-neutral-800 shadow-xl shadow-gray-200/50 dark:shadow-black/30"
+        >
+            {/* Header — original style */}
+            <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-neutral-800 bg-white/80 dark:bg-neutral-900/80 backdrop-blur-sm shrink-0">
+                <div className="flex items-center gap-2">
+                    <SpellCheck size={18} className="text-gray-500 dark:text-gray-400" />
+                    <span className="text-sm font-semibold text-gray-700 dark:text-gray-200">Spelling</span>
+                    {errors.length > 0 && (
+                        <span className="text-xs bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 px-2 py-0.5 rounded-full font-medium">
+                            {errors.length}
+                        </span>
+                    )}
+                </div>
+                <div className="flex items-center gap-1">
+                    <button
+                        onClick={refreshAll}
+                        className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-neutral-800 text-gray-500 dark:text-gray-400 transition-colors"
+                        title="Refresh"
                     >
-                        <span>Ignore Once</span>
-                        <ArrowRight size={14} />
+                        <RefreshCw size={16} className={isLoading ? 'animate-spin' : ''} />
                     </button>
-                    <button 
-                        onClick={handleIgnoreAll}
-                        className="w-full flex items-center justify-between px-3 py-2 text-sm text-stone-600 hover:text-stone-900 dark:text-stone-400 dark:hover:text-stone-200 hover:bg-stone-100 dark:hover:bg-neutral-800 rounded-lg transition-colors"
+                    <button
+                        onClick={closeSpellCheckSidebar}
+                        className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-neutral-800 text-gray-500 dark:text-gray-400 transition-colors"
+                        title="Close"
                     >
-                        <span>Ignore All</span>
-                        <Layers size={14} />
+                        <X size={16} />
                     </button>
-                    <button 
-                        onClick={handleAddToDictionary}
-                        className="w-full flex items-center justify-between px-3 py-2 text-sm text-stone-600 hover:text-stone-900 dark:text-stone-400 dark:hover:text-stone-200 hover:bg-stone-100 dark:hover:bg-neutral-800 rounded-lg transition-colors"
-                    >
-                        <span>Add to Dictionary</span>
-                        <BookOpen size={14} />
-                    </button>
-                 </div>
-             </>
-         )}
-      </div>
-    </div>
-  )
+                </div>
+            </div>
+
+            {/* Content */}
+            <div className="flex-1 min-h-0">
+                {isLoading && errors.length === 0 ? (
+                    <div className="h-full flex flex-col items-center justify-center text-gray-400 dark:text-gray-500">
+                        <Loader2 size={24} className="animate-spin mb-2" />
+                        <span className="text-sm">Checking spelling...</span>
+                    </div>
+                ) : errors.length === 0 ? (
+                    <div className="h-full flex flex-col items-center justify-center text-gray-400 dark:text-gray-500 px-4 text-center">
+                        <div className="w-14 h-14 rounded-2xl bg-green-50 dark:bg-green-900/15 flex items-center justify-center mb-3 ring-1 ring-green-100 dark:ring-green-800/30">
+                            <Check size={26} strokeWidth={2.5} className="text-green-500 dark:text-green-400" />
+                        </div>
+                        <span className="text-sm font-medium text-gray-600 dark:text-gray-300">No spelling errors found</span>
+                        <span className="text-xs mt-1">Your document looks great!</span>
+                    </div>
+                ) : (
+                    <List
+                        listRef={listRef}
+                        style={{ height: listHeight }}
+                        rowCount={errors.length}
+                        rowHeight={getRowHeight}
+                        rowComponent={SpellCheckRow}
+                        rowProps={rowProps}
+                        overscanCount={5}
+                    />
+                )}
+            </div>
+
+            {/* Footer */}
+            {errors.length > 0 && (
+                <div className="px-4 py-2 border-t border-gray-200 dark:border-neutral-800 bg-white/50 dark:bg-neutral-900/50 shrink-0">
+                    <div className="flex items-center gap-2 text-xs text-gray-400">
+                        <AlertCircle size={12} />
+                        <span>Click an error to see suggestions</span>
+                    </div>
+                </div>
+            )}
+        </div>
+    )
 }
 
 export default SpellCheckSidebar

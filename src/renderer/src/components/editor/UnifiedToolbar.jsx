@@ -41,6 +41,7 @@ import {
   Trash2,
   Clock,
   SpellCheck,
+
   TextQuote // For Block Quote
 } from 'lucide-react'
 import LinkModal from '../ui/LinkModal'
@@ -166,8 +167,9 @@ const UnifiedToolbar = ({ editor }) => {
     isSnapshotSidebarOpen,
     activeSnapshot,
     closeSnapshotView,
-    isSpellCheckSidebarOpen,
     toggleSpellCheckSidebar,
+    isSpellCheckSidebarOpen,
+
     openFileSearch,
     toggleShortcutsModal,
     openExportModal
@@ -450,6 +452,14 @@ const UnifiedToolbar = ({ editor }) => {
         title="Typewriter Mode"
         desc="Keeps cursor centered"
       />
+      <ModeButton
+        icon={SpellCheck}
+        label="Spelling"
+        onClick={toggleSpellCheckSidebar}
+        isActive={isSpellCheckSidebarOpen}
+        title="Spell Check"
+        desc="Check for spelling errors"
+      />
       <Divider />
       <LabeledButton
         icon={Eye}
@@ -465,15 +475,7 @@ const UnifiedToolbar = ({ editor }) => {
         title="Shortcuts"
         desc="Keyboard cheatsheet"
       />
-      <Divider />
-      <LabeledButton
-        icon={SpellCheck}
-        label="Spell Check"
-        onClick={toggleSpellCheckSidebar}
-        isActive={isSpellCheckSidebarOpen}
-        title="Spell Check"
-        desc="Open spellcheck sidebar"
-      />
+
     </div>
   )
 

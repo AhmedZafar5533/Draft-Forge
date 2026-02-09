@@ -8,8 +8,9 @@ const WelcomeScreen = lazy(() => import('./components/WelcomeScreen'))
 
 import Binder from './components/layout/Binder'
 import StoryBible from './components/layout/StoryBible'
-const SpellCheckSidebar = lazy(() => import('./components/layout/SpellCheckSidebar'))
+
 const VersionHistorySidebar = lazy(() => import('./components/layout/VersionHistorySidebar'))
+const SpellCheckSidebar = lazy(() => import('./components/layout/SpellCheckSidebar'))
 import StatusBar from './components/layout/StatusBar'
 import UnifiedToolbar from './components/editor/UnifiedToolbar'
 import TabBar from './components/editor/TabBar'
@@ -44,7 +45,7 @@ const App = () => {
     loadItemsFromManifest,
     isSnapshotSidebarOpen,
     isSpellCheckSidebarOpen,
-    toggleSpellCheckSidebar,
+
     toggleFileSearch,
     closeFileSearch,
     toggleFocusMode,
@@ -278,10 +279,10 @@ const App = () => {
       </main>
 
       <Suspense fallback={<div className="w-80 h-full bg-[var(--color-notion-sidebar)] dark:bg-[var(--color-notion-dark-sidebar)] border-l border-[var(--color-notion-border)] dark:border-[var(--color-notion-dark-border)]" />}>
-        {isSnapshotSidebarOpen ? (
+        {isSpellCheckSidebarOpen ? (
+          <SpellCheckSidebar />
+        ) : isSnapshotSidebarOpen ? (
           <VersionHistorySidebar />
-        ) : isSpellCheckSidebarOpen ? (
-          <SpellCheckSidebar editor={activeEditor} onClose={toggleSpellCheckSidebar} />
         ) : (
           <StoryBible />
         )}

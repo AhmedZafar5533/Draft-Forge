@@ -1,3 +1,4 @@
+// Force Rebuild 2
 import { app, shell, BrowserWindow, ipcMain, dialog, protocol, net } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
@@ -16,10 +17,64 @@ import { startWatcher, stopWatcher } from './services/watcherService.js'
 import snapshotManager from './services/snapshotManager.js'
 import { exportFilesToDocx } from './services/docxService.js'
 import { writeFileSync } from 'fs'
+import SpellChecker from 'simple-spellchecker'
 
 // Store current project path in memory
 let currentProjectPath = null
 let currentManifest = null
+
+// Spell checker dictionary (loaded once at startup)
+let spellDictionary = null
+// Custom word list (words added by user via "Add to Dictionary")
+let customWords = new Set()
+const customWordsFileName = 'custom-dictionary.txt'
+
+// Load custom words from project directory
+async function loadCustomWords() {
+  if (!currentProjectPath) return
+  try {
+    const { readFile } = await import('fs/promises')
+    const filePath = join(currentProjectPath, customWordsFileName)
+    const content = await readFile(filePath, 'utf-8')
+    customWords = new Set(content.split('\n').map(w => w.trim().toLowerCase()).filter(Boolean))
+    console.log('[Spell] Loaded', customWords.size, 'custom words')
+  } catch (err) {
+    // File doesn't exist yet, that's fine
+    if (err.code !== 'ENOENT') {
+      console.error('[Spell] Failed to load custom words:', err)
+    }
+  }
+}
+
+// Save custom words to project directory
+async function saveCustomWords() {
+  if (!currentProjectPath) return
+  try {
+    const { writeFile } = await import('fs/promises')
+    const filePath = join(currentProjectPath, customWordsFileName)
+    await writeFile(filePath, Array.from(customWords).join('\n'), 'utf-8')
+    console.log('[Spell] Saved', customWords.size, 'custom words')
+  } catch (err) {
+    console.error('[Spell] Failed to save custom words:', err)
+  }
+}
+
+// Initialize spell checker dictionary
+function initSpellChecker() {
+  const dictPath = join(__dirname, '../../node_modules/simple-spellchecker/dict')
+  SpellChecker.getDictionary('en-US', dictPath, (err, dictionary) => {
+    if (err) {
+      console.error('[Spell] Failed to load dictionary:', err)
+      return
+    }
+    spellDictionary = dictionary
+    // Add common regex patterns to avoid false positives
+    spellDictionary.addRegex(/^\d+$/) // Numbers
+    spellDictionary.addRegex(/^[\w.-]+@[\w.-]+\.[a-z]{2,}$/i) // Emails
+    spellDictionary.addRegex(/^https?:\/\/.+$/i) // URLs
+    console.log('[Spell] Dictionary loaded successfully')
+  })
+}
 
 function createWindow() {
   // Create the browser window.
@@ -125,6 +180,7 @@ function registerIPCHandlers() {
       currentManifest = result.manifest
       addRecentProject(name, path)
       startWatcher(path, onWatcherUpdate)
+      await loadCustomWords() // Load custom dictionary for this project
     }
     return result
   })
@@ -137,6 +193,7 @@ function registerIPCHandlers() {
       currentManifest = result.manifest
       addRecentProject(result.manifest.name, path)
       startWatcher(path, onWatcherUpdate)
+      await loadCustomWords() // Load custom dictionary for this project
     }
     return result
   })
@@ -352,6 +409,85 @@ function registerIPCHandlers() {
     return []
   })
 
+  // ============================================
+  // PARAGRAPH-LEVEL SPELL CHECK HANDLERS
+  // ============================================
+
+  // Check a single paragraph for spelling errors
+  // Returns: { word, localIndex, length }[]
+  ipcMain.handle('spell:checkParagraph', async (event, { text }) => {
+    if (!spellDictionary || !text) return []
+
+    return new Promise((resolve) => {
+      const errors = []
+      // Match words (including contractions like "don't")
+      const wordRegex = /[a-zA-Z]+(?:'[a-zA-Z]+)?/g
+      let match
+
+      const processChunk = () => {
+        const startTime = Date.now()
+        // Process for max 8ms to maintain high frame rate (60fps target is ~16ms)
+        while ((match = wordRegex.exec(text)) !== null) {
+          const word = match[0]
+          const localIndex = match.index
+
+          // Skip very short words and all-caps (likely acronyms)
+          if (word.length < 2) continue
+          if (word === word.toUpperCase() && word.length <= 4) continue
+
+          // Skip words in custom dictionary
+          if (customWords.has(word.toLowerCase())) continue
+
+          // Check if misspelled
+          if (spellDictionary.isMisspelled(word)) {
+            errors.push({
+              word,
+              localIndex,
+              length: word.length
+            })
+          }
+
+          // Yield to event loop if taking too long
+          if (Date.now() - startTime > 8) {
+            setImmediate(processChunk)
+            return
+          }
+        }
+        resolve(errors)
+      }
+
+      processChunk()
+    })
+  })
+
+  // Get suggestions for a single word (lazy-loaded on click)
+  ipcMain.handle('spell:getSuggestions', async (event, { word }) => {
+    if (!spellDictionary || !word) return []
+    return spellDictionary.getSuggestions(word, 5, 2)
+  })
+
+  // Add word to custom dictionary
+  ipcMain.handle('spell:addWord', async (event, { word }) => {
+    if (!word) return { success: false, error: 'No word provided' }
+
+    try {
+      // Add to our custom word list and persist
+      customWords.add(word.toLowerCase())
+      await saveCustomWords()
+
+      // Also add to Electron's session dictionary for good measure
+      const win = BrowserWindow.fromWebContents(event.sender)
+      if (win) {
+        win.webContents.session.addWordToSpellCheckerDictionary(word)
+      }
+
+      return { success: true }
+    } catch (err) {
+      console.error('[Spell] Failed to add word:', err)
+      return { success: false, error: err.message }
+    }
+  })
+
   ipcMain.handle('debug:log', (event, message) => {
     console.log(message)
   })
@@ -529,6 +665,9 @@ app.whenReady().then(async () => {
 
   // Initialize database
   await initDatabase()
+
+  // Initialize spell checker dictionary
+  initSpellChecker()
 
   // Register IPC handlers
   registerIPCHandlers()

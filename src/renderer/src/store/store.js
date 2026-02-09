@@ -44,8 +44,8 @@ export const useStore = create(
       isBibleOpen: true,
       isBinderOpen: true,
       isSnapshotSidebarOpen: false, // Explicitly false default
-      isSpellCheckSidebarOpen: false, // New Spellcheck state
-      toggleSpellCheckSidebar: () => set((state) => ({ isSpellCheckSidebarOpen: !state.isSpellCheckSidebarOpen })),
+      isSpellCheckSidebarOpen: false, // Spell check sidebar
+
       lastSidebarState: { isBinderOpen: true, isBibleOpen: true }, // For restoring state
       isPrivacyActive: true,
       windowWidth: typeof window !== 'undefined' ? window.innerWidth : 1200,
@@ -53,6 +53,7 @@ export const useStore = create(
       // Tab System
       openTabs: ['file-ch1'], // Array of open file IDs
       activeTabId: 'file-ch1', // Currently focused tab
+      tabScrollPositions: {}, // Map of fileId -> scrollTop
 
       // Split View
       isSplitView: false,
@@ -74,12 +75,14 @@ export const useStore = create(
       // Sidebar widths
       binderWidth: 256,
       bibleWidth: 320,
-      spellCheckSidebarWidth: 320,
+
       versionHistorySidebarWidth: 320,
 
       // Editor States
       wordCount: 0,
       activeFormats: {},
+
+
 
       // Font Settings
       fontSize: 14,
@@ -158,14 +161,24 @@ export const useStore = create(
       toggleSnapshotSidebar: () =>
         set((state) => ({
           isSnapshotSidebarOpen: !state.isSnapshotSidebarOpen,
-          isSpellCheckSidebarOpen: false // Mutually exclusive
+          // Mutually exclusive with spell check
+          isSpellCheckSidebarOpen: !state.isSnapshotSidebarOpen ? false : state.isSpellCheckSidebarOpen
         })),
 
+      // Spell Check Sidebar Actions
       toggleSpellCheckSidebar: () =>
         set((state) => ({
           isSpellCheckSidebarOpen: !state.isSpellCheckSidebarOpen,
-          isSnapshotSidebarOpen: false // Mutually exclusive
+          // Mutually exclusive with snapshot sidebar
+          isSnapshotSidebarOpen: !state.isSpellCheckSidebarOpen ? false : state.isSnapshotSidebarOpen
         })),
+      openSpellCheckSidebar: () =>
+        set({
+          isSpellCheckSidebarOpen: true,
+          isSnapshotSidebarOpen: false
+        }),
+      closeSpellCheckSidebar: () =>
+        set({ isSpellCheckSidebarOpen: false }),
 
       togglePrivacy: () => set((state) => ({ isPrivacyActive: !state.isPrivacyActive })),
 
@@ -206,7 +219,7 @@ export const useStore = create(
       setFontFamily: (family) => set({ fontFamily: family }),
       setBinderWidth: (width) => set({ binderWidth: width }),
       setBibleWidth: (width) => set({ bibleWidth: width }),
-      setSpellCheckSidebarWidth: (width) => set({ spellCheckSidebarWidth: width }),
+
       setVersionHistorySidebarWidth: (width) => set({ versionHistorySidebarWidth: width }),
 
       // Modal Actions
@@ -429,7 +442,7 @@ export const useStore = create(
       // Sidebar widths
       binderWidth: 256,
       bibleWidth: 320,
-      spellCheckSidebarWidth: 320,
+
       versionHistorySidebarWidth: 320,
 
       // Editor States
@@ -513,14 +526,11 @@ export const useStore = create(
       toggleSnapshotSidebar: () =>
         set((state) => ({
           isSnapshotSidebarOpen: !state.isSnapshotSidebarOpen,
-          isSpellCheckSidebarOpen: false // Mutually exclusive
+          // Mutually exclusive with spell check
+          isSpellCheckSidebarOpen: !state.isSnapshotSidebarOpen ? false : state.isSpellCheckSidebarOpen
         })),
 
-      toggleSpellCheckSidebar: () =>
-        set((state) => ({
-          isSpellCheckSidebarOpen: !state.isSpellCheckSidebarOpen,
-          isSnapshotSidebarOpen: false // Mutually exclusive
-        })),
+
 
       togglePrivacy: () => set((state) => ({ isPrivacyActive: !state.isPrivacyActive })),
 
@@ -561,7 +571,7 @@ export const useStore = create(
       setFontFamily: (family) => set({ fontFamily: family }),
       setBinderWidth: (width) => set({ binderWidth: width }),
       setBibleWidth: (width) => set({ bibleWidth: width }),
-      setSpellCheckSidebarWidth: (width) => set({ spellCheckSidebarWidth: width }),
+
       setVersionHistorySidebarWidth: (width) => set({ versionHistorySidebarWidth: width }),
 
       // Modal Actions
@@ -611,6 +621,9 @@ export const useStore = create(
         set((state) => {
           const newTabs = state.openTabs.filter((tabId) => tabId !== id)
 
+          const newScrollPositions = { ...state.tabScrollPositions }
+          if (newScrollPositions[id]) delete newScrollPositions[id]
+
           // If closing active tab, switch to previous, next, or null
           let newActiveId = state.activeTabId
           if (state.activeTabId === id) {
@@ -653,9 +666,18 @@ export const useStore = create(
             activeTabId: newActiveId,
             selectedItemId: newActiveId,
             splitTabs: newSplitTabs,
-            isSplitView: newIsSplitView
+            isSplitView: newIsSplitView,
+            tabScrollPositions: newScrollPositions
           }
         }),
+
+      setScrollPosition: (id, pos) =>
+        set((state) => ({
+          tabScrollPositions: {
+            ...state.tabScrollPositions,
+            [id]: pos
+          }
+        })),
 
       setActiveTab: (id) =>
         set((state) => {
@@ -782,13 +804,14 @@ export const useStore = create(
         fontFamily: state.fontFamily,
         binderWidth: state.binderWidth,
         bibleWidth: state.bibleWidth,
-        spellCheckSidebarWidth: state.spellCheckSidebarWidth,
+
         versionHistorySidebarWidth: state.versionHistorySidebarWidth,
         lastSidebarState: state.lastSidebarState,
         items: state.items,
         selectedItemId: state.selectedItemId,
         openTabs: state.openTabs,
-        activeTabId: state.activeTabId
+        activeTabId: state.activeTabId,
+        tabScrollPositions: state.tabScrollPositions
       })
     }
   )
