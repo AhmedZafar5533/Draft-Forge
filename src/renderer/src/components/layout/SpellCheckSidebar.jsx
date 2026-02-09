@@ -1,8 +1,8 @@
 import React, { useState, useCallback, useEffect, useRef, memo } from 'react'
 import { List } from 'react-window'
-import { SpellCheck, X, RefreshCw, Check, Plus, Loader2, AlertCircle, BookOpen } from 'lucide-react'
+import { SpellCheck, X, RefreshCw, Check, Plus, Loader2, AlertCircle } from 'lucide-react'
 import { useStore } from '../../store/store'
-import { useIncrementalSpellCheck } from '../../hooks/useIncrementalSpellCheck'
+import spellCheckService from '../../services/SpellCheckService'
 
 const getErrorKey = (error) => `${error.word}-${error.globalStart}`
 
@@ -18,13 +18,13 @@ const SpellCheckRow = memo(({
     onItemClick,
     onSuggestionClick,
     onAddToDictionary,
-    fullTextRef,
+    fullTextLength,
 }) => {
     const error = errors[index]
     if (!error) return null
 
-    const currentText = fullTextRef.current
-    if (error.globalEnd > currentText.length) {
+    // Stale error check
+    if (error.globalEnd > fullTextLength) {
         return (
             <div style={style} className="px-3 py-1.5">
                 <div className="px-3 py-2.5 text-xs text-gray-400 dark:text-gray-500 italic rounded-lg bg-gray-50 dark:bg-neutral-800/50">
@@ -129,28 +129,37 @@ const SpellCheckRow = memo(({
 const SpellCheckSidebar = () => {
     const { isSpellCheckSidebarOpen, closeSpellCheckSidebar } = useStore()
 
-    const [fullText, setFullText] = useState('')
-    const fullTextRef = useRef('')
+    // Subscribe to SpellCheckService (read-only)
+    const [errors, setErrors] = useState([])
+    const [isLoading, setIsLoading] = useState(false)
+    const [fullTextLength, setFullTextLength] = useState(0)
 
     const [selectedKey, setSelectedKey] = useState(null)
     const [suggestions, setSuggestions] = useState([])
     const [loadingSuggestions, setLoadingSuggestions] = useState(false)
 
+    // Subscribe to service updates
     useEffect(() => {
-        const handleTextUpdate = (event) => {
-            const newText = event.detail?.text || ''
-            fullTextRef.current = newText
-            setFullText(newText)
+        const handleUpdate = (documentId, newErrors, loading) => {
+            // CRITICAL FIX: Ignore updates for background documents
+            if (documentId !== spellCheckService.activeDocumentId) return
+
+            setErrors(newErrors || [])
+            setIsLoading(loading)
+            // Estimate text length from last error position
+            if (newErrors && newErrors.length > 0) {
+                const lastError = newErrors[newErrors.length - 1]
+                setFullTextLength(Math.max(fullTextLength, lastError.globalEnd + 100))
+            }
         }
-        window.addEventListener('spellcheck:textUpdate', handleTextUpdate)
-        window.dispatchEvent(new CustomEvent('spellcheck:requestText'))
-        return () => window.removeEventListener('spellcheck:textUpdate', handleTextUpdate)
+
+        // Subscribe immediately emits current state to the callback
+        const unsubscribe = spellCheckService.subscribe(handleUpdate)
+
+        return unsubscribe
     }, [])
 
-    const { errors = [], isLoading, refreshAll, removeWord } = useIncrementalSpellCheck(fullText, {
-        debounceMs: 400
-    })
-
+    // Auto-select first error when loading completes
     const prevLoadingRef = useRef(false)
 
     useEffect(() => {
@@ -163,7 +172,7 @@ const SpellCheckSidebar = () => {
             setSelectedKey(key)
             setLoadingSuggestions(true)
             setSuggestions([])
-            window.api?.spell?.getSuggestions(firstError.word)
+            spellCheckService.getSuggestions(firstError.word)
                 .then(result => setSuggestions(result || []))
                 .catch(() => setSuggestions([]))
                 .finally(() => setLoadingSuggestions(false))
@@ -181,7 +190,7 @@ const SpellCheckSidebar = () => {
         setLoadingSuggestions(true)
         setSuggestions([])
         try {
-            const result = await window.api?.spell?.getSuggestions(error.word)
+            const result = await spellCheckService.getSuggestions(error.word)
             setSuggestions(result || [])
         } catch (err) {
             console.error('[SpellCheckSidebar] Failed to get suggestions:', err)
@@ -206,16 +215,19 @@ const SpellCheckSidebar = () => {
 
     const handleAddToDictionary = useCallback(async (word) => {
         try {
-            await window.api?.spell?.addWord(word)
-            // Remove the word from cached errors without full refresh
-            removeWord(word)
+            // Use service to add word (filters errors without rescan)
+            await spellCheckService.addWordToDictionary(word)
         } catch (err) {
             console.error('[SpellCheckSidebar] Failed to add word:', err)
         } finally {
             setSelectedKey(null)
             setSuggestions([])
         }
-    }, [removeWord])
+    }, [])
+
+    const handleRefresh = useCallback(() => {
+        spellCheckService.refreshDocument()
+    }, [])
 
     const containerRef = useRef(null)
     const listRef = useRef(null)
@@ -244,28 +256,21 @@ const SpellCheckSidebar = () => {
         (index) => {
             const error = errors[index]
             if (error && selectedKey === getErrorKey(error)) {
-                // Base: context area + outer padding
                 const base = 62
-                // Divider + top spacing
                 const divider = 20
-                // Add-to-dictionary button + margin
                 const addBtn = 42
-                // Bottom padding buffer
                 const buffer = 24
 
                 if (loadingSuggestions) {
-                    // Loading spinner line
                     return base + divider + 36 + addBtn + buffer
                 }
 
                 const count = Math.min(suggestions.length, MAX_VISIBLE_SUGGESTIONS)
 
                 if (count === 0) {
-                    // "No suggestions" line
                     return base + divider + 34 + addBtn + buffer
                 }
 
-                // Label + each suggestion row + possible "+N more" text
                 const labelHeight = 28
                 const perSuggestion = 36
                 const overflow = suggestions.length > MAX_VISIBLE_SUGGESTIONS ? 22 : 0
@@ -286,7 +291,7 @@ const SpellCheckSidebar = () => {
         onItemClick: handleItemClick,
         onSuggestionClick: handleSuggestionClick,
         onAddToDictionary: handleAddToDictionary,
-        fullTextRef,
+        fullTextLength,
     }
 
     if (!isSpellCheckSidebarOpen) return null
@@ -296,7 +301,7 @@ const SpellCheckSidebar = () => {
             ref={containerRef}
             className="w-80 h-full flex flex-col bg-gray-50/50 dark:bg-neutral-900/50 backdrop-blur-sm border-l border-gray-200 dark:border-neutral-800 shadow-xl shadow-gray-200/50 dark:shadow-black/30"
         >
-            {/* Header — original style */}
+            {/* Header */}
             <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-neutral-800 bg-white/80 dark:bg-neutral-900/80 backdrop-blur-sm shrink-0">
                 <div className="flex items-center gap-2">
                     <SpellCheck size={18} className="text-gray-500 dark:text-gray-400" />
@@ -309,7 +314,7 @@ const SpellCheckSidebar = () => {
                 </div>
                 <div className="flex items-center gap-1">
                     <button
-                        onClick={refreshAll}
+                        onClick={handleRefresh}
                         className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-neutral-800 text-gray-500 dark:text-gray-400 transition-colors"
                         title="Refresh"
                     >

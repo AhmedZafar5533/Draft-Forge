@@ -7,6 +7,7 @@ import ConfirmationModal from '../ui/ConfirmationModal'
 import EditorContextMenu from './EditorContextMenu'
 import { getEditorExtensions } from './editorConfig'
 import { shallow } from 'zustand/shallow'
+import spellCheckService from '../../services/SpellCheckService'
 
 const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
   // Atomic Selectors to prevent re-renders
@@ -418,43 +419,34 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
   // SPELL CHECK INTEGRATION
   // ============================================
 
-  // Debounced text emission for spell check sidebar
-  const spellCheckEmitRef = useRef(null)
-
-  // Emit text updates for spell check sidebar
+  // Set active document in SpellCheckService when file loads
   useEffect(() => {
-    if (!editor || !isActive) return
-
-    const emitTextUpdate = () => {
-      const text = editor.getText()
-      window.dispatchEvent(new CustomEvent('spellcheck:textUpdate', {
-        detail: { text }
-      }))
+    if (fileId && isActive) {
+      spellCheckService.setActiveDocument(fileId)
     }
+  }, [fileId, isActive])
 
-    // Emit on update with debounce
+  // Feed text updates to SpellCheckService (debounced internally by service)
+  useEffect(() => {
+    if (!editor || !isActive || !fileId) return
+
     const handleUpdate = () => {
-      if (spellCheckEmitRef.current) clearTimeout(spellCheckEmitRef.current)
-      spellCheckEmitRef.current = setTimeout(emitTextUpdate, 500)
-    }
-
-    // Listen for text requests from sidebar
-    const handleTextRequest = () => {
-      emitTextUpdate()
+      const text = editor.getText()
+      spellCheckService.updateDocument(fileId, text)
     }
 
     editor.on('update', handleUpdate)
-    window.addEventListener('spellcheck:requestText', handleTextRequest)
 
-    // Initial emit
-    emitTextUpdate()
+    // Initial update when editor loads
+    const text = editor.getText()
+    if (text) {
+      spellCheckService.updateDocument(fileId, text)
+    }
 
     return () => {
       editor.off('update', handleUpdate)
-      window.removeEventListener('spellcheck:requestText', handleTextRequest)
-      if (spellCheckEmitRef.current) clearTimeout(spellCheckEmitRef.current)
     }
-  }, [editor, isActive])
+  }, [editor, isActive, fileId])
 
   // Handle replacement events from spell check sidebar
   useEffect(() => {
