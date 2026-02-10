@@ -41,6 +41,7 @@ import {
   Trash2,
   Clock,
   SpellCheck,
+  BookOpen,
 
   TextQuote // For Block Quote
 } from 'lucide-react'
@@ -169,6 +170,8 @@ const UnifiedToolbar = ({ editor }) => {
     closeSnapshotView,
     toggleSpellCheckSidebar,
     isSpellCheckSidebarOpen,
+    toggleGrammarSidebar,
+    isGrammarSidebarOpen,
 
     openFileSearch,
     toggleShortcutsModal,
@@ -460,6 +463,14 @@ const UnifiedToolbar = ({ editor }) => {
         isActive={isSpellCheckSidebarOpen}
         title="Spell Check"
         desc="Check for spelling errors"
+      />
+      <ModeButton
+        icon={BookOpen}
+        label="Grammar"
+        onClick={toggleGrammarSidebar}
+        isActive={isGrammarSidebarOpen}
+        title="Grammar & Style"
+        desc="Check grammar and style"
       />
       <Divider />
       <LabeledButton

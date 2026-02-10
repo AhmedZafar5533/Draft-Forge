@@ -2,7 +2,6 @@ import React, { useState, useCallback, useRef, useEffect } from 'react'
 import PropTypes from 'prop-types'
 import {
   ChevronRight,
-  ChevronDown,
   Trash2,
   FileText,
   PanelRightClose,
@@ -140,22 +139,22 @@ const PRIORITIES = {
   low: {
     label: 'Low',
     pillClass:
-      'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 border border-green-100 dark:bg-green-700 dark:text-white dark:border-green-700'
+      'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-600 border border-emerald-200/60 dark:bg-emerald-900/30 dark:text-emerald-300 dark:border-emerald-700/40'
   },
   medium: {
     label: 'Medium',
     pillClass:
-      'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800 border border-amber-100 dark:bg-amber-700 dark:text-white dark:border-amber-700'
+      'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-600 border border-amber-200/60 dark:bg-amber-900/30 dark:text-amber-300 dark:border-amber-700/40'
   },
   high: {
     label: 'High',
     pillClass:
-      'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800 border border-red-100 dark:bg-red-700 dark:text-white dark:border-red-700'
+      'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-rose-50 text-rose-500 border border-rose-200/60 dark:bg-rose-900/30 dark:text-rose-300 dark:border-rose-700/40'
   },
   critical: {
     label: 'Critical',
     pillClass:
-      'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-800 border border-purple-100 dark:bg-purple-700 dark:text-white dark:border-purple-700'
+      'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-violet-50 text-violet-500 border border-violet-200/60 dark:bg-violet-900/30 dark:text-violet-300 dark:border-violet-700/40'
   }
 }
 
@@ -179,24 +178,24 @@ const NoteCard = React.memo(({ noteId }) => {
 
   const STYLES = {
     low: {
-      border: 'border-green-200 dark:border-green-900',
-      ring: 'ring-green-400 dark:ring-green-500',
-      hoverBorder: 'hover:border-green-300 dark:hover:border-green-700'
+      border: 'border-emerald-200/50 dark:border-emerald-800/40',
+      ring: 'ring-emerald-300/60 dark:ring-emerald-600/40',
+      hoverBorder: 'hover:border-emerald-300/60 dark:hover:border-emerald-700/50'
     },
     medium: {
-      border: 'border-amber-200 dark:border-amber-900',
-      ring: 'ring-amber-400 dark:ring-amber-500',
-      hoverBorder: 'hover:border-amber-300 dark:hover:border-amber-700'
+      border: 'border-amber-200/50 dark:border-amber-800/40',
+      ring: 'ring-amber-300/60 dark:ring-amber-600/40',
+      hoverBorder: 'hover:border-amber-300/60 dark:hover:border-amber-700/50'
     },
     high: {
-      border: 'border-red-200 dark:border-red-900',
-      ring: 'ring-red-400 dark:ring-red-500',
-      hoverBorder: 'hover:border-red-300 dark:hover:border-red-700'
+      border: 'border-rose-200/50 dark:border-rose-800/40',
+      ring: 'ring-rose-300/60 dark:ring-rose-600/40',
+      hoverBorder: 'hover:border-rose-300/60 dark:hover:border-rose-700/50'
     },
     critical: {
-      border: 'border-purple-200 dark:border-purple-900',
-      ring: 'ring-purple-400 dark:ring-purple-500',
-      hoverBorder: 'hover:border-purple-300 dark:hover:border-purple-700'
+      border: 'border-violet-200/50 dark:border-violet-800/40',
+      ring: 'ring-violet-300/60 dark:ring-violet-600/40',
+      hoverBorder: 'hover:border-violet-300/60 dark:hover:border-violet-700/50'
     }
   }
 
@@ -225,16 +224,20 @@ const NoteCard = React.memo(({ noteId }) => {
         `}
       >
         <div className="flex items-center gap-2 flex-1 min-w-0">
-          {/* Expand / Collapse chevron (kept) */}
+          {/* Expand / Collapse chevron */}
           <button
             onClick={(e) => {
               e.stopPropagation()
               setIsExpanded(!isExpanded)
             }}
-            className="cursor-pointer text-stone-400 hover:text-stone-600 dark:hover:text-stone-300 transition-colors flex-shrink-0"
+            className="cursor-pointer text-stone-400 hover:text-stone-600 dark:hover:text-stone-300 transition-all flex-shrink-0"
             aria-label={isExpanded ? 'Collapse note' : 'Expand note'}
           >
-            {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            <ChevronRight
+              size={14}
+              className="transition-transform duration-200 ease-out"
+              style={{ transform: isExpanded ? 'rotate(90deg)' : 'rotate(0deg)' }}
+            />
           </button>
 
           {/* Title + Notion-style compact pill */}
@@ -315,8 +318,14 @@ const NoteCard = React.memo(({ noteId }) => {
         </div>
       </div>
 
-      {/* Editor */}
-      {isExpanded && (
+      {/* Editor – smooth expand/collapse */}
+      <div
+        className="overflow-hidden transition-all duration-250 ease-in-out"
+        style={{
+          maxHeight: isExpanded ? '500px' : '0px',
+          opacity: isExpanded ? 1 : 0
+        }}
+      >
         <div className="p-3 bg-transparent rounded-b-xl">
           <NoteEditor
             noteId={noteId}
@@ -326,7 +335,7 @@ const NoteCard = React.memo(({ noteId }) => {
             }}
           />
         </div>
-      )}
+      </div>
     </div>
   )
 })

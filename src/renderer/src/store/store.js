@@ -45,6 +45,7 @@ export const useStore = create(
       isBinderOpen: true,
       isSnapshotSidebarOpen: false, // Explicitly false default
       isSpellCheckSidebarOpen: false, // Spell check sidebar
+      isGrammarSidebarOpen: false, // Grammar & style sidebar
 
       lastSidebarState: { isBinderOpen: true, isBibleOpen: true }, // For restoring state
       isPrivacyActive: true,
@@ -161,24 +162,38 @@ export const useStore = create(
       toggleSnapshotSidebar: () =>
         set((state) => ({
           isSnapshotSidebarOpen: !state.isSnapshotSidebarOpen,
-          // Mutually exclusive with spell check
-          isSpellCheckSidebarOpen: !state.isSnapshotSidebarOpen ? false : state.isSpellCheckSidebarOpen
+          // Mutually exclusive with spell check and grammar
+          isSpellCheckSidebarOpen: !state.isSnapshotSidebarOpen ? false : state.isSpellCheckSidebarOpen,
+          isGrammarSidebarOpen: !state.isSnapshotSidebarOpen ? false : state.isGrammarSidebarOpen
         })),
 
       // Spell Check Sidebar Actions
       toggleSpellCheckSidebar: () =>
         set((state) => ({
           isSpellCheckSidebarOpen: !state.isSpellCheckSidebarOpen,
-          // Mutually exclusive with snapshot sidebar
-          isSnapshotSidebarOpen: !state.isSpellCheckSidebarOpen ? false : state.isSnapshotSidebarOpen
+          // Mutually exclusive with snapshot and grammar sidebars
+          isSnapshotSidebarOpen: !state.isSpellCheckSidebarOpen ? false : state.isSnapshotSidebarOpen,
+          isGrammarSidebarOpen: !state.isSpellCheckSidebarOpen ? false : state.isGrammarSidebarOpen
         })),
       openSpellCheckSidebar: () =>
         set({
           isSpellCheckSidebarOpen: true,
-          isSnapshotSidebarOpen: false
+          isSnapshotSidebarOpen: false,
+          isGrammarSidebarOpen: false
         }),
       closeSpellCheckSidebar: () =>
         set({ isSpellCheckSidebarOpen: false }),
+
+      // Grammar Sidebar Actions
+      toggleGrammarSidebar: () =>
+        set((state) => ({
+          isGrammarSidebarOpen: !state.isGrammarSidebarOpen,
+          // Mutually exclusive with spell check and snapshot
+          isSpellCheckSidebarOpen: !state.isGrammarSidebarOpen ? false : state.isSpellCheckSidebarOpen,
+          isSnapshotSidebarOpen: !state.isGrammarSidebarOpen ? false : state.isSnapshotSidebarOpen
+        })),
+      closeGrammarSidebar: () =>
+        set({ isGrammarSidebarOpen: false }),
 
       togglePrivacy: () => set((state) => ({ isPrivacyActive: !state.isPrivacyActive })),
 
@@ -526,8 +541,9 @@ export const useStore = create(
       toggleSnapshotSidebar: () =>
         set((state) => ({
           isSnapshotSidebarOpen: !state.isSnapshotSidebarOpen,
-          // Mutually exclusive with spell check
-          isSpellCheckSidebarOpen: !state.isSnapshotSidebarOpen ? false : state.isSpellCheckSidebarOpen
+          // Mutually exclusive with spell check and grammar
+          isSpellCheckSidebarOpen: !state.isSnapshotSidebarOpen ? false : state.isSpellCheckSidebarOpen,
+          isGrammarSidebarOpen: !state.isSnapshotSidebarOpen ? false : state.isGrammarSidebarOpen
         })),
 
 

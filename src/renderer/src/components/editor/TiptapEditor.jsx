@@ -510,6 +510,142 @@ const TiptapEditor = ({
         return () => window.removeEventListener('spellcheck:replace', handleReplace)
     }, [editor, isActive])
 
+    // Grammar sidebar: scroll to position and highlight when an issue is clicked
+    useEffect(() => {
+        if (!editor || !isActive) return
+
+        const handleGrammarScroll = (event) => {
+            const { start, end } = event.detail || {}
+            if (start === undefined || end === undefined) return
+
+            try {
+                // Map plain-text offsets to ProseMirror doc positions.
+                // STRICT MATCHING with GrammarSidebar's extractText() logic:
+                // 1. We traverse the doc structure.
+                // 2. We track a linear `textOffset` that corresponds to the plain text string.
+                // 3. When entering a TEXTBLOCK (p, h1, etc.), we add 1 to offset for the newline (unless/except start).
+                // 4. We skip non-textblock leaves (HR, image, etc.) entriely in the offset count.
+
+                const doc = editor.state.doc
+                let textOffset = 0
+                let startPos = null
+                let endPos = null
+                let isFirstBlock = true
+
+                // Set of known textblock types matching Sidebar logic
+                const TEXTBLOCKS = new Set(['paragraph', 'heading', 'codeBlock', 'title', 'subheading'])
+
+                const traverse = (node, pos) => {
+                    if (startPos !== null && endPos !== null) return false
+
+                    const isTextblock = TEXTBLOCKS.has(node.type.name)
+                    const isContainer = !isTextblock && !node.isText && node.type.name !== 'hardBreak' && node.content.size > 0
+
+                    // Block separator logic:
+                    // If we enter a textblock, it starts a new line in the plain text (except the very first one)
+                    if (isTextblock) {
+                        if (!isFirstBlock) {
+                            textOffset += 1 // '\n' separator
+                        }
+                        isFirstBlock = false
+                    }
+
+                    // Content traversal
+                    if (node.isText) {
+                        const nodeEnd = textOffset + node.text.length
+                        if (startPos === null && start >= textOffset && start < nodeEnd) {
+                            startPos = pos + (start - textOffset)
+                        }
+                        if (endPos === null && end >= textOffset && end <= nodeEnd) {
+                            endPos = pos + (end - textOffset)
+                        }
+                        textOffset = nodeEnd
+                        return false
+                    }
+
+                    if (node.type.name === 'hardBreak') {
+                        textOffset += 1
+                        return false
+                    }
+
+                    // For containers (doc, list, item, quote), just recurse
+                    // For textblocks, we recurse to find text/hardBreaks
+                    // For others (hr, image) with no content, we do nothing (skip)
+                    if (isContainer || isTextblock) {
+                        node.content.forEach((child, offset) => {
+                            traverse(child, pos + 1 + offset) // approx pos, but descendants ignores it?
+                            // Actually doc.descendants handles pos for us.
+                            // But here we are writing custom traversal? 
+                            // doc.descendants is easier but we need control over when to increment textOffset.
+                            // doc.descendants works perfectly if we filter logic correctly.
+                        })
+                        return true
+                    }
+
+                    return false
+                }
+
+                // Re-implement using doc.descendants which handles POS correctly
+                // We just need to decide when to increment textOffset
+                doc.descendants((node, pos) => {
+                    if (startPos !== null && endPos !== null) return false
+
+                    // If it's a known textblock, handle separator
+                    if (TEXTBLOCKS.has(node.type.name)) {
+                        if (!isFirstBlock) {
+                            textOffset += 1
+                        }
+                        isFirstBlock = false
+                        return true // recurse to read text
+                    }
+
+                    // If it's a known container (list, item), just recurse
+                    if (['doc', 'blockquote', 'bulletList', 'orderedList', 'listItem'].includes(node.type.name)) {
+                        return true
+                    }
+
+                    // If it's text, map it
+                    if (node.isText) {
+                        const nodeEnd = textOffset + node.text.length
+                        if (startPos === null && start >= textOffset && start < nodeEnd) {
+                            startPos = pos + (start - textOffset)
+                        }
+                        if (endPos === null && end >= textOffset && end <= nodeEnd) {
+                            endPos = pos + (end - textOffset)
+                        }
+                        textOffset = nodeEnd
+                        return false
+                    }
+
+                    // If hardBreak, map it
+                    if (node.type.name === 'hardBreak') {
+                        textOffset += 1
+                        return false
+                    }
+
+                    // Ignore everything else (HR, Image, etc.) - they don't exist in the plain text
+                    return false
+                })
+
+                if (startPos !== null && endPos !== null) {
+                    editor.chain().focus().setTextSelection({ from: startPos, to: endPos }).run()
+
+                    const coords = editor.view.coordsAtPos(startPos)
+                    if (coords && effectiveScrollRef.current) {
+                        const containerRect = effectiveScrollRef.current.getBoundingClientRect()
+                        const targetY = coords.top - containerRect.top - containerRect.height / 3
+                        effectiveScrollRef.current.scrollBy({ top: targetY, behavior: 'smooth' })
+                    }
+                }
+            } catch (err) {
+                console.warn('[Grammar] Scroll-to failed:', err)
+            }
+        }
+
+        window.addEventListener('grammar:scrollTo', handleGrammarScroll)
+        return () => window.removeEventListener('grammar:scrollTo', handleGrammarScroll)
+    }, [editor, isActive])
+
     const [contextMenu, setContextMenu] = React.useState({ isOpen: false, x: 0, y: 0, spellCheckData: null })
 
     const handleContextMenu = async (e) => {

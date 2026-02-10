@@ -11,6 +11,7 @@ import StoryBible from './components/layout/StoryBible'
 
 const VersionHistorySidebar = lazy(() => import('./components/layout/VersionHistorySidebar'))
 const SpellCheckSidebar = lazy(() => import('./components/layout/SpellCheckSidebar'))
+const GrammarSidebar = lazy(() => import('./components/layout/GrammarSidebar'))
 import StatusBar from './components/layout/StatusBar'
 
 // Lazy Load Editor Components
@@ -48,6 +49,7 @@ const App = () => {
     loadItemsFromManifest,
     isSnapshotSidebarOpen,
     isSpellCheckSidebarOpen,
+    isGrammarSidebarOpen,
 
     toggleFileSearch,
     closeFileSearch,
@@ -292,6 +294,8 @@ const App = () => {
       <Suspense fallback={null}>
         {isSpellCheckSidebarOpen ? (
           <SpellCheckSidebar />
+        ) : isGrammarSidebarOpen ? (
+          <GrammarSidebar />
         ) : isSnapshotSidebarOpen ? (
           <VersionHistorySidebar />
         ) : (
