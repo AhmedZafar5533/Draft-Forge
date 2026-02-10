@@ -12,15 +12,18 @@ import StoryBible from './components/layout/StoryBible'
 const VersionHistorySidebar = lazy(() => import('./components/layout/VersionHistorySidebar'))
 const SpellCheckSidebar = lazy(() => import('./components/layout/SpellCheckSidebar'))
 import StatusBar from './components/layout/StatusBar'
-import UnifiedToolbar from './components/editor/UnifiedToolbar'
+
+// Lazy Load Editor Components
+const UnifiedToolbar = lazy(() => import('./components/editor/UnifiedToolbar'))
 import TabBar from './components/editor/TabBar'
 import EditorPane from './components/editor/EditorPane'
-import SearchWidget from './components/editor/SearchWidget'
+const SearchWidget = lazy(() => import('./components/editor/SearchWidget'))
+
 import ToastContainer from './components/ui/ToastContainer'
 import { useStore } from './store/store'
 import { useProjectStore } from './store/projectStore'
-import FileSearchModal from './components/modals/FileSearchModal'
-import KeyboardShortcutsModal from './components/modals/KeyboardShortcutsModal'
+const FileSearchModal = lazy(() => import('./components/modals/FileSearchModal'))
+const KeyboardShortcutsModal = lazy(() => import('./components/modals/KeyboardShortcutsModal'))
 
 const App = () => {
   const isResizingApp = useRef(false) // Ref for resizing splitter
@@ -203,82 +206,90 @@ const App = () => {
 
       {/* Main Content Area */}
       <main className="flex-1 flex flex-col relative min-w-0 bg-[var(--color-notion-bg)] dark:bg-[var(--color-notion-dark-bg)] shadow-xl shadow-gray-200/50 dark:shadow-black/30 z-10 border-x border-[var(--color-notion-border)] dark:border-[var(--color-notion-dark-border)] transition-all duration-300 ease-out">
-        <UnifiedToolbar editor={activeEditor} />
-        <div
-          className="flex-1 flex min-h-0 relative"
-          onMouseMove={(e) => {
-            if (isResizingApp.current && isSplitView) {
-              e.preventDefault()
-              const container = e.currentTarget.getBoundingClientRect()
-              const newRatio = ((e.clientX - container.left) / container.width) * 100
-              // Limit ratio between 20% and 80%
-              if (newRatio >= 20 && newRatio <= 80) setSplitPaneRatio(newRatio)
-            }
-          }}
-          onMouseUp={() => {
-            isResizingApp.current = false
-          }}
-          onMouseLeave={() => {
-            isResizingApp.current = false
-          }}
+        <Suspense
+          fallback={
+            <div className="flex-1 flex items-center justify-center text-stone-300 dark:text-neutral-700">
+              <div className="w-8 h-8 border-4 border-current border-t-transparent rounded-full animate-spin"></div>
+            </div>
+          }
         >
-          {/* Centralized Search Widget */}
-          <SearchWidget
-            editor={activeEditor}
-            style={
-              isSplitView && activeSplitPane === 'left'
-                ? { right: `calc(${100 - splitPaneRatio}% + 1.5rem)` }
-                : { right: '1.5rem' }
-            }
-          />
-
-          {/* Left/Main Pane */}
+          <UnifiedToolbar editor={activeEditor} />
           <div
-            className={`flex flex-col min-w-0 ${isSplitView ? 'border-r border-gray-200 dark:border-neutral-700' : 'flex-1'}`}
-            style={isSplitView ? { width: `${splitPaneRatio}%` } : {}}
-            onClick={() => isSplitView && setActiveSplitPane('left')}
-          >
-            <TabBar pane={isSplitView ? 'left' : null} />
-            <EditorPane
-              fileId={isSplitView ? splitTabs.left : activeTabId}
-              isActive={!isSplitView || activeSplitPane === 'left'}
-              onEditorReady={handleLeftEditorReady}
-            />
-          </div>
-
-          {/* Resizer Handle (Split View Only) */}
-          {isSplitView && (
-            <div
-              className="w-1 bg-transparent hover:bg-blue-400/50 active:bg-blue-500 cursor-col-resize absolute top-0 bottom-0 z-20 transition-colors"
-              style={{ left: `${splitPaneRatio}%`, transform: 'translateX(-50%)' }}
-              onMouseDown={(e) => {
+            className="flex-1 flex min-h-0 relative"
+            onMouseMove={(e) => {
+              if (isResizingApp.current && isSplitView) {
                 e.preventDefault()
-                isResizingApp.current = true
-              }}
+                const container = e.currentTarget.getBoundingClientRect()
+                const newRatio = ((e.clientX - container.left) / container.width) * 100
+                // Limit ratio between 20% and 80%
+                if (newRatio >= 20 && newRatio <= 80) setSplitPaneRatio(newRatio)
+              }
+            }}
+            onMouseUp={() => {
+              isResizingApp.current = false
+            }}
+            onMouseLeave={() => {
+              isResizingApp.current = false
+            }}
+          >
+            {/* Centralized Search Widget */}
+            <SearchWidget
+              editor={activeEditor}
+              style={
+                isSplitView && activeSplitPane === 'left'
+                  ? { right: `calc(${100 - splitPaneRatio}% + 1.5rem)` }
+                  : { right: '1.5rem' }
+              }
             />
-          )}
 
-          {/* Right Pane (Split View Only) */}
-          {isSplitView && (
+            {/* Left/Main Pane */}
             <div
-              className="flex flex-col min-w-0"
-              style={{ width: `${100 - splitPaneRatio}%` }}
-              onClick={() => setActiveSplitPane('right')}
+              className={`flex flex-col min-w-0 ${isSplitView ? 'border-r border-gray-200 dark:border-neutral-700' : 'flex-1'}`}
+              style={isSplitView ? { width: `${splitPaneRatio}%` } : {}}
+              onClick={() => isSplitView && setActiveSplitPane('left')}
             >
-              <TabBar pane="right" />
+              <TabBar pane={isSplitView ? 'left' : null} />
               <EditorPane
-                fileId={splitTabs.right}
-                isActive={activeSplitPane === 'right'}
-                onEditorReady={handleRightEditorReady}
+                fileId={isSplitView ? splitTabs.left : activeTabId}
+                isActive={!isSplitView || activeSplitPane === 'left'}
+                onEditorReady={handleLeftEditorReady}
               />
             </div>
-          )}
-        </div>
+
+            {/* Resizer Handle (Split View Only) */}
+            {isSplitView && (
+              <div
+                className="w-1 bg-transparent hover:bg-blue-400/50 active:bg-blue-500 cursor-col-resize absolute top-0 bottom-0 z-20 transition-colors"
+                style={{ left: `${splitPaneRatio}%`, transform: 'translateX(-50%)' }}
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                  isResizingApp.current = true
+                }}
+              />
+            )}
+
+            {/* Right Pane (Split View Only) */}
+            {isSplitView && (
+              <div
+                className="flex flex-col min-w-0"
+                style={{ width: `${100 - splitPaneRatio}%` }}
+                onClick={() => setActiveSplitPane('right')}
+              >
+                <TabBar pane="right" />
+                <EditorPane
+                  fileId={splitTabs.right}
+                  isActive={activeSplitPane === 'right'}
+                  onEditorReady={handleRightEditorReady}
+                />
+              </div>
+            )}
+          </div>
+        </Suspense>
 
         <StatusBar />
       </main>
 
-      <Suspense fallback={<div className="w-80 h-full bg-[var(--color-notion-sidebar)] dark:bg-[var(--color-notion-dark-sidebar)] border-l border-[var(--color-notion-border)] dark:border-[var(--color-notion-dark-border)]" />}>
+      <Suspense fallback={null}>
         {isSpellCheckSidebarOpen ? (
           <SpellCheckSidebar />
         ) : isSnapshotSidebarOpen ? (
@@ -287,8 +298,10 @@ const App = () => {
           <StoryBible />
         )}
       </Suspense>
-      <FileSearchModal />
-      <KeyboardShortcutsModal />
+      <Suspense fallback={null}>
+        <FileSearchModal />
+        <KeyboardShortcutsModal />
+      </Suspense>
     </div>
   )
 }

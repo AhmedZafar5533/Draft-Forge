@@ -622,13 +622,53 @@ function registerIPCHandlers() {
   // console.log('[IPC] All handlers registered')
 }
 
+
+
+// Quit when all windows are closed, except on macOS.
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') {
+    closeDatabase()
+    app.quit()
+  }
+})
+
+// Cleanup on quit
+app.on('will-quit', () => {
+  closeDatabase()
+})
+
+let splashWindow = null
+
+function createSplashWindow() {
+  splashWindow = new BrowserWindow({
+    width: 500,
+    height: 300,
+    transparent: true,
+    frame: false,
+    alwaysOnTop: true,
+    resizable: false,
+    movable: false,
+    webPreferences: {
+      nodeIntegration: true,
+      contextIsolation: false // For simple slash screen script
+    }
+  })
+
+  const splashPath = join(__dirname, '../../resources/splash.html')
+  splashWindow.loadFile(splashPath)
+
+  splashWindow.center()
+}
+
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 app.whenReady().then(async () => {
   // Set app user model id for windows
   electronApp.setAppUserModelId('com.electron')
 
-  // Register Custom Protocol for Media
+  // 1. Show Splash Screen Immediately
+  createSplashWindow()
+
   // Register Custom Protocol for Media
   protocol.handle('media', (request) => {
     try {
@@ -663,36 +703,56 @@ app.whenReady().then(async () => {
     }
   })
 
-  // Initialize database
-  await initDatabase()
+  // 2. Run Heavy Initializations
+  try {
+    if (splashWindow && !splashWindow.isDestroyed()) {
+      splashWindow.webContents.send('status', 'Initializing database...')
+    }
+    await initDatabase()
 
-  // Initialize spell checker dictionary
-  initSpellChecker()
+    if (splashWindow && !splashWindow.isDestroyed()) {
+      splashWindow.webContents.send('status', 'Loading dictionaries...')
+    }
+    // Initialize spell checker dictionary (non-blocking but we trigger it)
+    initSpellChecker()
 
-  // Register IPC handlers
-  registerIPCHandlers()
+    // 3. Register IPC Handlers
+    registerIPCHandlers()
 
-  // Default open or close DevTools by F12 in development
-  app.on('browser-window-created', (_, window) => {
-    optimizer.watchWindowShortcuts(window)
-  })
+    // Default open or close DevTools by F12 in development
+    app.on('browser-window-created', (_, window) => {
+      optimizer.watchWindowShortcuts(window)
+    })
 
-  createWindow()
+    if (splashWindow && !splashWindow.isDestroyed()) {
+      splashWindow.webContents.send('status', 'Starting editor...')
+    }
+
+    // 4. Create Main Window
+    createWindow()
+
+    // Note: createWindow manages showing itself via 'ready-to-show'
+    // We need to modify createWindow to close splash when main is ready
+    const windows = BrowserWindow.getAllWindows()
+    const mainWindow = windows.find(w => w !== splashWindow)
+
+    if (mainWindow) {
+      mainWindow.once('ready-to-show', () => {
+        // Close splash when main is ready
+        if (splashWindow && !splashWindow.isDestroyed()) {
+          splashWindow.close()
+        }
+        mainWindow.maximize()
+        mainWindow.show()
+      })
+    }
+
+  } catch (error) {
+    console.error('Startup failed:', error)
+    // If startup fails, close splash maybe? Or show error?
+  }
 
   app.on('activate', function () {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
-})
-
-// Quit when all windows are closed, except on macOS.
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    closeDatabase()
-    app.quit()
-  }
-})
-
-// Cleanup on quit
-app.on('will-quit', () => {
-  closeDatabase()
 })
