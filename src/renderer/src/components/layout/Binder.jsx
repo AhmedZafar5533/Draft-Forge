@@ -491,6 +491,8 @@ const Binder = () => {
   const addOpenNote = useStore((state) => state.addOpenNote)
   const selectItem = useStore((state) => state.selectItem)
   const loadItemsFromManifest = useStore((state) => state.loadItemsFromManifest)
+  const setItemToDelete = useStore((state) => state.setItemToDelete)
+  const selectedItemId = useStore((state) => state.selectedItemId)
 
   // We only need ROOT item existence to start rendering
   const hasRoot = useStore((state) => !!state.items['root'])
@@ -646,6 +648,31 @@ const Binder = () => {
     setContextMenu({ x: e.clientX, y: e.clientY, itemId })
   }
   const closeContextMenu = () => setContextMenu(null)
+
+  // Keyboard shortcuts: Delete and F2 for selected binder items
+  React.useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (!isBinderOpen) return
+      // Don't handle if user is typing in an input/textarea
+      const tag = document.activeElement?.tagName?.toLowerCase()
+      if (tag === 'input' || tag === 'textarea' || document.activeElement?.isContentEditable) return
+      // Don't handle if renaming or creating
+      if (renamingId || creationState.parentId) return
+      // Need a selected item that isn't root
+      if (!selectedItemId || selectedItemId === 'root') return
+
+      if (e.key === 'Delete') {
+        e.preventDefault()
+        setItemToDelete(selectedItemId)
+      } else if (e.key === 'F2') {
+        e.preventDefault()
+        setRenamingId(selectedItemId)
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [isBinderOpen, selectedItemId, renamingId, creationState.parentId, setItemToDelete, setRenamingId])
 
   const handleDragStart = (event) => {
     setActiveDragId(event.active.id)

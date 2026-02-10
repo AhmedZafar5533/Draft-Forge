@@ -200,8 +200,9 @@ const UnifiedToolbar = ({ editor }) => {
       // Schedule update
       animationFrameRef.current = requestAnimationFrame(() => {
         const now = Date.now()
-        // Limit to ~30fps (33ms) to keep UI responsive but not spammy
-        if (now - lastUpdateRef.current > 33) {
+        // Limit to ~6-7fps (150ms) - human reaction time is enough for toolbar state
+        // This drastically reduces main thread load during rapid typing
+        if (now - lastUpdateRef.current > 150) {
           forceUpdate({})
           lastUpdateRef.current = now
         }

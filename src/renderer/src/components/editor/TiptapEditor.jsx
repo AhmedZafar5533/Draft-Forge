@@ -1,12 +1,17 @@
-import React, { useEffect, useRef, useCallback, useMemo, lazy } from 'react'
+import React, { useEffect, useRef, useCallback, useMemo, lazy, useLayoutEffect } from 'react'
 import { useEditor, EditorContent } from '@tiptap/react'
 import { useStore } from '../../store/store'
 const EditorContextMenu = lazy(() => import('./EditorContextMenu'))
 import { getEditorExtensions } from './editorConfig'
 import spellCheckService from '../../services/SpellCheckService'
 
-const TiptapEditor = ({ fileId, isActive = true, onEditorReady, scrollContainerRef }) => {
-    // Atomic Selectors to prevent re-renders
+const TiptapEditor = ({
+    fileId,
+    isActive = true,
+    onEditorReady,
+    scrollContainerRef,
+    shouldAutoFocus = true          // ← NEW: accept the prop
+}) => {
     const updateItemContent = useStore((state) => state.updateItemContent)
     const setWordCount = useStore((state) => state.setWordCount)
 
@@ -15,7 +20,6 @@ const TiptapEditor = ({ fileId, isActive = true, onEditorReady, scrollContainerR
     const isTypewriterMode = useStore((state) => state.isTypewriterMode)
     const isFocusMode = useStore((state) => state.isFocusMode)
 
-    // Select specific item content safely
     const itemContent = useStore(useCallback((state) => state.items[fileId]?.content, [fileId]))
     const itemExists = useStore(useCallback((state) => !!state.items[fileId], [fileId]))
 
@@ -24,38 +28,64 @@ const TiptapEditor = ({ fileId, isActive = true, onEditorReady, scrollContainerR
     const lastSavedContent = useRef('')
     const saveTimeoutRef = useRef(null)
 
-    // Use passed ref or fallback (though parent should provide it)
+    const lastEnterPressRef = useRef(0)
+    const enterRafRef = useRef(null)
+
     const internalRef = useRef(null)
     const effectiveScrollRef = scrollContainerRef || internalRef
 
-    // Memoize extensions
+    // ── NEW: Keep a ref so the async loadContent always reads
+    //    the latest value, even though the effect deps don't include it ──
+    const shouldAutoFocusRef = useRef(shouldAutoFocus)
+    useEffect(() => {
+        shouldAutoFocusRef.current = shouldAutoFocus
+    }, [shouldAutoFocus])
+
     const extensions = useMemo(() => getEditorExtensions(), [])
 
-    // Create editor instance
     const editor = useEditor(
         {
             extensions,
-            content: '', // Will be loaded via IPC
+            content: '',
             editorProps: {
                 attributes: {
                     class:
                         'prose prose-lg prose-slate dark:prose-invert focus:outline-none max-w-none min-h-[50vh] prose-img:rounded-xl prose-headings:font-medium prose-p:leading-relaxed prose-a:no-underline hover:prose-a:underline',
                     style: `font-family: "${fontFamily}", sans-serif; font-size: ${fontSize}px;`,
                     spellcheck: 'false'
+                },
+                handleKeyDown: (view, event) => {
+                    if (event.key === 'Enter' && event.repeat) {
+                        const now = Date.now()
+                        if (now - lastEnterPressRef.current < 10) {
+                            return true
+                        }
+                        if (enterRafRef.current) {
+                            return true
+                        }
+                        lastEnterPressRef.current = now
+                        enterRafRef.current = requestAnimationFrame(() => {
+                            enterRafRef.current = null
+                        })
+                        return false
+                    } else if (event.key === 'Enter') {
+                        lastEnterPressRef.current = Date.now()
+                        if (enterRafRef.current) cancelAnimationFrame(enterRafRef.current)
+                        enterRafRef.current = null
+                    }
+                    return false
                 }
             }
         },
         [extensions]
     )
 
-    // Notify parent when editor is ready
     useEffect(() => {
         if (editor && onEditorReady) {
             onEditorReady(editor)
         }
     }, [editor, onEditorReady])
 
-    // Update editor styles when font settings change
     useEffect(() => {
         if (editor) {
             editor.setOptions({
@@ -64,26 +94,42 @@ const TiptapEditor = ({ fileId, isActive = true, onEditorReady, scrollContainerR
                         class:
                             'prose prose-lg prose-stone dark:prose-invert focus:outline-none max-w-none min-h-[70vh] prose-img:rounded-xl prose-headings:font-serif',
                         style: `font-family: "${fontFamily}", serif; font-size: ${fontSize}px; line-height: 1.8;`,
-                        spellcheck: 'false'
+                        spellcheck: 'true'
                     }
                 }
             })
         }
     }, [editor, fontFamily, fontSize])
 
-    // Handle external updates (e.g. Restore)
+    // Helper to compare content ignoring title field
+    const contentEquals = (a, b) => {
+        if (a === b) return true
+        if (!a || !b) return false
+        const aClone = { ...a }
+        const bClone = { ...b }
+        delete aClone.title
+        delete bClone.title
+        return JSON.stringify(aClone) === JSON.stringify(bClone)
+    }
+
     useEffect(() => {
         if (!editor || !fileId || !itemExists) return
+        if (contentEquals(itemContent, lastSavedContent.current)) return
 
-        // Detect external change
-        if (itemContent && JSON.stringify(itemContent) !== JSON.stringify(lastSavedContent.current)) {
-            // Preserve cursor position logic omitted for brevity as per original component logic
+        // Only update editor if actual content changed (ignoring title)
+        if (itemContent && !contentEquals(itemContent, lastSavedContent.current)) {
             editor.commands.setContent(itemContent)
             lastSavedContent.current = itemContent
         }
     }, [itemContent, fileId, editor, itemExists])
 
-    // Load content when fileId changes - now via IPC
+    const [isSwitching, setIsSwitching] = React.useState(false)
+
+    useLayoutEffect(() => {
+        setIsSwitching(true)
+    }, [fileId])
+
+    // ── Load content when fileId changes ──
     useEffect(() => {
         if (!editor || !fileId) return
 
@@ -91,12 +137,20 @@ const TiptapEditor = ({ fileId, isActive = true, onEditorReady, scrollContainerR
             try {
                 const result = await window.api.file.read(fileId)
                 if (result?.success) {
-                    const content = result.content || ''
-                    // Only update if content is different (avoid cursor jump)
-                    if (lastSavedContent.current !== content) {
+                    let content = result.content || ''
+
+                    // Preserve Title from Store if present (avoids race condition with initial title set)
+                    const currentTitle = useStore.getState().items[fileId]?.content?.title
+                    if (currentTitle && typeof content === 'object') {
+                        content = { ...content, title: currentTitle }
+                    }
+
+                    // Check against lastSavedContent ignoring title (which might be updated separately)
+                    const isDifferent = !contentEquals(lastSavedContent.current, content)
+
+                    if (isDifferent) {
                         editor.commands.setContent(content)
                         lastSavedContent.current = content
-                        // Sync store immediately 
                         updateItemContent(fileId, content)
 
                         lastSnapshotRef.current = {
@@ -104,43 +158,47 @@ const TiptapEditor = ({ fileId, isActive = true, onEditorReady, scrollContainerR
                             charCount: editor.getText().replace(/\s/g, '').length
                         }
 
-                        editor.commands.focus()
-
-                        // Restore Scroll Position
-                        requestAnimationFrame(() => {
-                            const savedPos = useStore.getState().tabScrollPositions[fileId] || 0
-                            if (effectiveScrollRef.current) {
-                                effectiveScrollRef.current.scrollTop = savedPos
-                            }
-                        })
+                        // ── FIX: Only auto-focus the editor body when the
+                        //    title area is NOT expecting user input ──
+                        if (shouldAutoFocusRef.current) {
+                            editor.commands.focus()
+                        }
                     }
+
+                    requestAnimationFrame(() => {
+                        const savedPos = useStore.getState().tabScrollPositions[fileId] || 0
+                        if (effectiveScrollRef.current) {
+                            effectiveScrollRef.current.scrollTop = savedPos
+                        }
+                        requestAnimationFrame(() => {
+                            setIsSwitching(false)
+                        })
+                    })
                 } else {
-                    // Fallback to local state if IPC fails
                     const content = itemContent || ''
-                    if (lastSavedContent.current !== content) {
+                    if (!contentEquals(lastSavedContent.current, content)) {
                         editor.commands.setContent(content)
                         lastSavedContent.current = content
                     }
+                    setIsSwitching(false)
                 }
             } catch (error) {
                 console.error('Failed to load file content:', error)
                 useStore.getState().addNotification('error', `Failed to load content: ${error.message}`)
-                // Fallback to local state
                 const content = itemContent || ''
-                if (lastSavedContent.current !== content) {
+                if (!contentEquals(lastSavedContent.current, content)) {
                     editor.commands.setContent(content)
                     lastSavedContent.current = content
                 }
+                setIsSwitching(false)
             }
         }
 
         loadContent()
     }, [editor, fileId])
 
-    // Scroll Persistence: Save on unmount/change
     useEffect(() => {
         return () => {
-            // Save scroll position for the CURRENT fileId before it changes
             if (fileId && effectiveScrollRef.current) {
                 const pos = effectiveScrollRef.current.scrollTop
                 setScrollPosition(fileId, pos)
@@ -148,27 +206,25 @@ const TiptapEditor = ({ fileId, isActive = true, onEditorReady, scrollContainerR
         }
     }, [fileId, setScrollPosition])
 
-
-    // Debounced save function
     const saveContent = useCallback(() => {
         if (!fileId || !editor) return
-
-        // Clear pending save
         if (saveTimeoutRef.current) {
             clearTimeout(saveTimeoutRef.current)
         }
-
-        // Debounce: save after 1000ms of no typing
         saveTimeoutRef.current = setTimeout(() => {
             const content = editor.getJSON()
             if (content) {
-                updateItemContent(fileId, content)
-                lastSavedContent.current = content
+                // Preserve title from store
+                const currentItem = useStore.getState().items[fileId]
+                const currentTitle = currentItem?.content?.title
+                const newContent = { ...content, title: currentTitle }
+
+                updateItemContent(fileId, newContent)
+                lastSavedContent.current = newContent
             }
         }, 1000)
     }, [fileId, editor, updateItemContent])
 
-    // Debounced Word Count
     const updateWordCount = useCallback(() => {
         if (!editor) return
         const text = editor.getText()
@@ -179,7 +235,6 @@ const TiptapEditor = ({ fileId, isActive = true, onEditorReady, scrollContainerR
         setWordCount(words)
     }, [editor, setWordCount])
 
-    // Debounce ref for word count
     const wordCountTimeoutRef = useRef(null)
 
     const debouncedUpdateWordCount = useCallback(() => {
@@ -189,8 +244,6 @@ const TiptapEditor = ({ fileId, isActive = true, onEditorReady, scrollContainerR
 
     const lastSnapshotRef = useRef({ time: Date.now(), charCount: 0 })
     const idleTimeoutRef = useRef(null)
-
-    // Debounced diff save (2-3s)
     const diffSaveTimeoutRef = useRef(null)
 
     const saveDiff = useCallback(
@@ -202,51 +255,66 @@ const TiptapEditor = ({ fileId, isActive = true, onEditorReady, scrollContainerR
         [fileId]
     )
 
+    const spellCheckTimeoutRef = useRef(null)
+    const debouncedSpellCheck = useCallback(() => {
+        if (!editor || !fileId || !isActive) return
+        if (spellCheckTimeoutRef.current) clearTimeout(spellCheckTimeoutRef.current)
+        spellCheckTimeoutRef.current = setTimeout(() => {
+            const text = editor.getText()
+            spellCheckService.updateDocument(fileId, text)
+        }, 500)
+    }, [editor, fileId, isActive])
+
     const handleContentChange = useCallback(
         (editor, transaction) => {
             if (!fileId) return
-
-            // OPTIMIZATION: Only proceed if document actually changed
             if (!transaction.docChanged) return
 
-            const content = editor.getJSON()
-            const text = editor.getText()
-
-            // 1. Update Core Content (Debounced)
             saveContent()
             debouncedUpdateWordCount()
+            debouncedSpellCheck()
 
-            // 2. Incremental Diff Save (Debounce 3s)
             if (diffSaveTimeoutRef.current) clearTimeout(diffSaveTimeoutRef.current)
             diffSaveTimeoutRef.current = setTimeout(() => {
+                const content = editor.getJSON()
                 saveDiff(content)
             }, 3000)
 
-            // 3. Snapshot Triggers Logic (kept consistent)
+            const currentSize = transaction.doc.content.size
+
+            if (!lastSnapshotRef.current.docSize) {
+                lastSnapshotRef.current.docSize = currentSize
+            }
+
             const historyPlugin = editor.state.plugins.find((p) =>
                 p.spec.key?.key?.startsWith('history$')
             )
             const isUndoRedo = historyPlugin && transaction?.getMeta(historyPlugin)
 
             if (isUndoRedo) {
+                const text = editor.getText()
                 const meaningfulText = text.replace(/\s/g, '')
-                lastSnapshotRef.current = { time: Date.now(), charCount: meaningfulText.length }
+                lastSnapshotRef.current = {
+                    time: Date.now(),
+                    charCount: meaningfulText.length,
+                    docSize: currentSize
+                }
                 return
             }
 
             const now = Date.now()
             const timeSinceSnap = now - lastSnapshotRef.current.time
-            const meaningfulText = text.replace(/\s/g, '')
-            const meaningfulCount = meaningfulText.length
-            const charDiff = Math.abs(meaningfulCount - lastSnapshotRef.current.charCount)
+            const sizeDiff = Math.abs(currentSize - lastSnapshotRef.current.docSize)
 
-            if (charDiff > 500) {
-                createSnapshotWrapper(content, text)
+            if (sizeDiff > 500) {
+                const text = editor.getText()
+                createSnapshotWrapper(null, text)
                 return
             }
 
             if (timeSinceSnap > 300000) {
-                createSnapshotWrapper(content, text)
+                const text = editor.getText()
+                createSnapshotWrapper(null, text)
                 return
             }
 
@@ -254,20 +322,23 @@ const TiptapEditor = ({ fileId, isActive = true, onEditorReady, scrollContainerR
             idleTimeoutRef.current = setTimeout(() => {
                 const currentText = editor.getText()
                 const meaningfulCurrent = currentText.replace(/\s/g, '').length
-                const currentCharDiff = Math.abs(meaningfulCurrent - lastSnapshotRef.current.charCount)
-
-                if (currentCharDiff > 50) {
-                    createSnapshotWrapper(editor.getJSON(), currentText)
+                const charDiff = lastSnapshotRef.current.charCount > 0
+                    ? Math.abs(meaningfulCurrent - lastSnapshotRef.current.charCount)
+                    : 51
+                if (charDiff > 50) {
+                    createSnapshotWrapper(null, currentText)
                 }
             }, 15000)
         },
-        [fileId, saveContent, debouncedUpdateWordCount, saveDiff]
+        [fileId, saveContent, debouncedUpdateWordCount, saveDiff, debouncedSpellCheck]
     )
 
     const isCreatingSnapshot = useRef(false)
 
-    const createSnapshotWrapper = async (content, textContent = '') => {
+    const createSnapshotWrapper = async (contentOrNull, textContent = '') => {
         if (isCreatingSnapshot.current) return
+        const content = contentOrNull || editor?.getJSON()
+        if (!content) return
 
         const isEmpty =
             textContent.trim().length === 0 &&
@@ -281,7 +352,8 @@ const TiptapEditor = ({ fileId, isActive = true, onEditorReady, scrollContainerR
             await window.api.snapshot.create(fileId, content, null, false)
             lastSnapshotRef.current = {
                 time: Date.now(),
-                charCount: textContent.replace(/\s/g, '').length
+                charCount: textContent.replace(/\s/g, '').length,
+                docSize: editor.state.doc.content.size
             }
         } catch (e) {
             console.error('[Editor] Snapshot creation failed:', e)
@@ -291,39 +363,37 @@ const TiptapEditor = ({ fileId, isActive = true, onEditorReady, scrollContainerR
         }
     }
 
-    // Listen for editor updates
     useEffect(() => {
         if (!editor) return
-
         const handleUpdate = ({ transaction }) => {
             handleContentChange(editor, transaction)
         }
-
         editor.on('update', handleUpdate)
         return () => {
             editor.off('update', handleUpdate)
             if (diffSaveTimeoutRef.current) clearTimeout(diffSaveTimeoutRef.current)
             if (idleTimeoutRef.current) clearTimeout(idleTimeoutRef.current)
             if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current)
+            if (spellCheckTimeoutRef.current) clearTimeout(spellCheckTimeoutRef.current)
         }
     }, [editor, handleContentChange])
 
-    // Typewriter mode scroll effect
     useEffect(() => {
-        // Requires effectiveScrollRef to be set
         if (!editor || !isTypewriterMode || !effectiveScrollRef.current) return
-
         let rafId
+        let lastScrollTime = 0
+        const SCROLL_THROTTLE = 50
 
         const handleSelectionUpdate = () => {
             if (rafId) cancelAnimationFrame(rafId)
+            const now = Date.now()
+            if (now - lastScrollTime < SCROLL_THROTTLE) return
 
             rafId = requestAnimationFrame(() => {
+                lastScrollTime = Date.now()
                 const { view } = editor
-                const { from } = view.state.selection
-
                 if (!view || !view.dom) return
-
+                const { from } = view.state.selection
                 const coords = view.coordsAtPos(from)
                 const container = effectiveScrollRef.current
 
@@ -332,41 +402,25 @@ const TiptapEditor = ({ fileId, isActive = true, onEditorReady, scrollContainerR
                     const targetY = containerRect.height / 2
                     const currentY = coords.top - containerRect.top
                     const scrollDiff = currentY - targetY
-
-                    if (Math.abs(scrollDiff) > 5) {
+                    if (Math.abs(scrollDiff) > 10) {
                         container.scrollBy({ top: scrollDiff, behavior: 'smooth' })
                     }
                 }
             })
         }
-        // Uncomment if Typewriter Mode is fully active
-        // editor.on('selectionUpdate', handleSelectionUpdate);
-        // return () => {
-        //     editor.off('selectionUpdate', handleSelectionUpdate);
-        //     if (rafId) cancelAnimationFrame(rafId);
-        // };
+
+        editor.on('selectionUpdate', handleSelectionUpdate)
+        return () => {
+            editor.off('selectionUpdate', handleSelectionUpdate)
+            if (rafId) cancelAnimationFrame(rafId)
+        }
     }, [editor, isTypewriterMode])
 
-    // SPELL CHECK INTEGRATION
     useEffect(() => {
         if (fileId && isActive) {
             spellCheckService.setActiveDocument(fileId)
         }
     }, [fileId, isActive])
-
-    useEffect(() => {
-        if (!editor || !isActive || !fileId) return
-        const handleUpdate = () => {
-            const text = editor.getText()
-            spellCheckService.updateDocument(fileId, text)
-        }
-        editor.on('update', handleUpdate)
-        const text = editor.getText()
-        if (text) {
-            spellCheckService.updateDocument(fileId, text)
-        }
-        return () => editor.off('update', handleUpdate)
-    }, [editor, isActive, fileId])
 
     useEffect(() => {
         if (!editor || !isActive) return
@@ -378,7 +432,6 @@ const TiptapEditor = ({ fileId, isActive = true, onEditorReady, scrollContainerR
             try {
                 const textContent = editor.getText()
                 const targetWord = word || textContent.slice(globalStart, globalEnd)
-
                 if (!targetWord) return
 
                 const doc = editor.state.doc
@@ -387,7 +440,6 @@ const TiptapEditor = ({ fileId, isActive = true, onEditorReady, scrollContainerR
 
                 doc.descendants((node, pos) => {
                     if (!node.isText) return true
-
                     const text = node.text
                     let searchPos = 0
 
@@ -403,13 +455,11 @@ const TiptapEditor = ({ fileId, isActive = true, onEditorReady, scrollContainerR
                             const matchStart = pos + idx
                             const matchEnd = matchStart + targetWord.length
                             const distance = Math.abs(matchStart - globalStart)
-
                             if (distance < bestDistance) {
                                 bestDistance = distance
                                 bestMatch = { from: matchStart, to: matchEnd }
                             }
                         }
-
                         searchPos = idx + 1
                     }
                     return true
@@ -427,7 +477,6 @@ const TiptapEditor = ({ fileId, isActive = true, onEditorReady, scrollContainerR
         return () => window.removeEventListener('spellcheck:replace', handleReplace)
     }, [editor, isActive])
 
-    // Context Menu State
     const [contextMenu, setContextMenu] = React.useState({ isOpen: false, x: 0, y: 0, spellCheckData: null })
 
     const handleContextMenu = async (e) => {
@@ -436,6 +485,7 @@ const TiptapEditor = ({ fileId, isActive = true, onEditorReady, scrollContainerR
 
         const { clientX, clientY } = e
         const pos = editor.view.posAtCoords({ left: clientX, top: clientY })
+        let spellCheckData = null
 
         if (pos) {
             try {
@@ -468,43 +518,44 @@ const TiptapEditor = ({ fileId, isActive = true, onEditorReady, scrollContainerR
                     if (!isClickInSelection) {
                         editor.chain().setTextSelection({ from: absFrom, to: absTo }).run()
                     }
+
+                    const suggestions = await spellCheckService.getSuggestions(cleanWord)
+                    spellCheckData = {
+                        originalWord: cleanWord,
+                        suggestions: suggestions || [],
+                        onAddToDictionary: () => spellCheckService.addWordToDictionary(cleanWord)
+                    }
                 }
             } catch (err) {
                 console.warn('Context menu word selection failed', err)
             }
         }
 
-        setContextMenu({ isOpen: true, x: clientX, y: clientY, spellCheckData: null })
+        setContextMenu({ isOpen: true, x: clientX, y: clientY, spellCheckData })
     }
 
-    // Styles reused from EditorPane
     const MainEditorStyles = `
     .focus-mode-editor .ProseMirror > *:not(.focus-visible) {
       opacity: 0.3;
       transition: opacity 0.3s ease;
     }
-
     .focus-mode-editor .ProseMirror > .focus-visible {
       opacity: 1;
       transition: opacity 0.3s ease;
     }
-
     .focus-mode-editor .ProseMirror > blockquote:not(.focus-visible),
     .focus-mode-editor .ProseMirror > ul:not(.focus-visible),
     .focus-mode-editor .ProseMirror > ol:not(.focus-visible) {
       opacity: 0.3;
     }
-
     .focus-mode-editor .ProseMirror > blockquote.focus-visible,
     .focus-mode-editor .ProseMirror > ul.focus-visible,
     .focus-mode-editor .ProseMirror > ol.focus-visible {
       opacity: 1;
     }
-
     .focus-mode-editor .ProseMirror {
       cursor: text;
     }
-
     .focus-mode-editor .ProseMirror .is-editor-empty,
     .focus-mode-editor .ProseMirror *:has(.ProseMirror-selectednode),
     .focus-mode-editor .ProseMirror *.has-focus {
@@ -515,13 +566,16 @@ const TiptapEditor = ({ fileId, isActive = true, onEditorReady, scrollContainerR
     return (
         <>
             <div
-                // No ref here needed if parent handles scroll
                 className={`
           relative px-6 pb-12 md:px-10
           ${isFocusMode ? 'focus-mode-active' : ''}
           ${!isActive ? 'opacity-80' : ''}
         `}
-                style={{ minHeight: '100%' }} // Ensure height fills container
+                style={{
+                    minHeight: '100%',
+                    opacity: isSwitching ? 0 : 1,
+                    transition: 'opacity 0.15s ease-out'
+                }}
                 onClick={() => editor?.commands.focus()}
                 onContextMenu={handleContextMenu}
             >
@@ -543,4 +597,4 @@ const TiptapEditor = ({ fileId, isActive = true, onEditorReady, scrollContainerR
     )
 }
 
-export default TiptapEditor
+export default React.memo(TiptapEditor)

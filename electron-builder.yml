@@ -1,42 +1,88 @@
+# Electron Builder Config - Optimized for size & production
 appId: com.electron.app
 productName: my-zen-app
+
+# Where resources (icons, etc.) live
 directories:
   buildResources: build
+
+# Files to include/exclude
 files:
-  - '!**/.vscode/*'
-  - '!src/*'
+  # Include only build output + essential resources
+  - dist/**               # Your compiled Vite + Electron code
+  - resources/**          # assets like images/fonts
+  - package.json
+
+  # Exclude dev/source files
+  - '!**/.vscode/**'
+  - '!**/*.map'           # remove source maps
+  - '!**/*.ts'
+  - '!**/*.tsx'
+  - '!**/*.md'
+  - '!**/node_modules/.cache/**'
+  - '!**/node_modules/**/test/**'
+  - '!**/node_modules/**/tests/**'
+  - '!**/node_modules/**/docs/**'
+  - '!src/**'
   - '!electron.vite.config.{js,ts,mjs,cjs}'
   - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
   - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
+
+# ASAR packaging
+asar: true
 asarUnpack:
-  - resources/**
+  - '**/*.node'       # unpack only native Node modules if needed
+
+# Windows build
 win:
   executableName: my-zen-app
+
+# NSIS installer settings
 nsis:
   artifactName: ${name}-${version}-setup.${ext}
   shortcutName: ${productName}
   uninstallDisplayName: ${productName}
   createDesktopShortcut: always
+  oneClick: true
+  perMachine: false
+  allowElevation: false
+  differentialPackage: true
+
+# macOS build
 mac:
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
-    - NSCameraUsageDescription: Application requests access to the device's camera.
-    - NSMicrophoneUsageDescription: Application requests access to the device's microphone.
-    - NSDocumentsFolderUsageDescription: Application requests access to the user's Documents folder.
-    - NSDownloadsFolderUsageDescription: Application requests access to the user's Downloads folder.
+    NSCameraUsageDescription: Application requests access to the device's camera.
+    NSMicrophoneUsageDescription: Application requests access to the device's microphone.
+    NSDocumentsFolderUsageDescription: Application requests access to the user's Documents folder.
+    NSDownloadsFolderUsageDescription: Application requests access to the user's Downloads folder.
   notarize: false
+
+# DMG artifact
 dmg:
   artifactName: ${name}-${version}.${ext}
+
+# Linux build
 linux:
   target:
     - AppImage
-    - snap
     - deb
   maintainer: electronjs.org
   category: Utility
+
+# AppImage artifact
 appImage:
   artifactName: ${name}-${version}.${ext}
-npmRebuild: false
+
+# Build optimizations
+npmRebuild: false           # Don't rebuild node_modules unnecessarily
+compression: maximum        # Max compression for installer
+
+# Publish configuration (auto-update server)
 publish:
   provider: generic
   url: https://example.com/auto-updates
+
+# Only include English locale to reduce Chromium size
+electronLanguages:
+  - en-US

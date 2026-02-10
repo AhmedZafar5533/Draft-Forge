@@ -158,6 +158,15 @@ export const jsonToDocx = async (jsonContent, projectPath) => {
     // Transform nodes (use flatMap to allow lists to return multiple paragraphs)
     const children = content.flatMap((node) => transformNode(node, projectPath)).filter(Boolean)
 
+    // Prepend Title if present (for Word compatibility)
+    if (jsonContent.title) {
+      children.unshift(new Paragraph({
+        text: jsonContent.title,
+        heading: HeadingLevel.HEADING_1,
+        spacing: { after: 240 }
+      }))
+    }
+
     // Create Document
     const doc = new Document({
       styles: {

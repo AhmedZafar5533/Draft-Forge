@@ -665,7 +665,7 @@ export const writeFile = async (projectPath, item, content, options = {}) => {
                 const buffer = await jsonToDocx(processedObject, projectPath)
 
                 // Retry logic for EBUSY (File Locked) - persistent sync
-                let retries = 3
+                let retries = 5
                 while (retries > 0) {
                     try {
                         writeFileSync(fullPath, buffer)
@@ -673,8 +673,8 @@ export const writeFile = async (projectPath, item, content, options = {}) => {
                     } catch (writeErr) {
                         if (writeErr.code === 'EBUSY' && retries > 1) {
                             retries--
-                            // Wait 100ms * (3-retries)
-                            await new Promise(resolve => setTimeout(resolve, 200))
+                            // Wait 500ms * (5-retries)? No, fixed delay is simpler
+                            await new Promise(resolve => setTimeout(resolve, 500))
                         } else {
                             throw writeErr // Re-throw to outer catch
                         }

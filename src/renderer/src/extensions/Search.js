@@ -137,14 +137,14 @@ export const Search = Extension.create({
                     apply(tr, oldSet, oldState, newState) {
                         const searchTerm = extensionThis.storage.searchTerm
 
-                        // If document changed or search term changed, recalculate
-                        if (!tr.docChanged && !tr.getMeta('search')) {
-                            return oldSet.map(tr.mapping, tr.doc)
-                        }
-
                         if (!searchTerm) {
                             extensionThis.storage.results = []
                             return DecorationSet.empty
+                        }
+
+                        // If document changed or search term changed, recalculate
+                        if (!tr.docChanged && !tr.getMeta('search')) {
+                            return oldSet.map(tr.mapping, tr.doc)
                         }
 
                         const { doc } = newState

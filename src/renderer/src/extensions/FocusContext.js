@@ -57,80 +57,48 @@ export const FocusContext = Extension.create({
 
             // 2. Decorate Current Block
             const currentNode = doc.nodeAt(currentBlockPos)
-            addDeco(currentBlockPos, currentNode)
+            if (currentNode) {
+              decorations.push(
+                Decoration.node(currentBlockPos, currentBlockPos + currentNode.nodeSize, {
+                  class: 'focus-visible'
+                })
+              )
+            }
 
             // 3. Find and Decorate Previous 2 Blocks
-            // We traverse backwards from currentBlockPos
-            let lookbackPos = currentBlockPos
-            let foundCount = 0
+            // Optimized: Resolve once to get parent and index, then iterate indices
+            try {
+              const $pos = doc.resolve(currentBlockPos + 1) // +1 to be inside current node
+              const parent = $pos.parent
+              const index = $pos.index()
 
-            // Safety limit iterations
-            let iterations = 0
+              // We need previous 2 siblings
+              let found = 0
+              let currentIndex = index - 1
 
-            while (foundCount < 2 && lookbackPos > 0 && iterations < 50) {
-              iterations++
+              // Track position for decoration. 
+              // Start position of current node is currentBlockPos.
+              // Previous node ends at currentBlockPos.
+              let currentPosTracker = currentBlockPos
 
-              // Move pointer to end of previous node
-              // (Current start - 1 usually puts us inside or at end of prev node depending on structure)
-              // But resolvedPos.before() is reliable start.
-              // To get previous sibling:
-              const $pos = doc.resolve(lookbackPos)
+              while (found < 2 && currentIndex >= 0) {
+                const prevNode = parent.child(currentIndex)
+                if (!prevNode) break
 
-              // Get index of current node in its parent
-              const index = $pos.index($pos.depth)
+                const prevNodeStart = currentPosTracker - prevNode.nodeSize
 
-              if (index > 0) {
-                // If we have a sibling at the same level
-                const prevNode = $pos.parent.child(index - 1)
-                // Position of prev node is: $pos.start() + offset of all children before it
-                // Easier: Resolve position of child directly?
-                // Or simply: previous block start = current - prevNodeSize
+                decorations.push(
+                  Decoration.node(prevNodeStart, prevNodeStart + prevNode.nodeSize, {
+                    class: 'focus-visible'
+                  })
+                )
 
-                // Let's just use resolve logic to be safe
-                // $pos.pos is start of current node.
-                // Prev node ends at $pos.pos.
-                // Prev node starts at $pos.pos - prevNode.nodeSize.
-
-                // Oops, $pos.before() returns start of THIS node.
-                // So previous node ends at $pos.before().
-
-                // Correct logic:
-                // Node at lookbackPos is the one we just processed.
-                // Its start is lookbackPos.
-
-                // We need the node BEFORE the node at lookbackPos
-                // doc.resolve(lookbackPos) -> $pos.index() is index of node at lookbackPos?
-                // No, nodeAt(pos) gives node starting at pos.
-
-                // Let's get the parent of the node at lookbackPos
-                const $current = doc.resolve(lookbackPos + 1) // +1 to be inside the node
-                const parent = $current.parent
-                const indexInParent = $current.index()
-
-                if (indexInParent > 0) {
-                  // Sibling exists
-                  const prevNode = parent.child(indexInParent - 1)
-                  // Determine pos of prevNode
-                  // Start of parent is $current.start()
-                  // We need to sum sizes of children 0 to index-2 to get start of index-1
-                  // This is minimal overhead since we only obey 2-3 lookbacks.
-
-                  // Optimization: Previous node ends at lookbackPos.
-                  // Previous node starts at lookbackPos - prevNode.nodeSize.
-                  const prevNodePos = lookbackPos - prevNode.nodeSize
-
-                  addDeco(prevNodePos, prevNode)
-
-                  lookbackPos = prevNodePos
-                  foundCount++
-                } else {
-                  // No more siblings at this level.
-                  // Stop looking (we only care about siblings for "context" usually)
-                  break
-                }
-              } else {
-                break
+                currentPosTracker = prevNodeStart
+                currentIndex--
+                found++
               }
+            } catch (e) {
+              // Ignore resolve errors in edge cases
             }
 
             return DecorationSet.create(doc, decorations)

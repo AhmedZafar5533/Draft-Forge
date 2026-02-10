@@ -128,9 +128,41 @@ const EditorContextMenu = ({ editor, position, onClose, spellCheckData }) => {
       `}
     >
       {/* Spell Check Suggestions */}
+      {spellCheckData && (spellCheckData.suggestions.length > 0 || spellCheckData.originalWord) && (
+        <>
+          {spellCheckData.suggestions.slice(0, 3).map((suggestion, index) => (
+            <button
+              key={index}
+              onClick={() => {
+                const { from, to } = editor.state.selection
+                editor.chain().focus().insertContentAt({ from, to }, suggestion).run()
+                handleClose()
+              }}
+              className="w-full text-left px-3 py-1.5 text-sm font-medium text-gray-900 dark:text-gray-100 hover:bg-blue-50 dark:hover:bg-blue-900/30 hover:text-blue-600 dark:hover:text-blue-400"
+            >
+              {suggestion}
+            </button>
+          ))}
+          {/* No suggestions state */}
+          {spellCheckData.suggestions.length === 0 && (
+            <div className="px-3 py-1.5 text-xs text-gray-400 italic">No suggestions</div>
+          )}
 
-
-      {/* Formatting - Only if selection exists */}
+          <button
+            onClick={() => {
+              spellCheckData.onAddToDictionary()
+              handleClose()
+            }}
+            className="w-full text-left px-3 py-1.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-neutral-700 flex items-center gap-2"
+          >
+            <div className="w-5 flex justify-center opacity-70">
+              <span className="text-xs font-bold">+</span>
+            </div>
+            <span>Add to Dictionary</span>
+          </button>
+          <div className="h-px bg-gray-100 dark:bg-neutral-700 my-1 mx-2" />
+        </>
+      )}
       {hasSelection && (
         <div className="px-2 py-1.5 mb-1.5 border-b border-gray-100 dark:border-neutral-700 flex justify-between gap-1">
           <button
