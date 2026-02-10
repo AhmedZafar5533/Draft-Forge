@@ -161,7 +161,13 @@ export const jsonToDocx = async (jsonContent, projectPath) => {
     // Prepend Title if present (for Word compatibility)
     if (jsonContent.title) {
       children.unshift(new Paragraph({
-        text: jsonContent.title,
+        children: [
+          new TextRun({
+            text: jsonContent.title,
+            bold: true,
+            size: 32, // 16pt (Headings are usually larger)
+          })
+        ],
         heading: HeadingLevel.HEADING_1,
         spacing: { after: 240 }
       }))

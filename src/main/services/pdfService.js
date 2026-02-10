@@ -13,6 +13,7 @@ export const generatePdf = async (filesData, options, projectPath) => {
         <html>
         <head>
           <meta charset="UTF-8">
+          <title>${options.pageTitle || 'Export'}</title>
           <style>
             body { 
               font-family: 'Times New Roman', serif; 

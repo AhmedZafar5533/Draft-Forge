@@ -1,6 +1,6 @@
 // Force Rebuild 2
 import { app, shell, BrowserWindow, ipcMain, dialog, protocol, net } from 'electron'
-import { join } from 'path'
+import { join, basename } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 
@@ -590,16 +590,25 @@ function registerIPCHandlers() {
 
       if (filesData.length === 0) return { success: false, error: 'No files to export' }
 
-      // Dynamic import
-      const { generatePdf } = await import('./services/pdfService.js')
-      const buffer = await generatePdf(filesData, options, currentProjectPath)
+      // Determine default filename
+      let baseName = currentManifest.name
+      if (filesData.length === 1 && filesData[0].title) {
+        baseName = filesData[0].title
+      } else {
+        baseName = `${currentManifest.name}_Export`
+      }
 
-      // Default Filename
+      // Simple sanitize for filename (remove invalid chars)
+      const safeName = baseName.replace(/[<>:"/\\|?*]/g, '_')
+
       const now = new Date()
       const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-      const defaultName = `${currentManifest.name}_Export_${dateStr}.pdf`
 
-      // Save Dialog
+      const defaultName = filesData.length === 1
+        ? `${safeName}.pdf`
+        : `${safeName}_${dateStr}.pdf`
+
+      // 1. Show Save Dialog FIRST to get the user's chosen filename
       const { filePath, canceled } = await dialog.showSaveDialog({
         title: 'Export to PDF',
         defaultPath: defaultName,
@@ -608,6 +617,16 @@ function registerIPCHandlers() {
 
       if (canceled || !filePath) return { success: false, canceled: true }
 
+      // 2. Derive Page Title from the chosen filename
+      // removing usage of extension for the title
+      const chosenFileName = basename(filePath, '.pdf')
+      const pdfOptions = { ...options, pageTitle: chosenFileName }
+
+      // 3. Generate PDF with the correct title
+      const { generatePdf } = await import('./services/pdfService.js')
+      const buffer = await generatePdf(filesData, pdfOptions, currentProjectPath)
+
+      // 4. Write File
       writeFileSync(filePath, buffer)
       return { success: true, filePath }
 

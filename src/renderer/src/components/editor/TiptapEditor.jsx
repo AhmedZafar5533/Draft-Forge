@@ -51,7 +51,7 @@ const TiptapEditor = ({
                 attributes: {
                     class:
                         'prose prose-lg prose-slate dark:prose-invert focus:outline-none max-w-none min-h-[50vh] prose-img:rounded-xl prose-headings:font-medium prose-p:leading-relaxed prose-a:no-underline hover:prose-a:underline',
-                    style: `font-family: "${fontFamily}", sans-serif; font-size: ${fontSize}px;`,
+                    style: `font-family: "${fontFamily}", sans-serif; font-size: ${fontSize}pt;`,
                     spellcheck: 'false'
                 },
                 handleKeyDown: (view, event) => {
@@ -93,7 +93,7 @@ const TiptapEditor = ({
                     attributes: {
                         class:
                             'prose prose-lg prose-stone dark:prose-invert focus:outline-none max-w-none min-h-[70vh] prose-img:rounded-xl prose-headings:font-serif',
-                        style: `font-family: "${fontFamily}", serif; font-size: ${fontSize}px; line-height: 1.8;`,
+                        style: `font-family: "${fontFamily}", serif; font-size: ${fontSize}pt; line-height: 1.8;`,
                         spellcheck: 'true'
                     }
                 }
