@@ -132,20 +132,39 @@ const TiptapEditor = ({
     // ── Load content when fileId changes ──
     useEffect(() => {
         if (!editor || !fileId) return
+        let cancelled = false
 
-        const loadContent = async () => {
+        const loadContent = async (retryCount = 0) => {
+            // Show persisted store content immediately (avoids blank editor on startup)
+            if (retryCount === 0) {
+                const storeContent = useStore.getState().items[fileId]?.content
+                if (storeContent && typeof storeContent === 'object' && storeContent.content) {
+                    editor.commands.setContent(storeContent)
+                    lastSavedContent.current = storeContent
+                    requestAnimationFrame(() => {
+                        if (cancelled) return
+                        const savedPos = useStore.getState().tabScrollPositions[fileId] || 0
+                        if (effectiveScrollRef.current) {
+                            effectiveScrollRef.current.scrollTop = savedPos
+                        }
+                        setIsSwitching(false)
+                    })
+                }
+            }
+
             try {
                 const result = await window.api.file.read(fileId)
+                if (cancelled) return
+
                 if (result?.success) {
                     let content = result.content || ''
 
-                    // Preserve Title from Store if present (avoids race condition with initial title set)
+                    // Preserve Title from Store if present
                     const currentTitle = useStore.getState().items[fileId]?.content?.title
                     if (currentTitle && typeof content === 'object') {
                         content = { ...content, title: currentTitle }
                     }
 
-                    // Check against lastSavedContent ignoring title (which might be updated separately)
                     const isDifferent = !contentEquals(lastSavedContent.current, content)
 
                     if (isDifferent) {
@@ -158,43 +177,57 @@ const TiptapEditor = ({
                             charCount: editor.getText().replace(/\s/g, '').length
                         }
 
-                        // ── FIX: Only auto-focus the editor body when the
-                        //    title area is NOT expecting user input ──
                         if (shouldAutoFocusRef.current) {
                             editor.commands.focus()
                         }
-                    }
 
-                    requestAnimationFrame(() => {
-                        const savedPos = useStore.getState().tabScrollPositions[fileId] || 0
-                        if (effectiveScrollRef.current) {
-                            effectiveScrollRef.current.scrollTop = savedPos
-                        }
                         requestAnimationFrame(() => {
-                            setIsSwitching(false)
+                            if (cancelled) return
+                            const savedPos = useStore.getState().tabScrollPositions[fileId] || 0
+                            if (effectiveScrollRef.current) {
+                                effectiveScrollRef.current.scrollTop = savedPos
+                            }
+                            requestAnimationFrame(() => {
+                                if (!cancelled) setIsSwitching(false)
+                            })
                         })
-                    })
-                } else {
-                    const content = itemContent || ''
-                    if (!contentEquals(lastSavedContent.current, content)) {
-                        editor.commands.setContent(content)
-                        lastSavedContent.current = content
+                    } else {
+                        // Content is the same (e.g. re-opening same file)
+                        const fallback = itemContent || ''
+                        if (!contentEquals(lastSavedContent.current, fallback)) {
+                            editor.commands.setContent(fallback)
+                            lastSavedContent.current = fallback
+                        }
+                        setIsSwitching(false)
                     }
+                } else {
+                    // file.read failed — retry on startup race condition
+                    if (retryCount < 3) {
+                        console.warn(`[Editor] file.read failed (attempt ${retryCount + 1}), retrying...`)
+                        setTimeout(() => {
+                            if (!cancelled) loadContent(retryCount + 1)
+                        }, 500 * (retryCount + 1))
+                        return
+                    }
+                    console.error('[Editor] Failed to load file content:', result?.error)
                     setIsSwitching(false)
                 }
             } catch (error) {
-                console.error('Failed to load file content:', error)
-                useStore.getState().addNotification('error', `Failed to load content: ${error.message}`)
-                const content = itemContent || ''
-                if (!contentEquals(lastSavedContent.current, content)) {
-                    editor.commands.setContent(content)
-                    lastSavedContent.current = content
+                if (cancelled) return
+                console.error('[Editor] Failed to load file content:', error)
+                useStore.getState().addNotification('error', `Failed to load: ${error.message}`)
+                const fallback = itemContent || ''
+                if (!contentEquals(lastSavedContent.current, fallback)) {
+                    editor.commands.setContent(fallback)
+                    lastSavedContent.current = fallback
                 }
                 setIsSwitching(false)
             }
         }
 
         loadContent()
+
+        return () => { cancelled = true }
     }, [editor, fileId])
 
     useEffect(() => {
