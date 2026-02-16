@@ -120,6 +120,67 @@ export const Search = Extension.create({
                             return true
                         }
                         return false
+                    },
+
+            replace:
+                (replacement) =>
+                    ({ editor, state, dispatch }) => {
+                        const { results, currentIndex } = this.storage
+                        if (results.length === 0 || currentIndex === -1) return false
+
+                        const currentResult = results[currentIndex]
+                        if (!currentResult) return false
+
+                        if (dispatch) {
+                            // Replace text
+                            const tr = state.tr.insertText(replacement, currentResult.from, currentResult.to)
+
+                            // Let the search plugin update results automatically via apply()
+                            // But we might want to keep the current index or move to next
+                            // Since the current match is gone, we should probably check the next one.
+
+                            editor.view.dispatch(tr)
+
+                            // Re-trigger search to update indices? 
+                            // The `apply` method handles doc changes, mapping old results.
+                            // But the current match is now different text, so it won't match "searchTerm" anymore.
+                            // The `currentIndex` should probably stay same (so it points to the *next* match which shifts into this slot)
+                            // or loop.
+
+                            // We should probably trigger findNext() after replace?
+                            // Or just let the user click?
+                            // Standard behavior: Replace, then select the next match.
+
+                            // We need to wait for transaction to apply.
+                            // We can chain commands? 
+                        }
+                        return true
+                    },
+
+            replaceAll:
+                (replacement) =>
+                    ({ editor, state, dispatch }) => {
+                        const { results } = this.storage
+                        if (results.length === 0) return false
+
+                        if (dispatch) {
+                            const tr = state.tr
+
+                            // Replace in reverse order to preserve offsets
+                            // But `results` are decorated on `doc`. 
+                            // We must be careful if we are iterating.
+                            // Results are likely sorted by position.
+
+                            // Clone results to sort reverse
+                            const sortedResults = [...results].sort((a, b) => b.from - a.from)
+
+                            sortedResults.forEach(result => {
+                                tr.insertText(replacement, result.from, result.to)
+                            })
+
+                            editor.view.dispatch(tr)
+                        }
+                        return true
                     }
         }
     },

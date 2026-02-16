@@ -127,7 +127,8 @@ const SpellCheckRow = memo(({
 })
 
 const SpellCheckSidebar = () => {
-    const { isSpellCheckSidebarOpen, closeSpellCheckSidebar } = useStore()
+    const isSpellCheckSidebarOpen = useStore(useCallback((s) => s.isSpellCheckSidebarOpen, []))
+    const closeSpellCheckSidebar = useStore(useCallback((s) => s.closeSpellCheckSidebar, []))
 
     // Subscribe to SpellCheckService (read-only)
     const [errors, setErrors] = useState([])

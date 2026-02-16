@@ -87,14 +87,12 @@ function createWindow() {
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
-      spellcheck: true
+      spellcheck: false // Disabled — we use our own custom spell checker (Web Worker + simple-spellchecker)
     }
   })
 
-  // Configure spellcheck immediately
-  mainWindow.webContents.session.setSpellCheckerLanguages(['en-US'])
-  // console.log('[Main] Available Spellchecker Languages:', mainWindow.webContents.session.availableSpellCheckerLanguages)
-  // console.log('[Main] Configured Spellchecker Languages:', mainWindow.webContents.session.getSpellCheckerLanguages())
+  // Native spellcheck disabled — our custom SpellCheckService handles it via Web Worker
+  // mainWindow.webContents.session.setSpellCheckerLanguages(['en-US'])
 
   mainWindow.on('ready-to-show', () => {
     mainWindow.maximize()
@@ -235,6 +233,118 @@ function registerIPCHandlers() {
   // Remove from recent projects
   ipcMain.handle('project:removeRecent', async (event, { path }) => {
     return removeRecentProject(path)
+  })
+
+  // Search Project
+  ipcMain.handle('project:search', async (event, { query }) => {
+    if (!currentProjectPath || !query) return []
+    try {
+      const { readdir, readFile } = await import('fs/promises')
+      const { join, extname } = await import('path')
+
+      const results = []
+      const lowerQuery = query.toLowerCase()
+
+      // Recursive scan
+      async function scanDir(dir) {
+        const entries = await readdir(dir, { withFileTypes: true })
+        for (const entry of entries) {
+          const fullPath = join(dir, entry.name)
+
+          if (entry.isDirectory()) {
+            if (entry.name === '.git' || entry.name === 'node_modules' || entry.name === '.trash') continue
+            await scanDir(fullPath)
+          } else if (entry.isFile()) {
+            const ext = extname(entry.name).toLowerCase()
+            // Only scan json (our format) and maybe txt/md if supported
+            if (ext === '.json') {
+              try {
+                const content = await readFile(fullPath, 'utf-8')
+                // Parse JSON to find text
+                // Our format: { id, type, content: { type: 'doc', content: [...] } }
+                // Or just simple text search on the raw JSON string is faster/easier for now?
+                // Raw JSON search finds "text": "..." values.
+                // But we need to map back to a "fileId" that the renderer understands.
+
+                // The renderer knows files by ID in the tree.
+                // We need to resolve file path to ID? 
+                // `currentManifest.tree` has IDs. Items have `path` (relative?).
+                // The manifest tree is ID -> Item.
+
+                // Better approach: Iterate the manifest tree instead of FS!
+                // The manifest has all valid project files.
+                // And their IDs.
+              } catch (err) {
+                // ignore read errors
+              }
+            }
+          }
+        }
+      }
+
+      // REVISED APPROACH: Iterate Manifest Tree
+      // This ensures we only search actual project files and have their IDs ready.
+      if (!currentManifest || !currentManifest.tree) return []
+
+      const searchPromises = Object.entries(currentManifest.tree).map(async ([id, item]) => {
+        if (item.type !== 'file' && item.type !== 'note') return null // Only search files/notes
+
+        // Read file content
+        try {
+          const raw = await fileManager.readFile(currentProjectPath, item)
+          // Content is potentially JSON object or string
+          // `fileManager.readFile` returns parsed JSON if it's our format?
+          // Let's check `fileManager.js`?
+          // Assuming it returns the content object.
+
+          // Check success
+          if (!raw || !raw.success) return null
+
+          let textContent = ''
+          if (typeof raw.content === 'string') {
+            textContent = raw.content
+          } else if (raw.content && typeof raw.content === 'object') {
+            // It's a ProseMirror doc (or similar JSON structure)
+            const extract = (node) => {
+              if (!node) return ''
+              if (node.text) return node.text
+              if (node.content && Array.isArray(node.content)) {
+                return node.content.map(extract).join(' ')
+              }
+              return ''
+            }
+            textContent = extract(raw.content)
+          }
+
+          const lowerText = textContent.toLowerCase()
+          const matches = []
+          let index = lowerText.indexOf(lowerQuery)
+          while (index >= 0) {
+            // Extract snippets
+            const start = Math.max(0, index - 20)
+            const end = Math.min(textContent.length, index + query.length + 20)
+            const snippet = '...' + textContent.slice(start, end).replace(/\n/g, ' ') + '...'
+            matches.push({ index, snippet })
+            index = lowerText.indexOf(lowerQuery, index + 1)
+          }
+
+          if (matches.length > 0) {
+            return { fileId: id, name: item.name, path: item.path, matches }
+          }
+
+        } catch (err) {
+          // Ignore
+        }
+        return null
+      })
+
+      const resultsOrNull = await Promise.all(searchPromises)
+      return resultsOrNull.filter(Boolean)
+
+    } catch (err) {
+      console.error('Search error:', err)
+      return []
+    }
   })
 
   // ============================================
@@ -454,6 +564,41 @@ function registerIPCHandlers() {
           }
         }
         resolve(errors)
+      }
+
+      processChunk()
+    })
+  })
+
+  // Batch check list of unique words (non-blocking, chunked)
+  // Returns: string[] (list of misspelled words)
+  ipcMain.handle('spell:checkWords', async (event, { words }) => {
+    if (!spellDictionary || !words || words.length === 0) return []
+
+    return new Promise((resolve) => {
+      const misspelled = []
+      let index = 0
+
+      const processChunk = () => {
+        const startTime = Date.now()
+        // Process for max 8ms then yield to keep Electron responsive
+        while (index < words.length) {
+          const word = words[index++]
+
+          if (word.length < 2) continue
+          if (word === word.toUpperCase() && word.length <= 4) continue
+          if (customWords.has(word.toLowerCase())) continue
+
+          if (spellDictionary.isMisspelled(word)) {
+            misspelled.push(word)
+          }
+
+          if (Date.now() - startTime > 8) {
+            setImmediate(processChunk)
+            return
+          }
+        }
+        resolve(misspelled)
       }
 
       processChunk()

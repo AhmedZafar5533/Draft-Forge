@@ -162,13 +162,15 @@ const GrammarRow = memo(({
 })
 
 const GrammarSidebar = () => {
-    const { isGrammarSidebarOpen, closeGrammarSidebar, activeTabId, items } = useStore()
+    const isGrammarSidebarOpen = useStore(useCallback((s) => s.isGrammarSidebarOpen, []))
+    const closeGrammarSidebar = useStore(useCallback((s) => s.closeGrammarSidebar, []))
+    const activeTabId = useStore(useCallback((s) => s.activeTabId, []))
+    const activeItem = useStore(useCallback((s) => s.activeTabId ? s.items[s.activeTabId] : null, []))
 
-    const activeItem = activeTabId ? items[activeTabId] : null
     const [fullText, setFullText] = useState('')
 
     useEffect(() => {
-        if (!activeItem?.content) {
+        if (!isGrammarSidebarOpen || !activeItem?.content) {
             setFullText('')
             return
         }
@@ -210,7 +212,7 @@ const GrammarSidebar = () => {
 
         const text = extractText(activeItem.content)
         setFullText(text || '')
-    }, [activeItem?.content])
+    }, [activeItem?.content, isGrammarSidebarOpen])
 
     const { issues, isLoading, issueCount } = useGrammarCheck(fullText)
 

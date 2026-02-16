@@ -5,6 +5,18 @@ const EditorContextMenu = lazy(() => import('./EditorContextMenu'))
 import { getEditorExtensions } from './editorConfig'
 import spellCheckService from '../../services/SpellCheckService'
 
+// Fast text extraction from ProseMirror JSON (same pattern as Grammar sidebar)
+// Uses Array.map+join which is well-optimized in V8
+const SPELL_TEXTBLOCKS = new Set(['paragraph', 'heading', 'codeBlock', 'title', 'subheading'])
+function extractTextFromContent(node) {
+    if (!node) return ''
+    if (node.text) return node.text
+    if (node.type === 'hardBreak') return '\n'
+    if (!node.content || !Array.isArray(node.content) || node.content.length === 0) return ''
+    const children = node.content.map(extractTextFromContent).filter(Boolean)
+    return SPELL_TEXTBLOCKS.has(node.type) ? children.join('') : children.join('\n')
+}
+
 const TiptapEditor = ({
     fileId,
     isActive = true,
@@ -94,7 +106,7 @@ const TiptapEditor = ({
                         class:
                             'prose prose-lg prose-stone dark:prose-invert focus:outline-none max-w-none min-h-[70vh] prose-img:rounded-xl prose-headings:font-serif',
                         style: `font-family: "${fontFamily}", serif; font-size: ${fontSize}pt; line-height: 1.8;`,
-                        spellcheck: 'true'
+                        spellcheck: 'false'
                     }
                 }
             })
@@ -105,6 +117,13 @@ const TiptapEditor = ({
     const contentEquals = (a, b) => {
         if (a === b) return true
         if (!a || !b) return false
+        // Fast path: check type and content array length first
+        if (a.type !== b.type) return false
+        const ac = a.content, bc = b.content
+        if (!ac && !bc) return true
+        if (!ac || !bc) return false
+        if (ac.length !== bc.length) return false
+        // Only use JSON.stringify as last resort, ignoring title
         const aClone = { ...a }
         const bClone = { ...b }
         delete aClone.title
@@ -112,16 +131,117 @@ const TiptapEditor = ({
         return JSON.stringify(aClone) === JSON.stringify(bClone)
     }
 
+    const saveContent = useCallback(() => {
+        if (!fileId || !editor) return
+        if (saveTimeoutRef.current) {
+            clearTimeout(saveTimeoutRef.current)
+        }
+        saveTimeoutRef.current = setTimeout(() => {
+            const content = editor.getJSON()
+            if (content) {
+                // Preserve title from store
+                const currentItem = useStore.getState().items[fileId]
+                const currentTitle = currentItem?.content?.title
+                const newContent = { ...content, title: currentTitle }
+
+                updateItemContent(fileId, newContent)
+                lastSavedContent.current = newContent
+            }
+        }, 1000)
+    }, [fileId, editor, updateItemContent])
+
+    const updateWordCount = useCallback(() => {
+        if (!editor) return
+        const text = editor.getText()
+        const words = text
+            .trim()
+            .split(/\s+/)
+            .filter((w) => w.length > 0).length
+        setWordCount(words)
+    }, [editor, setWordCount])
+
+    const wordCountTimeoutRef = useRef(null)
+
+    const debouncedUpdateWordCount = useCallback(() => {
+        if (wordCountTimeoutRef.current) clearTimeout(wordCountTimeoutRef.current)
+        wordCountTimeoutRef.current = setTimeout(updateWordCount, 1000)
+    }, [updateWordCount])
+
+    const spellCheckTimeoutRef = useRef(null)
+
+    // Full document spell check — used ONLY on initial load / file switch
+    const debouncedSpellCheck = useCallback(() => {
+        if (!editor || !fileId || !isActive) return
+        if (spellCheckTimeoutRef.current) clearTimeout(spellCheckTimeoutRef.current)
+        spellCheckTimeoutRef.current = setTimeout(() => {
+            const text = editor.getText()
+            spellCheckService.updateDocument(fileId, text)
+        }, 1500)
+    }, [editor, fileId, isActive])
+
+    // ── Spell check on edit ──
+    // ZERO getJSON()/getText() calls. Reads content from Zustand store
+    // (already saved by saveContent at 1000ms). Extracts text using the same
+    // fast Array.map+join pattern as Grammar sidebar. Sends TEXT (not JSON)
+    // to worker — avoids expensive structured clone of object trees.
+    const incrementalSpellCheckRef = useRef(null)
+    const lastSpellCheckHashRef = useRef('')
+
+    const incrementalSpellCheck = useCallback(() => {
+        if (!fileId || !isActive) return
+        if (incrementalSpellCheckRef.current) clearTimeout(incrementalSpellCheckRef.current)
+
+        incrementalSpellCheckRef.current = setTimeout(() => {
+            // Read from store — already saved by saveContent (0ms, just a property access)
+            const content = useStore.getState().items[fileId]?.content
+            if (!content) return
+
+            // Fast text extraction from JSON (Array.map+join, same as Grammar sidebar)
+            const text = extractTextFromContent(content)
+            if (!text) return
+
+            // Skip if content hasn't changed since last check
+            const hash = text.length + '-' + text.slice(0, 100) + text.slice(-100)
+            if (hash === lastSpellCheckHashRef.current) return
+            lastSpellCheckHashRef.current = hash
+
+            // Send TEXT string to worker (cheap to clone) via existing path
+            spellCheckService.updateDocument(fileId, text)
+        }, 2000) // Fire AFTER saveContent (1000ms) has saved to store
+    }, [fileId, isActive])
+
+    const saveDiff = useCallback(
+        (content) => {
+            window.api.snapshot.saveDiff(fileId, content).catch((e) => {
+                console.error(e)
+            })
+        },
+        [fileId]
+    )
+
+    const lastSnapshotRef = useRef({ time: Date.now(), charCount: 0 })
+    const idleTimeoutRef = useRef(null)
+    const diffSaveTimeoutRef = useRef(null)
+
     useEffect(() => {
         if (!editor || !fileId || !itemExists) return
         if (contentEquals(itemContent, lastSavedContent.current)) return
 
         // Only update editor if actual content changed (ignoring title)
         if (itemContent && !contentEquals(itemContent, lastSavedContent.current)) {
-            editor.commands.setContent(itemContent)
-            lastSavedContent.current = itemContent
+            // Defer update to avoid "flushSync was called from inside a lifecycle method" warning
+            // This can happen if setContent triggers React Node View updates synchronously
+            setTimeout(() => {
+                if (editor.isDestroyed) return
+                editor.commands.setContent(itemContent)
+                lastSavedContent.current = itemContent
+
+                // Manually trigger updates ensuring UI (word count/spellcheck) is fresh
+                debouncedUpdateWordCount()
+                debouncedSpellCheck()
+            }, 0)
         }
-    }, [itemContent, fileId, editor, itemExists])
+    }, [itemContent, fileId, editor, itemExists, debouncedUpdateWordCount, debouncedSpellCheck])
 
     const [isSwitching, setIsSwitching] = React.useState(false)
 
@@ -141,6 +261,14 @@ const TiptapEditor = ({
                 if (storeContent && typeof storeContent === 'object' && storeContent.content) {
                     editor.commands.setContent(storeContent)
                     lastSavedContent.current = storeContent
+
+                    // Trigger updates for store content
+                    debouncedUpdateWordCount()
+                    debouncedSpellCheck()
+
+                    // Sync active file ID with access for SpellHighlight extension
+                    editor.commands.setSpellCheckFileId(fileId)
+
                     requestAnimationFrame(() => {
                         if (cancelled) return
                         const savedPos = useStore.getState().tabScrollPositions[fileId] || 0
@@ -171,6 +299,10 @@ const TiptapEditor = ({
                         editor.commands.setContent(content)
                         lastSavedContent.current = content
                         updateItemContent(fileId, content)
+
+                        // Trigger updates for fresh content
+                        debouncedUpdateWordCount()
+                        debouncedSpellCheck()
 
                         lastSnapshotRef.current = {
                             time: Date.now(),
@@ -239,64 +371,7 @@ const TiptapEditor = ({
         }
     }, [fileId, setScrollPosition])
 
-    const saveContent = useCallback(() => {
-        if (!fileId || !editor) return
-        if (saveTimeoutRef.current) {
-            clearTimeout(saveTimeoutRef.current)
-        }
-        saveTimeoutRef.current = setTimeout(() => {
-            const content = editor.getJSON()
-            if (content) {
-                // Preserve title from store
-                const currentItem = useStore.getState().items[fileId]
-                const currentTitle = currentItem?.content?.title
-                const newContent = { ...content, title: currentTitle }
 
-                updateItemContent(fileId, newContent)
-                lastSavedContent.current = newContent
-            }
-        }, 1000)
-    }, [fileId, editor, updateItemContent])
-
-    const updateWordCount = useCallback(() => {
-        if (!editor) return
-        const text = editor.getText()
-        const words = text
-            .trim()
-            .split(/\s+/)
-            .filter((w) => w.length > 0).length
-        setWordCount(words)
-    }, [editor, setWordCount])
-
-    const wordCountTimeoutRef = useRef(null)
-
-    const debouncedUpdateWordCount = useCallback(() => {
-        if (wordCountTimeoutRef.current) clearTimeout(wordCountTimeoutRef.current)
-        wordCountTimeoutRef.current = setTimeout(updateWordCount, 1000)
-    }, [updateWordCount])
-
-    const lastSnapshotRef = useRef({ time: Date.now(), charCount: 0 })
-    const idleTimeoutRef = useRef(null)
-    const diffSaveTimeoutRef = useRef(null)
-
-    const saveDiff = useCallback(
-        (content) => {
-            window.api.snapshot.saveDiff(fileId, content).catch((e) => {
-                console.error(e)
-            })
-        },
-        [fileId]
-    )
-
-    const spellCheckTimeoutRef = useRef(null)
-    const debouncedSpellCheck = useCallback(() => {
-        if (!editor || !fileId || !isActive) return
-        if (spellCheckTimeoutRef.current) clearTimeout(spellCheckTimeoutRef.current)
-        spellCheckTimeoutRef.current = setTimeout(() => {
-            const text = editor.getText()
-            spellCheckService.updateDocument(fileId, text)
-        }, 500)
-    }, [editor, fileId, isActive])
 
     const handleContentChange = useCallback(
         (editor, transaction) => {
@@ -305,7 +380,7 @@ const TiptapEditor = ({
 
             saveContent()
             debouncedUpdateWordCount()
-            debouncedSpellCheck()
+            incrementalSpellCheck()
 
             if (diffSaveTimeoutRef.current) clearTimeout(diffSaveTimeoutRef.current)
             diffSaveTimeoutRef.current = setTimeout(() => {
@@ -363,7 +438,7 @@ const TiptapEditor = ({
                 }
             }, 15000)
         },
-        [fileId, saveContent, debouncedUpdateWordCount, saveDiff, debouncedSpellCheck]
+        [fileId, saveContent, debouncedUpdateWordCount, saveDiff, incrementalSpellCheck]
     )
 
     const isCreatingSnapshot = useRef(false)
@@ -408,6 +483,7 @@ const TiptapEditor = ({
             if (idleTimeoutRef.current) clearTimeout(idleTimeoutRef.current)
             if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current)
             if (spellCheckTimeoutRef.current) clearTimeout(spellCheckTimeoutRef.current)
+            if (incrementalSpellCheckRef.current) clearTimeout(incrementalSpellCheckRef.current)
         }
     }, [editor, handleContentChange])
 
@@ -645,6 +721,109 @@ const TiptapEditor = ({
         window.addEventListener('grammar:scrollTo', handleGrammarScroll)
         return () => window.removeEventListener('grammar:scrollTo', handleGrammarScroll)
     }, [editor, isActive])
+
+    // NEW EFFECT HERE
+    const searchTarget = useStore((state) => state.searchTarget)
+
+    // Search Navigation with Retry Logic
+    useEffect(() => {
+        if (!editor || !searchTarget || searchTarget.fileId !== fileId) return
+
+        const { query, index: targetIndex, timestamp } = searchTarget
+        if (!query) return
+
+        let attempts = 0
+        const maxAttempts = 10 // 2 seconds approx
+
+        const attemptNavigation = () => {
+            if (editor.isDestroyed) return
+
+            try {
+                const doc = editor.state.doc
+                const matches = []
+                let textOffset = 0
+                let isFirstBlock = true
+                const TEXTBLOCKS = new Set(['paragraph', 'heading', 'codeBlock', 'title', 'subheading'])
+
+                // Fast traversal to find matches
+                doc.descendants((node, pos) => {
+                    if (TEXTBLOCKS.has(node.type.name)) {
+                        if (!isFirstBlock) textOffset += 1
+                        isFirstBlock = false
+                        return true
+                    }
+                    if (['doc', 'blockquote', 'bulletList', 'orderedList', 'listItem'].includes(node.type.name)) {
+                        return true
+                    }
+
+                    if (node.isText) {
+                        const text = node.text
+                        let searchPos = 0
+                        while (searchPos < text.length) {
+                            const idx = text.toLowerCase().indexOf(query.toLowerCase(), searchPos)
+                            if (idx === -1) break
+
+                            const matchAbsoluteOffset = textOffset + idx
+                            const dist = Math.abs(matchAbsoluteOffset - targetIndex)
+                            matches.push({
+                                from: pos + idx,
+                                to: pos + idx + query.length,
+                                dist
+                            })
+                            searchPos = idx + 1
+                        }
+                        textOffset += text.length
+                        return false
+                    }
+
+                    if (node.type.name === 'hardBreak') {
+                        textOffset += 1
+                        return false
+                    }
+                    return false
+                })
+
+                if (matches.length > 0) {
+                    // Sort by distance to intended target index (handles duplicate words)
+                    matches.sort((a, b) => a.dist - b.dist)
+
+                    // Filter matches that are "close enough" to the target index if possible
+                    // (e.g. within 50 chars) to avoid jumping to wrong instance of "the"
+                    // But if exact index shifts due to edits, just taking closest is best heuristic.
+                    const best = matches[0]
+
+                    // Scroll & Highlight
+                    editor.chain().focus().setTextSelection({ from: best.from, to: best.to }).run()
+
+                    const coords = editor.view.coordsAtPos(best.from)
+                    if (coords && effectiveScrollRef.current) {
+                        const containerRect = effectiveScrollRef.current.getBoundingClientRect()
+                        // Scroll to center-ish
+                        const targetY = coords.top - containerRect.top - containerRect.height / 3
+                        effectiveScrollRef.current.scrollBy({ top: targetY, behavior: 'smooth' })
+                    }
+                    return true // Success
+                }
+            } catch (err) {
+                console.warn('[Search] Navigation attempt failed:', err)
+            }
+            return false // Failed
+        }
+
+        // Try immediately
+        if (attemptNavigation()) return
+
+        // Retry loop for loading content
+        const intervalId = setInterval(() => {
+            attempts++
+            if (attemptNavigation() || attempts >= maxAttempts) {
+                clearInterval(intervalId)
+            }
+        }, 200)
+
+        return () => clearInterval(intervalId)
+
+    }, [editor, searchTarget, fileId])
 
     const [contextMenu, setContextMenu] = React.useState({ isOpen: false, x: 0, y: 0, spellCheckData: null })
 

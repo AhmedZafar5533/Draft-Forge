@@ -164,7 +164,8 @@ export const useStore = create(
           isSnapshotSidebarOpen: !state.isSnapshotSidebarOpen,
           // Mutually exclusive with spell check and grammar
           isSpellCheckSidebarOpen: !state.isSnapshotSidebarOpen ? false : state.isSpellCheckSidebarOpen,
-          isGrammarSidebarOpen: !state.isSnapshotSidebarOpen ? false : state.isGrammarSidebarOpen
+          isGrammarSidebarOpen: !state.isSnapshotSidebarOpen ? false : state.isGrammarSidebarOpen,
+          isSearchSidebarOpen: !state.isSnapshotSidebarOpen ? false : state.isSearchSidebarOpen
         })),
 
       // Spell Check Sidebar Actions
@@ -173,13 +174,15 @@ export const useStore = create(
           isSpellCheckSidebarOpen: !state.isSpellCheckSidebarOpen,
           // Mutually exclusive with snapshot and grammar sidebars
           isSnapshotSidebarOpen: !state.isSpellCheckSidebarOpen ? false : state.isSnapshotSidebarOpen,
-          isGrammarSidebarOpen: !state.isSpellCheckSidebarOpen ? false : state.isGrammarSidebarOpen
+          isGrammarSidebarOpen: !state.isSpellCheckSidebarOpen ? false : state.isGrammarSidebarOpen,
+          isSearchSidebarOpen: !state.isSpellCheckSidebarOpen ? false : state.isSearchSidebarOpen
         })),
       openSpellCheckSidebar: () =>
         set({
           isSpellCheckSidebarOpen: true,
           isSnapshotSidebarOpen: false,
-          isGrammarSidebarOpen: false
+          isGrammarSidebarOpen: false,
+          isSearchSidebarOpen: false
         }),
       closeSpellCheckSidebar: () =>
         set({ isSpellCheckSidebarOpen: false }),
@@ -190,10 +193,33 @@ export const useStore = create(
           isGrammarSidebarOpen: !state.isGrammarSidebarOpen,
           // Mutually exclusive with spell check and snapshot
           isSpellCheckSidebarOpen: !state.isGrammarSidebarOpen ? false : state.isSpellCheckSidebarOpen,
-          isSnapshotSidebarOpen: !state.isGrammarSidebarOpen ? false : state.isSnapshotSidebarOpen
+          isSnapshotSidebarOpen: !state.isGrammarSidebarOpen ? false : state.isSnapshotSidebarOpen,
+          isSearchSidebarOpen: !state.isGrammarSidebarOpen ? false : state.isSearchSidebarOpen
         })),
       closeGrammarSidebar: () =>
         set({ isGrammarSidebarOpen: false }),
+
+      // Search Sidebar Actions & State
+      isSearchSidebarOpen: false,
+      isSearching: false,
+      projectSearchResults: [],
+
+      toggleSearchSidebar: () =>
+        set((state) => ({
+          isSearchSidebarOpen: !state.isSearchSidebarOpen,
+          // Mutually exclusive
+          isSpellCheckSidebarOpen: !state.isSearchSidebarOpen ? false : state.isSpellCheckSidebarOpen,
+          isSnapshotSidebarOpen: !state.isSearchSidebarOpen ? false : state.isSnapshotSidebarOpen,
+          isGrammarSidebarOpen: !state.isSearchSidebarOpen ? false : state.isGrammarSidebarOpen
+        })),
+
+      closeSearchSidebar: () => set({ isSearchSidebarOpen: false }),
+      setSearching: (isSearching) => set({ isSearching }),
+      setProjectSearchResults: (results) => set({ projectSearchResults: results }),
+
+      // Search Navigation
+      searchTarget: null, // { fileId, query, index }
+      setSearchTarget: (target) => set({ searchTarget: target }),
 
       togglePrivacy: () => set((state) => ({ isPrivacyActive: !state.isPrivacyActive })),
 

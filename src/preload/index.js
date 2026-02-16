@@ -32,7 +32,8 @@ const api = {
     close: () => ipcRenderer.invoke('project:close'),
     removeRecent: (path) => ipcRenderer.invoke('project:removeRecent', { path }),
     getManifest: () => ipcRenderer.invoke('project:getManifest'),
-    updateTree: (tree) => ipcRenderer.invoke('project:updateTree', { tree })
+    updateTree: (tree) => ipcRenderer.invoke('project:updateTree', { tree }),
+    search: ({ query }) => ipcRenderer.invoke('project:search', { query })
   },
 
   // Dialog operations
@@ -90,6 +91,7 @@ const api = {
   // Spell check operations (paragraph-level, incremental)
   spell: {
     checkParagraph: (text) => ipcRenderer.invoke('spell:checkParagraph', { text }),
+    checkWords: (words) => ipcRenderer.invoke('spell:checkWords', { words }),
     getSuggestions: (word) => ipcRenderer.invoke('spell:getSuggestions', { word }),
     addWord: (word) => ipcRenderer.invoke('spell:addWord', { word })
   }

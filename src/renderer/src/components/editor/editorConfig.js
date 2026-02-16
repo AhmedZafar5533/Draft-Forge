@@ -15,6 +15,7 @@ import FontSize from '../../extensions/FontSize'
 import FocusContext from '../../extensions/FocusContext'
 import ResizableImage from '../../extensions/ResizableImage'
 import { Search } from '../../extensions/Search'
+import { SpellHighlight } from '../../extensions/SpellHighlight'
 
 export const getEditorExtensions = () => [
   StarterKit,
@@ -26,6 +27,7 @@ export const getEditorExtensions = () => [
   FontSize,
   FocusContext,
   Search,
+  SpellHighlight,
   Link.configure({
     openOnClick: false,
     autolink: true,
@@ -40,3 +42,4 @@ export const getEditorExtensions = () => [
   TableHeader,
   TableCell
 ]
+

@@ -1,15 +1,18 @@
 /**
  * spellcheck.worker.js
  * Background worker for heavy text processing (splitting, hashing, diffing)
+ * Supports INCREMENTAL updates: only the changed paragraph is re-processed on edits.
  */
 
-const MAX_CHUNK_SIZE = 1000
+const MAX_CHUNK_SIZE = 2000
 
-// Document Registry: Map<documentId, { chunks, chunkMap, flatErrors, textLength }>
+// Document Registry: Map<documentId, { chunks, flatErrors, textLength }>
 const documents = new Map()
 
-// Content Cache: Map<hash, errors> (Shared across all documents and sessions)
-const contentCache = new Map()
+// Word Cache (Global across all docs)
+const knownWords = new Set()
+const misspelledWords = new Set()
+const ignoredWords = new Set()
 
 /**
  * Fast deterministic hash for change detection
@@ -19,97 +22,114 @@ function hashContent(text) {
     let hash = 0
     for (let i = 0; i < text.length; i++) {
         hash = ((hash << 5) - hash) + text.charCodeAt(i)
-        hash |= 0 // Convert to 32-bit integer
+        hash |= 0
     }
     return text.length + '-' + hash.toString(36)
 }
 
 /**
- * Split document into logical chunks (paragraphs/lines)
+ * Split document into logical chunks (paragraphs)
  */
 function splitIntoChunks(text) {
     if (!text) return []
 
     const result = []
     let currentIndex = 0
+    const len = text.length
 
-    while (currentIndex < text.length) {
-        let limit = Math.min(currentIndex + MAX_CHUNK_SIZE, text.length)
+    while (currentIndex < len) {
+        let limit = Math.min(currentIndex + MAX_CHUNK_SIZE, len)
+        let splitIndex = -1
 
-        // Prioritize newlines for natural paragraph breaks
         let nextNewline = text.indexOf('\n', currentIndex)
         if (nextNewline !== -1 && nextNewline < limit) {
-            const chunkText = text.slice(currentIndex, nextNewline + 1)
-            result.push({
-                id: result.length,
-                text: chunkText,
-                hash: hashContent(chunkText),
-                startOffset: currentIndex
-            })
-            currentIndex = nextNewline + 1
-            continue
-        }
-
-        // Fallback to spaces for word boundaries (if paragraph is gigantic)
-        if (limit < text.length) {
-            let lastSpace = text.lastIndexOf(' ', limit)
-            if (lastSpace > currentIndex) {
-                const chunkText = text.slice(currentIndex, lastSpace + 1)
-                result.push({
-                    id: result.length,
-                    text: chunkText,
-                    hash: hashContent(chunkText),
-                    startOffset: currentIndex
-                })
-                currentIndex = lastSpace + 1
-                continue
+            splitIndex = nextNewline + 1
+        } else {
+            if (limit < len) {
+                let lastSpace = text.lastIndexOf(' ', limit)
+                if (lastSpace > currentIndex) {
+                    splitIndex = lastSpace + 1
+                }
             }
         }
 
-        // Cut at limit as fallback
-        const chunkText = text.slice(currentIndex, limit)
+        if (splitIndex === -1) {
+            splitIndex = limit
+        }
+
+        const chunkText = text.slice(currentIndex, splitIndex)
         result.push({
             id: result.length,
             text: chunkText,
             hash: hashContent(chunkText),
             startOffset: currentIndex
         })
-        currentIndex = limit
+        currentIndex = splitIndex
     }
 
     return result
 }
 
 /**
- * Rebuild flat error list from chunks
+ * Extract unique words from text that haven't been checked yet
  */
-function rebuildErrors(chunks) {
+function extractUnknownWords(text) {
+    if (!text) return []
+    const wordRegex = /[a-zA-Z]+(?:'[a-zA-Z]+)?/g
+    const unique = new Set()
+    let match
+
+    while ((match = wordRegex.exec(text)) !== null) {
+        const word = match[0]
+        if (knownWords.has(word) || misspelledWords.has(word) || ignoredWords.has(word)) {
+            continue
+        }
+        if (word.length < 2) continue
+        if (word === word.toUpperCase() && word.length <= 4) continue
+        unique.add(word)
+    }
+    return Array.from(unique)
+}
+
+/**
+ * Scan chunks and generate error list using cached word status
+ */
+function generateErrors(chunks) {
     const flatErrors = []
+    const wordRegex = /[a-zA-Z]+(?:'[a-zA-Z]+)?/g
 
     for (const chunk of chunks) {
-        if (!chunk.errors) continue
+        if (!chunk.text) continue
 
-        for (const error of chunk.errors) {
-            const globalStart = chunk.startOffset + error.localIndex
+        let match
+        wordRegex.lastIndex = 0
 
-            flatErrors.push({
-                word: error.word,
-                localIndex: error.localIndex,
-                globalStart,
-                globalEnd: globalStart + error.length,
-                chunkId: chunk.id,
-                context: {
-                    before: chunk.text.slice(Math.max(0, error.localIndex - 20), error.localIndex),
-                    after: chunk.text.slice(
-                        error.localIndex + error.length,
-                        Math.min(chunk.text.length, error.localIndex + error.length + 20)
-                    )
-                }
-            })
+        while ((match = wordRegex.exec(chunk.text)) !== null) {
+            const word = match[0]
+            if (misspelledWords.has(word)) {
+                const localIndex = match.index
+                const globalStart = chunk.startOffset + localIndex
+
+                flatErrors.push({
+                    word,
+                    localIndex,
+                    globalStart,
+                    globalEnd: globalStart + word.length,
+                    chunkId: chunk.id,
+                    context: {
+                        before: chunk.text.slice(Math.max(0, localIndex - 20), localIndex),
+                        after: chunk.text.slice(
+                            localIndex + word.length,
+                            Math.min(chunk.text.length, localIndex + word.length + 20)
+                        )
+                    }
+                })
+            }
         }
     }
     return flatErrors
 }
+
 
 /**
  * Handle incoming messages
@@ -118,17 +138,22 @@ self.onmessage = (e) => {
     const { type, payload } = e.data
 
     switch (type) {
-        // Step 1: Process text, diff against cache, return chunks that need checking
         case 'PROCESS_DOCUMENT':
             handleProcessDocument(payload)
             break
 
-        // Step 2: Main thread sends scan results, update cache and commit
-        case 'UPDATE_RESULTS':
-            handleUpdateResults(payload)
+        case 'PROCESS_DOCUMENT_JSON':
+            handleProcessDocumentJSON(payload)
             break
 
-        // Step 3: Dictionary update requires refiltering
+        case 'UPDATE_PARAGRAPH':
+            handleUpdateParagraph(payload)
+            break
+
+        case 'CHECK_WORDS_RESULT':
+            handleCheckWordsResult(payload)
+            break
+
         case 'DICTIONARY_UPDATE':
             handleDictionaryUpdate(payload)
             break
@@ -139,197 +164,238 @@ self.onmessage = (e) => {
 
         case 'CLEAR_ALL':
             documents.clear()
-            contentCache.clear()
+            knownWords.clear()
+            misspelledWords.clear()
+            ignoredWords.clear()
             break
 
         case 'REFRESH_DOCUMENT':
-            handleRefreshDocument(payload)
+            if (documents.has(payload.documentId)) {
+                const doc = documents.get(payload.documentId)
+                const errors = generateErrors(doc.chunks)
+                doc.flatErrors = errors
+                self.postMessage({
+                    type: 'COMMIT',
+                    payload: { documentId: payload.documentId, errors }
+                })
+            }
             break
     }
 }
 
-function handleRefreshDocument({ documentId }) {
-    const doc = documents.get(documentId)
-    if (!doc) return
-
-    // Clear cache for all chunks in this document
-    for (const chunk of doc.chunks) {
-        contentCache.delete(chunk.hash)
-        chunk.errors = undefined
-    }
-
-    // Re-process like a new document
-    // We reconstruct the full text from chunks to pass to logic
-    // (Or we can just manually trigger the check flow)
-
-    // Easier: Just treat all chunks as needing check
-    const chunksToCheck = doc.chunks.map(chunk => ({
-        id: chunk.id,
-        text: chunk.text,
-        hash: chunk.hash
-    })).filter(c => c.text && c.text.trim())
-
-    if (chunksToCheck.length > 0) {
-        self.postMessage({
-            type: 'CHUNKS_TO_CHECK',
-            payload: {
-                documentId,
-                chunks: chunksToCheck,
-                totalChunks: doc.chunks.length
-            }
-        })
-    } else {
-        self.postMessage({
-            type: 'COMMIT',
-            payload: {
-                documentId,
-                errors: []
-            }
-        })
-    }
-}
-
+/**
+ * FULL document scan — used only on initial load / file switch
+ */
 function handleProcessDocument({ documentId, text }) {
     const newChunks = splitIntoChunks(text)
-    const cachedDoc = documents.get(documentId)
+    const uniqueUnknown = extractUnknownWords(text)
 
-    const chunksToCheck = []
-    const newChunkMap = new Map()
-
-    for (const chunk of newChunks) {
-        newChunkMap.set(chunk.id, chunk)
-
-        // 1. Check shared content cache (fastest)
-        if (contentCache.has(chunk.hash)) {
-            chunk.errors = contentCache.get(chunk.hash)
-            continue
-        }
-
-        // 2. Check previous document version (chunk diff)
-        const oldChunk = cachedDoc?.chunkMap?.get(chunk.id)
-        if (oldChunk && oldChunk.hash === chunk.hash && oldChunk.errors) {
-            chunk.errors = oldChunk.errors
-            // Update shared cache just in case
-            contentCache.set(chunk.hash, chunk.errors)
-            continue
-        }
-
-        // 3. Needs checking
-        if (chunk.text && chunk.text.trim()) {
-            chunksToCheck.push({
-                id: chunk.id,
-                text: chunk.text,
-                hash: chunk.hash
-            })
-        } else {
-            chunk.errors = []
-        }
-    }
-
-    // Persist optimistic state
-    documents.set(documentId, {
+    const docState = {
         chunks: newChunks,
-        chunkMap: newChunkMap,
-        flatErrors: rebuildErrors(newChunks), // Preliminary errors (mixed state)
+        flatErrors: [],
         textLength: text.length
-    })
+    }
+    documents.set(documentId, docState)
 
-    // Reply to main thread
-    if (chunksToCheck.length > 0) {
+    if (uniqueUnknown.length > 0) {
         self.postMessage({
-            type: 'CHUNKS_TO_CHECK',
-            payload: {
-                documentId,
-                chunks: chunksToCheck,
-                totalChunks: newChunks.length
-            }
+            type: 'CHECK_WORDS',
+            payload: { documentId, words: uniqueUnknown }
         })
     } else {
-        // Nothing to check, everything cached
+        const errors = generateErrors(newChunks)
+        docState.flatErrors = errors
         self.postMessage({
             type: 'COMMIT',
-            payload: {
-                documentId,
-                errors: rebuildErrors(newChunks)
-            }
+            payload: { documentId, errors }
         })
     }
 }
 
-function handleUpdateResults({ documentId, results }) {
+/**
+ * Extract plain text from ProseMirror JSON structure.
+ * Mirrors Grammar sidebar's extractText — runs OFF the main thread in the worker.
+ * Uses Array.map + join (fast in V8) instead of ProseMirror's textBetween (string += concat).
+ */
+const TEXTBLOCK_TYPES = new Set(['paragraph', 'heading', 'codeBlock', 'title', 'subheading'])
+
+function extractTextFromJSON(node) {
+    if (!node) return ''
+    if (typeof node === 'string') return node
+    if (node.text) return node.text
+    if (node.type === 'hardBreak') return '\n'
+
+    if (!node.content || !Array.isArray(node.content) || node.content.length === 0) {
+        return ''
+    }
+
+    const childTexts = node.content.map(extractTextFromJSON).filter(t => t !== '')
+
+    // Text blocks (paragraph, heading) — join inline children directly
+    // Container blocks (doc, list, blockquote) — join with newlines
+    if (TEXTBLOCK_TYPES.has(node.type)) {
+        return childTexts.join('')
+    } else {
+        return childTexts.join('\n')
+    }
+}
+
+/**
+ * Process document from JSON — text extraction happens HERE (off main thread)
+ * instead of on the main thread via editor.getText()
+ */
+function handleProcessDocumentJSON({ documentId, json }) {
+    const text = extractTextFromJSON(json)
+    handleProcessDocument({ documentId, text })
+}
+
+/**
+ * INCREMENTAL update — used on every edit
+ * Only processes the changed paragraph, not the entire document.
+ * 
+ * paragraphText: plain text of the changed paragraph
+ * paragraphOffset: character offset of the paragraph start within the full document
+ * fullLength: full document text length (for adjusting subsequent chunk offsets)
+ */
+function handleUpdateParagraph({ documentId, paragraphText, paragraphOffset, fullLength }) {
     const doc = documents.get(documentId)
-    // If document was discarded or replaced during scan, ignore results
-    if (!doc) return
+    if (!doc) {
+        // No prior state — fall back to full scan approach
+        // The service should call PROCESS_DOCUMENT instead
+        return
+    }
 
-    let changes = false
+    // 1. Find which chunk(s) overlap the changed region
+    const paragraphEnd = paragraphOffset + paragraphText.length
+    const oldChunks = doc.chunks
 
-    for (const { chunkId, hash, errors } of results) {
-        // Update shared cache
-        contentCache.set(hash, errors)
-
-        // Update document chunk if it still matches
-        const chunk = doc.chunkMap.get(chunkId)
-        if (chunk && chunk.hash === hash) {
-            chunk.errors = errors
-            changes = true
+    // Find the range of chunks that are fully or partially covered
+    let firstIdx = -1
+    let lastIdx = -1
+    for (let i = 0; i < oldChunks.length; i++) {
+        const c = oldChunks[i]
+        const cEnd = c.startOffset + c.text.length
+        if (firstIdx === -1 && cEnd > paragraphOffset) {
+            firstIdx = i
+        }
+        if (c.startOffset < paragraphEnd) {
+            lastIdx = i
         }
     }
 
-    if (changes) {
-        // Rebuild flat errors
-        doc.flatErrors = rebuildErrors(doc.chunks)
+    if (firstIdx === -1) {
+        // Paragraph is beyond all existing chunks (text was appended)
+        firstIdx = oldChunks.length
+        lastIdx = oldChunks.length - 1
+    }
 
+    // 2. Calculate the old length of the region these chunks covered
+    const oldRegionStart = firstIdx < oldChunks.length ? oldChunks[firstIdx].startOffset : paragraphOffset
+    let oldRegionEnd = oldRegionStart
+    if (lastIdx >= 0 && lastIdx < oldChunks.length) {
+        const lc = oldChunks[lastIdx]
+        oldRegionEnd = lc.startOffset + lc.text.length
+    }
+    const oldRegionLength = oldRegionEnd - oldRegionStart
+
+    // 3. Build the replacement chunk for the changed paragraph
+    // The new chunk text spans from oldRegionStart to the new end.
+    // But we only have the changed paragraph text; the region before paragraphOffset 
+    // and after paragraphEnd within the old chunks also needs to be included.
+    let preamble = ''
+    if (oldRegionStart < paragraphOffset && firstIdx < oldChunks.length) {
+        preamble = oldChunks[firstIdx].text.slice(0, paragraphOffset - oldRegionStart)
+    }
+    let postamble = ''
+    if (lastIdx >= 0 && lastIdx < oldChunks.length) {
+        const lc = oldChunks[lastIdx]
+        const lcEnd = lc.startOffset + lc.text.length
+        if (paragraphEnd < lcEnd) {
+            postamble = lc.text.slice(paragraphEnd - lc.startOffset)
+        }
+    }
+
+    const newRegionText = preamble + paragraphText + postamble
+    const newRegionLength = newRegionText.length
+    const delta = newRegionLength - oldRegionLength
+
+    // 4. Build new chunk(s) for this region
+    const newRegionChunks = splitIntoChunks(newRegionText)
+    // Adjust offsets: splitIntoChunks starts at 0, but these start at oldRegionStart
+    for (const c of newRegionChunks) {
+        c.startOffset += oldRegionStart
+    }
+
+    // 5. Rebuild the chunks array:
+    //    [before firstIdx] + [newRegionChunks] + [after lastIdx, with shifted offsets]
+    const before = oldChunks.slice(0, firstIdx)
+    const after = oldChunks.slice(lastIdx + 1).map(c => ({
+        ...c,
+        startOffset: c.startOffset + delta
+    }))
+
+    const allChunks = [...before, ...newRegionChunks, ...after]
+    // Re-index chunk ids
+    for (let i = 0; i < allChunks.length; i++) {
+        allChunks[i].id = i
+    }
+
+    doc.chunks = allChunks
+    doc.textLength = fullLength
+
+    // 6. Check for unknown words in just the changed text
+    const unknowns = extractUnknownWords(paragraphText)
+
+    if (unknowns.length > 0) {
+        // Need to check these new words first
+        self.postMessage({
+            type: 'CHECK_WORDS',
+            payload: { documentId, words: unknowns }
+        })
+    } else {
+        // All words known — regenerate errors from cache immediately
+        const errors = generateErrors(allChunks)
+        doc.flatErrors = errors
         self.postMessage({
             type: 'COMMIT',
-            payload: {
-                documentId,
-                errors: doc.flatErrors
-            }
+            payload: { documentId, errors }
         })
     }
+}
+
+function handleCheckWordsResult({ documentId, misspelled, checkedWords }) {
+    const doc = documents.get(documentId)
+    if (!doc) return
+
+    const badSet = new Set(misspelled)
+    for (const word of checkedWords) {
+        if (badSet.has(word)) {
+            misspelledWords.add(word)
+        } else {
+            knownWords.add(word)
+        }
+    }
+
+    const errors = generateErrors(doc.chunks)
+    doc.flatErrors = errors
+
+    self.postMessage({
+        type: 'COMMIT',
+        payload: { documentId, errors }
+    })
 }
 
 function handleDictionaryUpdate({ word }) {
-    const lowerWord = word.toLowerCase()
-    let impactedDocs = []
+    misspelledWords.delete(word)
+    knownWords.add(word)
 
-    // 1. Filter shared cache
-    for (const [hash, errors] of contentCache) {
-        if (!errors) continue
-        const filtered = errors.filter(e => e.word.toLowerCase() !== lowerWord)
-        if (filtered.length !== errors.length) {
-            contentCache.set(hash, filtered)
-        }
-    }
-
-    // 2. Filter document chunks and rebuild
     for (const [docId, doc] of documents) {
-        let docChanged = false
-        for (const chunk of doc.chunks) {
-            if (!chunk.errors) continue
+        const errors = generateErrors(doc.chunks)
+        doc.flatErrors = errors
 
-            const originalLen = chunk.errors.length
-            chunk.errors = chunk.errors.filter(e => e.word.toLowerCase() !== lowerWord)
-
-            if (chunk.errors.length !== originalLen) {
-                docChanged = true
-            }
-        }
-
-        if (docChanged) {
-            doc.flatErrors = rebuildErrors(doc.chunks)
-            impactedDocs.push({
-                documentId: docId,
-                errors: doc.flatErrors
-            })
-        }
-    }
-
-    // 3. Notify main thread of multiple updates
-    if (impactedDocs.length > 0) {
         self.postMessage({
-            type: 'BATCH_COMMIT',
-            payload: impactedDocs
+            type: 'COMMIT',
+            payload: { documentId: docId, errors }
         })
     }
 }

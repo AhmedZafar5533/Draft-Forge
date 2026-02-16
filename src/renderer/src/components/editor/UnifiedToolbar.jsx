@@ -172,6 +172,8 @@ const UnifiedToolbar = ({ editor }) => {
     isSpellCheckSidebarOpen,
     toggleGrammarSidebar,
     isGrammarSidebarOpen,
+    toggleSearchSidebar,
+    isSearchSidebarOpen,
 
     openFileSearch,
     toggleShortcutsModal,
@@ -410,12 +412,13 @@ const UnifiedToolbar = ({ editor }) => {
       <Divider />
 
       {/* Utilities */}
+
       <LabeledButton
         icon={Search}
-        label="Search"
-        onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', altKey: true }))}
-        title="Find"
-        desc="Find in Document (Alt+F)"
+        label="Search All"
+        onClick={toggleSearchSidebar}
+        title="Project Search"
+        desc="Find in all files (Ctrl+Shift+F)"
       />
       <LabeledButton
         icon={FileText}
@@ -495,6 +498,7 @@ const UnifiedToolbar = ({ editor }) => {
   const renderEditorTab = () => (
     <div className="flex items-center gap-2 flex-wrap w-full px-1">
       {/* History */}
+      {/* History */}
       <div className="flex items-center gap-0.5 p-1 bg-gray-50 dark:bg-neutral-800/50 rounded-lg border border-gray-200 dark:border-neutral-700 shadow-sm">
         <IconButton
           icon={Undo}
@@ -519,6 +523,12 @@ const UnifiedToolbar = ({ editor }) => {
           }}
           isActive={isSnapshotSidebarOpen || !!activeSnapshot}
           title="Version History"
+          size={16}
+        />
+        <IconButton
+          icon={Search}
+          onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', altKey: true }))}
+          title="Find in Document (Alt+F)"
           size={16}
         />
       </div>

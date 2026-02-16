@@ -29,6 +29,15 @@ export const createFileSystemSlice = (set, get) => ({
 
   selectedItemId: null,
 
+  // Tab Actions
+  setActiveTabId: (id) => set({ activeTabId: id }),
+  addOpenTab: (id) =>
+    set((state) => ({
+      openTabs: state.openTabs.includes(id) ? state.openTabs : [...state.openTabs, id],
+      activeTabId: id,
+      selectedItemId: id // Sync selection too
+    })),
+
   // Inline Creation State
   creationState: {
     parentId: null,

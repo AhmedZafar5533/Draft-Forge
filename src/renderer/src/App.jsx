@@ -6,6 +6,7 @@ const DeleteConfirmationModal = lazy(() => import('./components/ui/DeleteConfirm
 const ExportModal = lazy(() => import('./components/modals/ExportModal'))
 const WelcomeScreen = lazy(() => import('./components/WelcomeScreen'))
 
+
 import Binder from './components/layout/Binder'
 import StoryBible from './components/layout/StoryBible'
 
@@ -13,6 +14,7 @@ const VersionHistorySidebar = lazy(() => import('./components/layout/VersionHist
 const SpellCheckSidebar = lazy(() => import('./components/layout/SpellCheckSidebar'))
 const GrammarSidebar = lazy(() => import('./components/layout/GrammarSidebar'))
 import StatusBar from './components/layout/StatusBar'
+const SearchSidebar = lazy(() => import('./components/layout/SearchSidebar'))
 
 // Lazy Load Editor Components
 const UnifiedToolbar = lazy(() => import('./components/editor/UnifiedToolbar'))
@@ -50,9 +52,11 @@ const App = () => {
     isSnapshotSidebarOpen,
     isSpellCheckSidebarOpen,
     isGrammarSidebarOpen,
+    isSearchSidebarOpen,
 
     toggleFileSearch,
     closeFileSearch,
+    toggleSearchSidebar,
     toggleFocusMode,
     toggleTypewriterMode,
     toggleBinder,
@@ -113,10 +117,17 @@ const App = () => {
         e.preventDefault()
         toggleBinder()
       }
+
+      // Project Search: Ctrl+Shift+F (KeyF)
+      if (isCtrl && isShift && code === 'KeyF') {
+        e.preventDefault()
+        e.stopPropagation()
+        toggleSearchSidebar()
+      }
     }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [toggleFileSearch, openCreateProjectModal, openProjectWithDialog, toggleFocusMode, toggleTypewriterMode, toggleBinder])
+    window.addEventListener('keydown', handleKeyDown, true) // Capture phase
+    return () => window.removeEventListener('keydown', handleKeyDown, true)
+  }, [toggleFileSearch, openCreateProjectModal, openProjectWithDialog, toggleFocusMode, toggleTypewriterMode, toggleBinder, toggleSearchSidebar])
 
   // Editor references for toolbar
   const [leftEditor, setLeftEditor] = useState(null)
@@ -296,6 +307,8 @@ const App = () => {
           <SpellCheckSidebar />
         ) : isGrammarSidebarOpen ? (
           <GrammarSidebar />
+        ) : isSearchSidebarOpen ? (
+          <SearchSidebar />
         ) : isSnapshotSidebarOpen ? (
           <VersionHistorySidebar />
         ) : (

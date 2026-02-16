@@ -11,6 +11,7 @@ const SHORTCUTS = {
     ],
     'Editor': [
         { keys: ['Ctrl', 'F'], description: 'Find in Document' },
+        { keys: ['Ctrl', 'Shift', 'F'], description: 'Project Search' },
         { keys: ['Alt', 'F'], description: 'Toggle Find Widget' },
         { keys: ['Enter'], description: 'Find Next (when searching)' },
         { keys: ['Shift', 'Enter'], description: 'Find Previous (when searching)' },

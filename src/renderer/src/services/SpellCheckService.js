@@ -53,8 +53,8 @@ class SpellCheckService {
         const { type, payload } = e.data
 
         switch (type) {
-            case 'CHUNKS_TO_CHECK':
-                this._handleChunksToCheck(payload)
+            case 'CHECK_WORDS':
+                this._handleCheckWords(payload)
                 break
 
             case 'COMMIT':
@@ -101,56 +101,31 @@ class SpellCheckService {
     }
 
     /**
-     * Process chunks via IPC
+     * Handle batch word check request from worker
      */
-    async _handleChunksToCheck({ documentId, chunks, totalChunks }) {
+    async _handleCheckWords({ documentId, words }) {
         const controller = this.abortControllers.get(documentId)
         if (!controller || controller.signal.aborted) return
 
-        // Process in batches
-        const results = []
+        try {
+            // Batch IPC call - check all unique words at once
+            const misspelled = await window.api.spell.checkWords(words)
 
-        for (let i = 0; i < chunks.length; i += BATCH_SIZE) {
-            if (controller.signal.aborted) break
+            if (controller.signal.aborted) return
 
-            const batch = chunks.slice(i, i + BATCH_SIZE)
-
-            // Parallel IPC
-            const batchResults = await Promise.all(
-                batch.map(async (chunk) => {
-                    try {
-                        const errors = await window.api.spell.checkParagraph(chunk.text)
-                        return {
-                            chunkId: chunk.id,
-                            hash: chunk.hash,
-                            errors: errors || []
-                        }
-                    } catch (e) {
-                        console.error('[SpellCheckService] Chunk check error:', e)
-                        return {
-                            chunkId: chunk.id,
-                            hash: chunk.hash,
-                            errors: []
-                        }
-                    }
-                })
-            )
-
-            if (controller.signal.aborted) break
-
-            // Send batch results to worker immediately
+            // Return results to worker
             this.worker.postMessage({
-                type: 'UPDATE_RESULTS',
+                type: 'CHECK_WORDS_RESULT',
                 payload: {
                     documentId,
-                    results: batchResults
+                    misspelled: misspelled || [], // Words confirmed as misspelled
+                    checkedWords: words          // The original list we checked
                 }
             })
-
-            // Brief yield to keep main thread responsive
-            if (i + BATCH_SIZE < chunks.length) {
-                await new Promise(resolve => setTimeout(resolve, BATCH_DELAY_MS))
-            }
+        } catch (e) {
+            console.error('[SpellCheckService] Word check error:', e)
+            // On error, we could retry or just ignore. 
+            // Worker will likely re-request on next edit.
         }
     }
 
@@ -179,23 +154,13 @@ class SpellCheckService {
      * Emit update to subscribers (throttled)
      */
     _emit(documentId) {
-        // If final update (not loading), emit immediately and clear throttle
-        const isLoading = this.loadingState.get(documentId) || false
-
-        if (!isLoading) {
-            const timer = this._emitThrottleTimers.get(documentId)
-            if (timer) clearTimeout(timer)
-            this._emitNow(documentId)
-            return
-        }
-
-        // If loading, throttle updates to max 2Hz
+        // Throttle ALL updates to max ~3Hz to prevent rapid sidebar re-renders
         if (this._emitThrottleTimers.has(documentId)) return
 
         const timer = setTimeout(() => {
             this._emitThrottleTimers.delete(documentId)
             this._emitNow(documentId)
-        }, 500)
+        }, 300)
 
         this._emitThrottleTimers.set(documentId, timer)
     }
@@ -275,6 +240,76 @@ class SpellCheckService {
             type: 'PROCESS_DOCUMENT',
             payload: { documentId, text }
         })
+    }
+
+    /**
+     * Incremental update — send only the changed paragraph to the worker.
+     * Used on every edit instead of re-processing the full document.
+     */
+    updateParagraph(documentId, paragraphText, paragraphOffset, fullLength) {
+        if (!documentId) return
+
+        // If we have no prior state for this doc, fall back to full scan
+        if (!this.documents.has(documentId)) {
+            // We need full text for first scan — caller should use updateDocument
+            return
+        }
+
+        // Cancel any pending full-document debounce
+        const existingTimer = this.debounceTimers.get(documentId)
+        if (existingTimer) {
+            clearTimeout(existingTimer)
+            this.debounceTimers.delete(documentId)
+        }
+        if (this._pendingTexts) {
+            this._pendingTexts.delete(documentId)
+        }
+
+        // Ensure abort controller exists
+        if (!this.abortControllers.has(documentId)) {
+            this.abortControllers.set(documentId, new AbortController())
+        }
+
+        this.worker.postMessage({
+            type: 'UPDATE_PARAGRAPH',
+            payload: {
+                documentId,
+                paragraphText,
+                paragraphOffset,
+                fullLength
+            }
+        })
+    }
+
+    /**
+     * JSON-based document update — main thread only calls getJSON() (fast, no string concat).
+     * Text extraction from JSON happens in the WORKER (off main thread).
+     */
+    updateDocumentJSON(documentId, json) {
+        if (!documentId || !json) return
+
+        const existingTimer = this.debounceTimers.get(documentId)
+        if (existingTimer) clearTimeout(existingTimer)
+
+        const timer = setTimeout(() => {
+            this.debounceTimers.delete(documentId)
+
+            const existingController = this.abortControllers.get(documentId)
+            if (existingController) existingController.abort()
+
+            const abortController = new AbortController()
+            this.abortControllers.set(documentId, abortController)
+
+            this.loadingState.set(documentId, true)
+            this._emit(documentId)
+
+            this.worker.postMessage({
+                type: 'PROCESS_DOCUMENT_JSON',
+                payload: { documentId, json }
+            })
+        }, DEBOUNCE_MS)
+
+        this.debounceTimers.set(documentId, timer)
     }
 
     async addWordToDictionary(word) {
