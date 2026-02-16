@@ -5,16 +5,28 @@ import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin()]
+    plugins: [externalizeDepsPlugin()],
+    build: {
+      sourcemap: false, // <--- ADD THIS LINE
+      minify: 'esbuild' // Ensures code is minified
+    }
   },
   preload: {
-    plugins: [externalizeDepsPlugin()]
+    plugins: [externalizeDepsPlugin()],
+    build: {
+      sourcemap: false, // <--- ADD THIS LINE
+      minify: 'esbuild' // Ensures code is minified
+    }
   },
   renderer: {
     resolve: {
       alias: {
         '@renderer': resolve('src/renderer/src')
       }
+    },
+    build: {
+      sourcemap: false, // <--- ADD THIS LINE
+      minify: 'esbuild' // Ensures code is minified
     },
 
     plugins: [react(), tailwindcss()]

@@ -1,21 +1,32 @@
 # Electron Builder Config - Optimized for size & production
-appId: com.electron.app
-productName: my-zen-app
+appId: com.example.myzenapp
+productName: My Zen App
 
 # Where resources (icons, etc.) live
 directories:
-  buildResources: build
+  buildResources: resources
+  output: dist
 
 # Files to include/exclude
 files:
-  # Include only build output + essential resources
-  - dist/**               # Your compiled Vite + Electron code
-  - resources/**          # assets like images/fonts
+  # 1. Copy the build output (from 'out' because you use electron-vite)
+  - from: out
+    to: out
+    filter:
+      - "**/*"
+      - "!**/*.map"           # CRITICAL: Excludes source maps (saves ~80MB)
+      - "!**/*.d.ts"          # Excludes Typescript defs
+
+  # 2. Include resources (icons, images)
+  - from: resources
+    to: resources
+
+  # 3. Include package.json (required for main entry point)
   - package.json
 
-  # Exclude dev/source files
+  # 4. Global exclusions (Strip bloat from node_modules)
   - '!**/.vscode/**'
-  - '!**/*.map'           # remove source maps
+  - '!**/*.map'
   - '!**/*.ts'
   - '!**/*.tsx'
   - '!**/*.md'
@@ -23,66 +34,63 @@ files:
   - '!**/node_modules/**/test/**'
   - '!**/node_modules/**/tests/**'
   - '!**/node_modules/**/docs/**'
+  - '!**/node_modules/**/example/**'
+  - '!**/node_modules/**/examples/**'
   - '!src/**'
   - '!electron.vite.config.{js,ts,mjs,cjs}'
   - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
-  - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
+  - '!{.env,.env.*,.npmrc,pnpm-lock.yaml,tailwind.config.js,postcss.config.js}'
 
-# ASAR packaging
+# ASAR packaging (Compresses code)
 asar: true
 asarUnpack:
-  - '**/*.node'       # unpack only native Node modules if needed
+  - '**/*.node'       # Unpack native modules (like simple-spellchecker)
 
 # Windows build
 win:
-  executableName: my-zen-app
+  target: nsis
+  icon: resources/icon.png
+  executableName: My Zen App
 
 # NSIS installer settings
 nsis:
-  artifactName: ${name}-${version}-setup.${ext}
+  artifactName: ${productName}-${version}-setup.${ext}
   shortcutName: ${productName}
   uninstallDisplayName: ${productName}
   createDesktopShortcut: always
-  oneClick: true
+  createStartMenuShortcut: true
+  oneClick: false
   perMachine: false
   allowElevation: false
   differentialPackage: true
 
 # macOS build
 mac:
+  target: dmg
+  icon: resources/icon.icns
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
-    NSCameraUsageDescription: Application requests access to the device's camera.
-    NSMicrophoneUsageDescription: Application requests access to the device's microphone.
     NSDocumentsFolderUsageDescription: Application requests access to the user's Documents folder.
-    NSDownloadsFolderUsageDescription: Application requests access to the user's Downloads folder.
   notarize: false
-
-# DMG artifact
-dmg:
-  artifactName: ${name}-${version}.${ext}
 
 # Linux build
 linux:
   target:
     - AppImage
     - deb
-  maintainer: electronjs.org
+  maintainer: example.com
   category: Utility
-
-# AppImage artifact
-appImage:
-  artifactName: ${name}-${version}.${ext}
+  icon: resources/icon.png
 
 # Build optimizations
-npmRebuild: false           # Don't rebuild node_modules unnecessarily
-compression: maximum        # Max compression for installer
+npmRebuild: false         # Don't rebuild node_modules unnecessarily
+compression: maximum      # Max compression for installer
 
 # Publish configuration (auto-update server)
 publish:
   provider: generic
   url: https://example.com/auto-updates
 
-# Only include English locale to reduce Chromium size
+# Only include English locale to reduce Chromium size (~40MB saving)
 electronLanguages:
   - en-US
