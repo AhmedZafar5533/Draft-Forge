@@ -1,9 +1,51 @@
 import React from 'react'
-import { CheckCircle, Lock, ShieldCheck } from 'lucide-react'
+import { CheckCircle, Lock, ShieldCheck, Cloud, CloudOff, RefreshCw, AlertCircle } from 'lucide-react'
 import { useStore } from '../../store/store'
 
 const StatusBar = () => {
-  const { wordCount, isPrivacyActive, togglePrivacy } = useStore()
+  const { wordCount, isPrivacyActive, togglePrivacy, syncStatus, isAuth } = useStore()
+
+  const renderSyncStatus = () => {
+    if (!isAuth) {
+      return (
+        <>
+          <span>Offline</span>
+          <CloudOff size={14} />
+        </>
+      )
+    }
+
+    switch (syncStatus) {
+      case 'syncing':
+        return (
+          <>
+            <span>Syncing...</span>
+            <RefreshCw size={14} className="animate-spin" />
+          </>
+        )
+      case 'success':
+        return (
+          <>
+            <span>Synced</span>
+            <CheckCircle size={14} className="text-emerald-500" />
+          </>
+        )
+      case 'error':
+        return (
+          <>
+            <span>Sync Error</span>
+            <AlertCircle size={14} className="text-red-500" />
+          </>
+        )
+      default:
+        return (
+          <>
+            <span>Connected</span>
+            <Cloud size={14} className="text-blue-500" />
+          </>
+        )
+    }
+  }
 
   return (
     <footer className="h-12 border-t border-gray-200 dark:border-neutral-700 flex items-center justify-between px-6 text-xs bg-[#FAFAFA] dark:bg-neutral-800">
@@ -17,8 +59,7 @@ const StatusBar = () => {
 
       {/* Center - Sync Status */}
       <div className="flex items-center gap-2 text-gray-400 dark:text-neutral-500">
-        <span>Synced to Google Drive</span>
-        <CheckCircle size={14} className="text-emerald-500" />
+        {renderSyncStatus()}
       </div>
 
       {/* Right - Human-Only Toggle */}

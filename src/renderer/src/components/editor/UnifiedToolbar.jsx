@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef } from 'react'
+import React, { useState, useCallback, useRef, useEffect } from 'react'
 import {
   Bold,
   Italic,
@@ -43,7 +43,11 @@ import {
   SpellCheck,
   BookOpen,
 
-  TextQuote // For Block Quote
+  TextQuote, // For Block Quote
+  Cloud,
+  CloudOff,
+  RefreshCw,
+  LogOut
 } from 'lucide-react'
 import LinkModal from '../ui/LinkModal'
 import SearchableDropdown from '../ui/SearchableDropdown'
@@ -325,6 +329,58 @@ const UnifiedToolbar = ({ editor }) => {
     [editor]
   )
 
+
+  // Cloud Sync Logic
+  const { syncStatus, isAuth, setSyncStatus, setIsAuth, addNotification } = useStore()
+
+  // Initial Auth Check & Listener
+  useEffect(() => {
+    // Check status
+    window.api.auth.status().then(setIsAuth)
+
+    // Listen for auth success from main process
+    const removeListener = window.electron.ipcRenderer.on('auth:success', (event, profile) => {
+      setIsAuth(true)
+      addNotification('success', `Successfully authenticated as ${profile.email || 'User'}`)
+      handleCloudSync() // Auto-sync on success
+    })
+
+    return () => {
+      removeListener()
+    }
+  }, [])
+
+  const handleCloudSync = async () => {
+    if (!isAuth) {
+      const result = await window.api.auth.google()
+      if (result.success) {
+        setIsAuth(true)
+        // Auto-sync after auth?
+        handleCloudSync()
+      }
+    } else {
+
+      // Sync Now
+      setSyncStatus('syncing')
+      const result = await window.api.sync.now()
+      if (result.status === 'success') {
+        setSyncStatus('success')
+        addNotification('success', 'Project synced to Google Drive')
+      } else {
+        setSyncStatus('error')
+        addNotification('error', `Sync failed: ${result.message}`)
+      }
+      setTimeout(() => setSyncStatus('idle'), 3000)
+    }
+  }
+
+  const handleLogout = async () => {
+    await window.api.auth.logout()
+    setIsAuth(false)
+    setSyncStatus('idle')
+    addNotification('info', 'Disconnected from Google Drive')
+  }
+
   // PROJECT TAB - Project management + file creation
   const renderProjectTab = () => (
     <div className="flex items-center gap-1 flex-wrap">
@@ -441,12 +497,36 @@ const UnifiedToolbar = ({ editor }) => {
         title="Export"
         desc="Convert to PDF/Word"
       />
+      <div className="w-px h-6 bg-gray-200 dark:bg-neutral-600 mx-1 self-center" />
+
+      <LabeledButton
+        icon={isAuth ? (syncStatus === 'syncing' ? RefreshCw : Cloud) : CloudOff}
+        label={isAuth ? (syncStatus === 'syncing' ? "Syncing..." : "Cloud Sync") : "Connect Drive"}
+        onClick={handleCloudSync}
+        className={syncStatus === 'syncing' ? "animate-spin-slow" : ""}
+        title={isAuth ? "Sync Now" : "Connect Google Drive"}
+        desc={isAuth ? "Push changes to Drive" : "Enable Cloud Sync"}
+      />
+
+      {/* Disconnect Button */}
+      {isAuth && (
+        <LabeledButton
+          icon={LogOut}
+          label="Disconnect"
+          onClick={handleLogout}
+          title="Disconnect Drive"
+          desc="Log out of Google Drive"
+        />
+      )}
+
       <Divider />
       <div className="flex items-center gap-1">
         <ThemeToggle />
       </div>
     </div>
   )
+
+
 
   // TOOLS TAB - Typewriter mode and other tools
   const renderToolsTab = () => (

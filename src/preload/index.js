@@ -94,6 +94,16 @@ const api = {
     checkWords: (words) => ipcRenderer.invoke('spell:checkWords', { words }),
     getSuggestions: (word) => ipcRenderer.invoke('spell:getSuggestions', { word }),
     addWord: (word) => ipcRenderer.invoke('spell:addWord', { word })
+  },
+
+  // Cloud Sync
+  auth: {
+    google: () => ipcRenderer.invoke('auth:google'),
+    status: () => ipcRenderer.invoke('auth:status'),
+    logout: () => ipcRenderer.invoke('auth:logout')
+  },
+  sync: {
+    now: () => ipcRenderer.invoke('sync:now')
   }
 
 }

@@ -1,4 +1,5 @@
-// Force Rebuild 2
+// Force Rebuild 3
+import 'dotenv/config'
 import { app, shell, BrowserWindow, ipcMain, dialog, protocol, net } from 'electron'
 import { join, basename } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
@@ -18,6 +19,7 @@ import snapshotManager from './services/snapshotManager.js'
 import { exportFilesToDocx } from './services/docxService.js'
 import { writeFileSync } from 'fs'
 import SpellChecker from 'simple-spellchecker'
+import SyncManager from './services/SyncManager.js'
 
 // Store current project path in memory
 let currentProjectPath = null
@@ -159,19 +161,69 @@ const onWatcherUpdate = ({ type, filePath, projectPath }) => {
   }
 }
 
+// This method will be called when Electron has finished
+// initialization and is ready to create browser windows.
+// Some APIs can only be used after this event occurs.
+app.whenReady().then(() => {
+  // Set app user model id for windows
+  electronApp.setAppUserModelId('com.electron')
+
+  // Default open or close DevTools by F12 in development
+  // and ignore CommandOrControl + R in production.
+  // see https://github.com/alex8088/electron-toolkit/tree/master/packages/utils
+  app.on('browser-window-created', (_, window) => {
+    optimizer.watchWindowShortcuts(window)
+  })
+
+  // IPC and other initializations
+  initDatabase()
+  initSpellChecker()
+  registerIPCHandlers()
+  SyncManager.init() // Initialize Sync Manager
+
+  createWindow()
+
+  app.on('activate', function () {
+    // On macOS it's common to re-create a window in the app when the
+    // dock icon is clicked and there are no other windows open.
+    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  })
+})
+
+// Quit when all windows are closed, except on macOS. There, it's common
+// for applications and their menu bar to stay active until the user quits
+// explicitly with Cmd + Q.
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') {
+    app.quit()
+  }
+})
+
+// In this file you can include the rest of your app's specific main process
+// code. You can also put them in separate files and require them here.
+
 // Register IPC handlers
 function registerIPCHandlers() {
+  const safeHandle = (channel, handler) => {
+    try {
+      ipcMain.removeHandler(channel)
+    } catch (e) {
+      // Ignore
+    }
+    ipcMain.handle(channel, handler)
+  }
+
   // ============================================
   // PROJECT HANDLERS
   // ============================================
 
   // Get recent projects
-  ipcMain.handle('project:getRecent', async () => {
+  safeHandle('project:getRecent', async () => {
     return getRecentProjects()
   })
 
   // Create new project
-  ipcMain.handle('project:create', async (event, { path, name }) => {
+  safeHandle('project:create', async (event, { path, name }) => {
     const result = fileManager.createProject(path, name)
     if (result.success) {
       currentProjectPath = path
@@ -179,12 +231,13 @@ function registerIPCHandlers() {
       addRecentProject(name, path)
       startWatcher(path, onWatcherUpdate)
       await loadCustomWords() // Load custom dictionary for this project
+      SyncManager.setCurrentProject(path)
     }
     return result
   })
 
   // Open existing project
-  ipcMain.handle('project:open', async (event, { path }) => {
+  safeHandle('project:open', async (event, { path }) => {
     const result = fileManager.openProject(path)
     if (result.success) {
       currentProjectPath = path
@@ -192,12 +245,13 @@ function registerIPCHandlers() {
       addRecentProject(result.manifest.name, path)
       startWatcher(path, onWatcherUpdate)
       await loadCustomWords() // Load custom dictionary for this project
+      SyncManager.setCurrentProject(path)
     }
     return result
   })
 
   // Save project manifest
-  ipcMain.handle('project:save', async () => {
+  safeHandle('project:save', async () => {
     if (!currentProjectPath || !currentManifest) {
       return { success: false, error: 'No project loaded' }
     }
@@ -205,15 +259,16 @@ function registerIPCHandlers() {
   })
 
   // Close project
-  ipcMain.handle('project:close', async () => {
+  safeHandle('project:close', async () => {
     currentProjectPath = null
     currentManifest = null
     stopWatcher()
+    SyncManager.setCurrentProject(null)
     return { success: true }
   })
 
   // Show folder picker dialog
-  ipcMain.handle('dialog:showOpenFolder', async () => {
+  safeHandle('dialog:showOpenFolder', async () => {
     const result = await dialog.showOpenDialog({
       properties: ['openDirectory', 'createDirectory']
     })
@@ -221,7 +276,7 @@ function registerIPCHandlers() {
   })
 
   // Show save folder dialog (for new project)
-  ipcMain.handle('dialog:showSaveFolder', async (event, { defaultName }) => {
+  safeHandle('dialog:showSaveFolder', async (event, { defaultName }) => {
     const result = await dialog.showSaveDialog({
       title: 'Create New Project',
       defaultPath: defaultName || 'My Project',
@@ -231,12 +286,12 @@ function registerIPCHandlers() {
   })
 
   // Remove from recent projects
-  ipcMain.handle('project:removeRecent', async (event, { path }) => {
+  safeHandle('project:removeRecent', async (event, { path }) => {
     return removeRecentProject(path)
   })
 
   // Search Project
-  ipcMain.handle('project:search', async (event, { query }) => {
+  safeHandle('project:search', async (event, { query }) => {
     if (!currentProjectPath || !query) return []
     try {
       const { readdir, readFile } = await import('fs/promises')
@@ -352,7 +407,7 @@ function registerIPCHandlers() {
   // ============================================
 
   // Create file
-  ipcMain.handle('file:create', async (event, { parentId, name }) => {
+  safeHandle('file:create', async (event, { parentId, name }) => {
     if (!currentProjectPath || !currentManifest) {
       return { success: false, error: 'No project loaded' }
     }
@@ -360,7 +415,7 @@ function registerIPCHandlers() {
   })
 
   // Create note
-  ipcMain.handle('note:create', async (event, { parentId, name, priority }) => {
+  safeHandle('note:create', async (event, { parentId, name, priority }) => {
     if (!currentProjectPath || !currentManifest) {
       return { success: false, error: 'No project loaded' }
     }
@@ -368,7 +423,7 @@ function registerIPCHandlers() {
   })
 
   // Create folder
-  ipcMain.handle('folder:create', async (event, { parentId, name, icon }) => {
+  safeHandle('folder:create', async (event, { parentId, name, icon }) => {
     if (!currentProjectPath || !currentManifest) {
       return { success: false, error: 'No project loaded' }
     }
@@ -376,7 +431,7 @@ function registerIPCHandlers() {
   })
 
   // Read file content
-  ipcMain.handle('file:read', async (event, { itemId }) => {
+  safeHandle('file:read', async (event, { itemId }) => {
     if (!currentProjectPath || !currentManifest) {
       return { success: false, error: 'No project loaded' }
     }
@@ -388,7 +443,7 @@ function registerIPCHandlers() {
   })
 
   // Write file content
-  ipcMain.handle('file:write', async (event, { fileId, content, options }) => {
+  safeHandle('file:write', async (event, { fileId, content, options }) => {
     if (!currentProjectPath || !currentManifest) {
       return { success: false, error: 'No project loaded' }
     }
@@ -399,7 +454,7 @@ function registerIPCHandlers() {
   })
 
   // Get file stats (word counts)
-  ipcMain.handle('file:getStats', async (event, { fileIds }) => {
+  safeHandle('file:getStats', async (event, { fileIds }) => {
     console.log(fileIds)
     if (!currentProjectPath || !currentManifest) {
       return { success: false, error: 'No project loaded' }
@@ -408,7 +463,7 @@ function registerIPCHandlers() {
   })
 
   // Delete item
-  ipcMain.handle('item:delete', async (event, { itemId }) => {
+  safeHandle('item:delete', async (event, { itemId }) => {
     if (!currentProjectPath || !currentManifest) {
       return { success: false, error: 'No project loaded' }
     }
@@ -416,7 +471,7 @@ function registerIPCHandlers() {
   })
 
   // Rename item
-  ipcMain.handle('item:rename', async (event, { itemId, newName }) => {
+  safeHandle('item:rename', async (event, { itemId, newName }) => {
     if (!currentProjectPath || !currentManifest) {
       return { success: false, error: 'No project loaded' }
     }
@@ -424,7 +479,7 @@ function registerIPCHandlers() {
   })
 
   // Move item
-  ipcMain.handle('item:move', async (event, { itemId, newParentId, newIndex }) => {
+  safeHandle('item:move', async (event, { itemId, newParentId, newIndex }) => {
     if (!currentProjectPath || !currentManifest) {
       return { success: false, error: 'No project loaded' }
     }
@@ -432,7 +487,7 @@ function registerIPCHandlers() {
   })
 
   // Update item priority
-  ipcMain.handle('item:updatePriority', async (event, { itemId, priority }) => {
+  safeHandle('item:updatePriority', async (event, { itemId, priority }) => {
     if (!currentProjectPath || !currentManifest) {
       return { success: false, error: 'No project loaded' }
     }
@@ -440,7 +495,7 @@ function registerIPCHandlers() {
   })
 
   // Get current manifest (for syncing)
-  ipcMain.handle('project:getManifest', async () => {
+  safeHandle('project:getManifest', async () => {
     return {
       success: !!currentManifest,
       manifest: currentManifest,
@@ -449,7 +504,7 @@ function registerIPCHandlers() {
   })
 
   // Update manifest tree from renderer
-  ipcMain.handle('project:updateTree', async (event, { tree }) => {
+  safeHandle('project:updateTree', async (event, { tree }) => {
     if (!currentProjectPath || !currentManifest) {
       return { success: false, error: 'No project loaded' }
     }
@@ -463,17 +518,17 @@ function registerIPCHandlers() {
 
   // Note: snapshotManager imported at top level
 
-  ipcMain.handle('snapshot:saveDiff', async (event, { fileId, content }) => {
+  safeHandle('snapshot:saveDiff', async (event, { fileId, content }) => {
     if (!currentProjectPath) return { success: false, error: 'No project' }
     return snapshotManager.saveDiff(currentProjectPath, fileId, content)
   })
 
-  ipcMain.handle('snapshot:list', async (event, { fileId }) => {
+  safeHandle('snapshot:list', async (event, { fileId }) => {
     if (!currentProjectPath) return []
     return snapshotManager.getSnapshots(currentProjectPath, fileId)
   })
 
-  ipcMain.handle('snapshot:create', async (event, { fileId, content, label, isManual }) => {
+  safeHandle('snapshot:create', async (event, { fileId, content, label, isManual }) => {
     if (!currentProjectPath) return { success: false, error: 'No project loaded' }
     return snapshotManager.createSnapshot(
       currentProjectPath,
@@ -484,12 +539,12 @@ function registerIPCHandlers() {
     )
   })
 
-  ipcMain.handle('snapshot:get', async (event, { fileId, snapshotId }) => {
+  safeHandle('snapshot:get', async (event, { fileId, snapshotId }) => {
     if (!currentProjectPath) return { success: false, error: 'No project loaded' }
     return snapshotManager.getSnapshotContent(currentProjectPath, fileId, snapshotId)
   })
 
-  ipcMain.handle('snapshot:prune', async (event, { fileId }) => {
+  safeHandle('snapshot:prune', async (event, { fileId }) => {
     if (!currentProjectPath) return { success: false, error: 'No project loaded' }
     return snapshotManager.pruneDuplicates(currentProjectPath, fileId)
   })
@@ -497,21 +552,21 @@ function registerIPCHandlers() {
   // ============================================
   // SPELLCHECK HANDLERS
   // ============================================
-  ipcMain.handle('spellcheck:replace', (event, { word }) => {
+  safeHandle('spellcheck:replace', (event, { word }) => {
     const win = BrowserWindow.fromWebContents(event.sender)
     if (win) {
       win.webContents.replaceMisspelling(word)
     }
   })
 
-  ipcMain.handle('spellcheck:add', (event, { word }) => {
+  safeHandle('spellcheck:add', (event, { word }) => {
     const win = BrowserWindow.fromWebContents(event.sender)
     if (win) {
       win.webContents.session.addWordToSpellCheckerDictionary(word)
     }
   })
 
-  ipcMain.handle('spellcheck:getCustomWords', async (event) => {
+  safeHandle('spellcheck:getCustomWords', async (event) => {
     const win = BrowserWindow.fromWebContents(event.sender)
     if (win) {
       return await win.webContents.session.listWordsInSpellCheckerDictionary()
@@ -525,7 +580,7 @@ function registerIPCHandlers() {
 
   // Check a single paragraph for spelling errors
   // Returns: { word, localIndex, length }[]
-  ipcMain.handle('spell:checkParagraph', async (event, { text }) => {
+  safeHandle('spell:checkParagraph', async (event, { text }) => {
     if (!spellDictionary || !text) return []
 
     return new Promise((resolve) => {
@@ -572,7 +627,7 @@ function registerIPCHandlers() {
 
   // Batch check list of unique words (non-blocking, chunked)
   // Returns: string[] (list of misspelled words)
-  ipcMain.handle('spell:checkWords', async (event, { words }) => {
+  safeHandle('spell:checkWords', async (event, { words }) => {
     if (!spellDictionary || !words || words.length === 0) return []
 
     return new Promise((resolve) => {
@@ -606,13 +661,13 @@ function registerIPCHandlers() {
   })
 
   // Get suggestions for a single word (lazy-loaded on click)
-  ipcMain.handle('spell:getSuggestions', async (event, { word }) => {
+  safeHandle('spell:getSuggestions', async (event, { word }) => {
     if (!spellDictionary || !word) return []
     return spellDictionary.getSuggestions(word, 5, 2)
   })
 
   // Add word to custom dictionary
-  ipcMain.handle('spell:addWord', async (event, { word }) => {
+  safeHandle('spell:addWord', async (event, { word }) => {
     if (!word) return { success: false, error: 'No word provided' }
 
     try {
@@ -633,12 +688,12 @@ function registerIPCHandlers() {
     }
   })
 
-  ipcMain.handle('debug:log', (event, message) => {
+  safeHandle('debug:log', (event, message) => {
     console.log(message)
   })
 
   // Export Handler
-  ipcMain.handle('export:saveDocx', async (event, { fileIds, options }) => {
+  safeHandle('export:saveDocx', async (event, { fileIds, options }) => {
     try {
       if (!currentProjectPath || !currentManifest) {
         return { success: false, error: 'No project open' }
@@ -709,7 +764,7 @@ function registerIPCHandlers() {
   })
 
   // Export Handler (PDF)
-  ipcMain.handle('export:savePdf', async (event, { fileIds, options }) => {
+  safeHandle('export:savePdf', async (event, { fileIds, options }) => {
     try {
       if (!currentProjectPath || !currentManifest) {
         return { success: false, error: 'No project open' }

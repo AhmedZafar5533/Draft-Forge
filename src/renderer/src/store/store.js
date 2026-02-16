@@ -79,6 +79,12 @@ export const useStore = create(
 
       versionHistorySidebarWidth: 320,
 
+      // Cloud Sync State
+      syncStatus: 'idle', // idle, syncing, success, error, offline
+      isAuth: false,
+      setSyncStatus: (status) => set({ syncStatus: status }),
+      setIsAuth: (isAuth) => set({ isAuth }),
+
       // Editor States
       wordCount: 0,
       activeFormats: {},
