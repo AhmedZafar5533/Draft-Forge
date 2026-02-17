@@ -47,14 +47,19 @@ import {
   Cloud,
   CloudOff,
   RefreshCw,
-  LogOut
+
+
+  LogOut,
+  Download,
+  Palette
 } from 'lucide-react'
 import LinkModal from '../ui/LinkModal'
+import ImportProjectModal from '../modals/ImportProjectModal'
 import SearchableDropdown from '../ui/SearchableDropdown'
-import Tooltip from '../ui/Tooltip'
-import ThemeToggle from '../ui/ThemeToggle'
-
 import { useStore } from '../../store/store'
+import Tooltip from '../ui/Tooltip'
+
+
 import { useProjectStore } from '../../store/projectStore'
 
 // Font sizes (Word Standard)
@@ -82,10 +87,13 @@ const IconButton = ({ icon: Icon, onClick, isActive, isDisabled, title, desc, si
       disabled={isDisabled}
       className={`p-2 rounded-lg transition-all duration-150 cursor-pointer
         ${isDisabled ? 'opacity-40 !cursor-not-allowed' : ''}
-        ${isActive
-          ? 'bg-gray-800 dark:bg-gray-200 text-white dark:text-gray-900'
-          : 'text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:hover:bg-neutral-700'
-        }`}
+        `}
+      style={{
+        background: isActive ? 'var(--color-notion-text)' : undefined,
+        color: isActive ? 'var(--color-notion-bg)' : 'var(--color-notion-text-dim)'
+      }}
+      onMouseEnter={(e) => { if (!isActive && !isDisabled) e.currentTarget.style.backgroundColor = 'var(--color-notion-hover)' }}
+      onMouseLeave={(e) => { if (!isActive) e.currentTarget.style.backgroundColor = 'transparent' }}
     >
       <Icon size={size} strokeWidth={1.8} />
     </button>
@@ -105,7 +113,10 @@ const LabeledButton = ({ icon: Icon, label, onClick, title, desc }) => {
   const button = (
     <button
       onClick={onClick}
-      className="flex items-center gap-2 px-3 py-2 rounded-lg cursor-pointer text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:hover:bg-neutral-700 transition-colors"
+      className="flex items-center gap-2 px-3 py-2 rounded-lg cursor-pointer transition-colors"
+      style={{ color: 'var(--color-notion-text-dim)' }}
+      onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--color-notion-hover)'}
+      onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
     >
       <Icon size={18} strokeWidth={1.8} />
       <span className="text-sm font-medium">{label}</span>
@@ -127,10 +138,13 @@ const ModeButton = ({ icon: Icon, label, onClick, isActive, title, desc }) => {
       onClick={onClick}
       onMouseDown={(e) => e.preventDefault()}
       className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all duration-150 cursor-pointer
-        ${isActive
-          ? 'bg-blue-600 text-white'
-          : 'text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:hover:bg-neutral-700'
-        }`}
+        ${isActive ? 'text-white' : ''}`}
+      style={{
+        background: isActive ? '#2563eb' : undefined,
+        color: isActive ? 'white' : 'var(--color-notion-text-dim)'
+      }}
+      onMouseEnter={(e) => { if (!isActive) e.currentTarget.style.backgroundColor = 'var(--color-notion-hover)' }}
+      onMouseLeave={(e) => { if (!isActive) e.currentTarget.style.backgroundColor = 'transparent' }}
     >
       <Icon size={16} strokeWidth={1.8} />
       <span>{label}</span>
@@ -145,7 +159,7 @@ const ModeButton = ({ icon: Icon, label, onClick, isActive, title, desc }) => {
   )
 }
 
-const Divider = () => <div className="w-px h-6 bg-gray-200 dark:bg-neutral-600 mx-1 self-center" />
+const Divider = () => <div className="w-px h-6 mx-1 self-center" style={{ background: 'var(--color-notion-border)' }} />
 
 // Tabs: Project → Tools → Editor (as per user request)
 const TABS = [
@@ -181,7 +195,10 @@ const UnifiedToolbar = ({ editor }) => {
 
     openFileSearch,
     toggleShortcutsModal,
-    openExportModal
+    openExportModal,
+
+    openImportModal,
+    openThemeModal
   } = useStore()
 
   // Project store for project management
@@ -351,6 +368,11 @@ const UnifiedToolbar = ({ editor }) => {
   }, [])
 
   const handleCloudSync = async () => {
+    if (!navigator.onLine) {
+      addNotification('error', 'No internet connection')
+      return
+    }
+
     if (!isAuth) {
       const result = await window.api.auth.google()
       if (result.success) {
@@ -420,48 +442,46 @@ const UnifiedToolbar = ({ editor }) => {
 
       {/* File Creation - conditional based on selected item type */}
       {(() => {
+        // Context-aware creation logic
         const selectedItem = selectedItemId ? items[selectedItemId] : null
         const selectedType = selectedItem?.type
-        const parentId = selectedItemId || 'root'
+        let targetParentId = selectedItemId || 'root'
 
-        // Folder or project-root: all options
-        // File: only note
-        // Note: no options
-        const canCreateFile =
-          !selectedType || selectedType === 'folder' || selectedType === 'project-root'
-        const canCreateFolder =
-          !selectedType || selectedType === 'folder' || selectedType === 'project-root'
-        const canCreateNote = selectedType !== 'note'
+        // If a file is selected, we want to create:
+        // - Files/Folders as siblings (same parent)
+        // - Notes as children (attached to file)
+        if (selectedType === 'file' && selectedItem?.parent) {
+          targetParentId = selectedItem.parent
+        }
 
+        // Always allow creating items if we are in a valid context
         return (
           <>
-            {canCreateFile && (
-              <LabeledButton
-                icon={FilePlus}
-                label="File"
-                onClick={() => setCreationState(parentId, 'file')}
-                title="New File"
-                desc="Create a new document"
-              />
-            )}
-            {canCreateFolder && (
-              <LabeledButton
-                icon={FolderPlus}
-                label="Folder"
-                onClick={() => setCreationState(parentId, 'folder')}
-                title="New Folder"
-                desc="Create a new folder"
-              />
-            )}
-            {canCreateNote && (
-              <LabeledButton
-                icon={StickyNote}
-                label="Note"
-                onClick={() => setCreationState(parentId, 'note')}
-                title="New Note"
-                desc="Create a quick note"
-              />
-            )}
+            <LabeledButton
+              icon={FilePlus}
+              label="File"
+              onClick={() => setCreationState(targetParentId, 'file')}
+              title="New File"
+              desc="Create a new document"
+            />
+            <LabeledButton
+              icon={FolderPlus}
+              label="Folder"
+              onClick={() => setCreationState(targetParentId, 'folder')}
+              title="New Folder"
+              desc="Create a new folder"
+            />
+            <LabeledButton
+              icon={StickyNote}
+              label="Note"
+              onClick={() => {
+                // For Note: If File Selected -> Attach to File. Otherwise -> Attach to current target (Folder/Root)
+                const noteParent = (selectedType === 'file') ? selectedItemId : targetParentId
+                setCreationState(noteParent, 'note')
+              }}
+              title="New Note"
+              desc="Create a quick note"
+            />
           </>
         )
       })()}
@@ -497,7 +517,7 @@ const UnifiedToolbar = ({ editor }) => {
         title="Export"
         desc="Convert to PDF/Word"
       />
-      <div className="w-px h-6 bg-gray-200 dark:bg-neutral-600 mx-1 self-center" />
+      <div className="w-px h-6 mx-1 self-center" style={{ background: 'var(--color-notion-border)' }} />
 
       <LabeledButton
         icon={isAuth ? (syncStatus === 'syncing' ? RefreshCw : Cloud) : CloudOff}
@@ -509,21 +529,42 @@ const UnifiedToolbar = ({ editor }) => {
       />
 
       {/* Disconnect Button */}
-      {isAuth && (
-        <LabeledButton
-          icon={LogOut}
-          label="Disconnect"
-          onClick={handleLogout}
-          title="Disconnect Drive"
-          desc="Log out of Google Drive"
-        />
-      )}
+      {
+        isAuth && (
+          <LabeledButton
+            icon={LogOut}
+            label="Disconnect"
+            onClick={handleLogout}
+            title="Disconnect Drive"
+            desc="Log out of Google Drive"
+          />
+        )
+      }
+
+      {/* Import from Drive */}
+      {
+        isAuth && (
+          <LabeledButton
+            icon={Download}
+            label="Import"
+            onClick={openImportModal}
+            title="Import from Drive"
+            desc="Download a project from Google Drive"
+          />
+        )
+      }
 
       <Divider />
       <div className="flex items-center gap-1">
-        <ThemeToggle />
+        <LabeledButton
+          icon={Palette}
+          label="Theme"
+          onClick={openThemeModal}
+          title="Change Theme"
+          desc="Switch light/dark mode"
+        />
       </div>
-    </div>
+    </div >
   )
 
 
@@ -579,7 +620,7 @@ const UnifiedToolbar = ({ editor }) => {
     <div className="flex items-center gap-2 flex-wrap w-full px-1">
       {/* History */}
       {/* History */}
-      <div className="flex items-center gap-0.5 p-1 bg-gray-50 dark:bg-neutral-800/50 rounded-lg border border-gray-200 dark:border-neutral-700 shadow-sm">
+      <div className="flex items-center gap-0.5 p-1 rounded-lg border shadow-sm" style={{ background: 'var(--color-notion-sidebar)', borderColor: 'var(--color-notion-border)' }}>
         <IconButton
           icon={Undo}
           onClick={() => editor?.chain().focus().undo().run()}
@@ -594,7 +635,7 @@ const UnifiedToolbar = ({ editor }) => {
           title="Redo"
           size={16}
         />
-        <div className="w-px h-4 bg-gray-300 dark:bg-neutral-600 mx-1" />
+        <div className="w-px h-4 mx-1" style={{ background: 'var(--color-notion-border)' }} />
         <IconButton
           icon={Clock}
           onClick={() => {
@@ -614,7 +655,7 @@ const UnifiedToolbar = ({ editor }) => {
       </div>
 
       {/* Typography Group */}
-      <div className="flex items-center gap-1 p-1 bg-gray-50 dark:bg-neutral-800/50 rounded-lg border border-gray-200 dark:border-neutral-700 shadow-sm">
+      <div className="flex items-center gap-1 p-1 rounded-lg border shadow-sm" style={{ background: 'var(--color-notion-sidebar)', borderColor: 'var(--color-notion-border)' }}>
         <SearchableDropdown
           value={fontFamily}
           options={FONT_FAMILIES}
@@ -632,7 +673,7 @@ const UnifiedToolbar = ({ editor }) => {
           placeholder="Size"
           allowCustom
         />
-        <div className="w-px h-4 bg-gray-300 dark:bg-neutral-600 mx-1" />
+        <div className="w-px h-4 mx-1" style={{ background: 'var(--color-notion-border)' }} />
         <IconButton
           icon={Heading1}
           onClick={() => editor?.chain().focus().toggleHeading({ level: 1 }).run()}
@@ -657,7 +698,7 @@ const UnifiedToolbar = ({ editor }) => {
       </div>
 
       {/* Formatting Group */}
-      <div className="flex items-center gap-0.5 p-1 bg-gray-50 dark:bg-neutral-800/50 rounded-lg border border-gray-200 dark:border-neutral-700 shadow-sm">
+      <div className="flex items-center gap-0.5 p-1 rounded-lg border shadow-sm" style={{ background: 'var(--color-notion-sidebar)', borderColor: 'var(--color-notion-border)' }}>
         <IconButton
           icon={Bold}
           onClick={() => editor?.chain().focus().toggleBold().run()}
@@ -689,7 +730,7 @@ const UnifiedToolbar = ({ editor }) => {
       </div>
 
       {/* Paragraph Group */}
-      <div className="flex items-center gap-0.5 p-1 bg-gray-50 dark:bg-neutral-800/50 rounded-lg border border-gray-200 dark:border-neutral-700 shadow-sm">
+      <div className="flex items-center gap-0.5 p-1 rounded-lg border shadow-sm" style={{ background: 'var(--color-notion-sidebar)', borderColor: 'var(--color-notion-border)' }}>
         <IconButton
           icon={AlignLeft}
           onClick={() => editor?.chain().focus().setTextAlign('left').run()}
@@ -711,7 +752,7 @@ const UnifiedToolbar = ({ editor }) => {
           title="Right"
           size={16}
         />
-        <div className="w-px h-4 bg-gray-300 dark:bg-neutral-600 mx-1" />
+        <div className="w-px h-4 mx-1" style={{ background: 'var(--color-notion-border)' }} />
         <IconButton
           icon={List}
           onClick={() => editor?.chain().focus().toggleBulletList().run()}
@@ -746,7 +787,7 @@ const UnifiedToolbar = ({ editor }) => {
       </div>
 
       {/* Inserts Group */}
-      <div className="flex items-center gap-0.5 p-1 bg-gray-50 dark:bg-neutral-800/50 rounded-lg border border-gray-200 dark:border-neutral-700 shadow-sm">
+      <div className="flex items-center gap-0.5 p-1 rounded-lg border shadow-sm" style={{ background: 'var(--color-notion-sidebar)', borderColor: 'var(--color-notion-border)' }}>
         <IconButton
           icon={LinkIcon}
           onClick={() => setShowLinkModal(true)}
@@ -854,18 +895,25 @@ const UnifiedToolbar = ({ editor }) => {
         accept="image/*"
       />
 
-      <div className="sticky top-0 z-50 bg-[var(--color-notion-bg)] dark:bg-neutral-800 border-b border-[var(--color-notion-border)] dark:border-neutral-700">
+      <div className="sticky top-0 z-50 border-b"
+        style={{
+          background: 'var(--color-notion-bg)',
+          borderColor: 'var(--color-notion-border)'
+        }}
+      >
         {/* Tab Bar */}
-        <div className="flex items-center px-4 py-2 border-b border-[var(--color-notion-border)] dark:border-neutral-700 gap-1">
+        <div className="flex items-center px-4 py-2 border-b gap-1" style={{ borderColor: 'var(--color-notion-border)' }}>
           {TABS.map((tab) => (
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors cursor-pointer
-                ${activeTab === tab.id
-                  ? 'bg-gray-100 dark:bg-neutral-700 text-gray-900 dark:text-white'
-                  : 'text-gray-500 dark:text-neutral-400 hover:text-gray-700'
-                }`}
+              className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors cursor-pointer`}
+              style={{
+                background: activeTab === tab.id ? 'var(--color-notion-hover)' : 'transparent',
+                color: activeTab === tab.id ? 'var(--color-notion-text)' : 'var(--color-notion-text-dim)'
+              }}
+              onMouseEnter={(e) => { if (activeTab !== tab.id) { e.currentTarget.style.color = 'var(--color-notion-text)'; e.currentTarget.style.background = 'var(--color-notion-hover)'; } }}
+              onMouseLeave={(e) => { if (activeTab !== tab.id) { e.currentTarget.style.color = 'var(--color-notion-text-dim)'; e.currentTarget.style.background = 'transparent'; } }}
             >
               {tab.label}
             </button>
@@ -885,6 +933,7 @@ const UnifiedToolbar = ({ editor }) => {
         onClose={() => setShowLinkModal(false)}
         onSubmit={submitLink}
       />
+      <ImportProjectModal />
     </>
   )
 }

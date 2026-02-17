@@ -24,16 +24,25 @@ const CreateProjectModal = ({ isOpen, onClose, onSubmit }) => {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-      <div className="bg-white dark:bg-neutral-900 rounded-xl shadow-xl border border-gray-200 dark:border-neutral-800 w-96 transform transition-all">
+      <div className="rounded-xl shadow-xl border w-96 transform transition-all"
+        style={{
+          background: 'var(--modal-bg)',
+          borderColor: 'var(--modal-border)',
+          color: 'var(--modal-text)'
+        }}
+      >
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 dark:border-neutral-800">
-          <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100 flex items-center gap-2">
+        <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: 'var(--modal-border)' }}>
+          <h3 className="text-sm font-semibold flex items-center gap-2" style={{ color: 'var(--modal-text)' }}>
             <FolderPlus size={16} className="text-blue-500" />
             Create New Project
           </h3>
           <button
             onClick={onClose}
-            className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+            className="transition-colors"
+            style={{ color: 'var(--modal-text-dim)' }}
+            onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--modal-text)' }}
+            onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--modal-text-dim)' }}
           >
             <X size={16} />
           </button>
@@ -41,7 +50,7 @@ const CreateProjectModal = ({ isOpen, onClose, onSubmit }) => {
 
         {/* Content */}
         <form onSubmit={handleSubmit} className="p-4">
-          <label className="block text-xs font-medium text-gray-500 dark:text-neutral-400 mb-1.5 uppercase tracking-wide">
+          <label className="block text-xs font-medium mb-1.5 uppercase tracking-wide" style={{ color: 'var(--modal-text-dim)' }}>
             Project Name
           </label>
           <input
@@ -50,7 +59,12 @@ const CreateProjectModal = ({ isOpen, onClose, onSubmit }) => {
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="My Awesome Novel"
-            className="w-full px-3 py-2 bg-gray-50 dark:bg-neutral-800 border border-gray-200 dark:border-neutral-700 rounded-lg text-sm text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all placeholder-gray-400"
+            className="w-full px-3 py-2 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all placeholder-gray-400"
+            style={{
+              background: 'var(--modal-surface)',
+              borderColor: 'var(--modal-border)',
+              color: 'var(--modal-text)'
+            }}
             autoFocus
           />
 
@@ -58,7 +72,10 @@ const CreateProjectModal = ({ isOpen, onClose, onSubmit }) => {
             <button
               type="button"
               onClick={onClose}
-              className="px-3 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-neutral-800 rounded-lg transition-colors"
+              className="px-3 py-1.5 text-sm rounded-lg transition-colors"
+              style={{ color: 'var(--modal-text-dim)' }}
+              onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = 'var(--modal-hover)'; e.currentTarget.style.color = 'var(--modal-text)'; }}
+              onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; e.currentTarget.style.color = 'var(--modal-text-dim)'; }}
             >
               Cancel
             </button>

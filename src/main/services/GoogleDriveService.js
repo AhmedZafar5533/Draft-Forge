@@ -299,67 +299,208 @@ class GoogleDriveService {
     // --- Backup Operations ---
 
     async listBackups() {
-        if (!this.drive) throw new Error('Not authenticated')
-
-        // Find files created by this app (drive.file scope implies we only see files we created)
-        // We look for 'backup.enc' (encrypted archive)
-        const res = await this.drive.files.list({
-            q: "name = 'backup.enc' and trashed = false",
-            fields: 'files(id, name, modifiedTime, size)',
-            orderBy: 'modifiedTime desc'
-        })
-
-        return res.data.files
+        // Deprecated: We now use folder structure
+        return []
     }
 
-    async uploadBackup(contentBuffer, projectName) {
+    /**
+     * Recursively ensures a folder exists.
+     * @param {string} name Folder name
+     * @param {string} parentId Parent folder ID (or 'root')
+     * @returns {Promise<string>} Folder ID
+     */
+    async ensureFolder(name, parentId = 'root') {
+        if (!this.drive) throw new Error('Not authenticated')
+        return this.getOrCreateFolder(name, parentId)
+    }
+
+    /**
+     * Lists children of a folder to help with granular sync.
+     * @param {string} folderId 
+     * @returns {Promise<Map>} Map of 'name' -> { id, modifiedTime, size }
+     */
+    async listChildren(folderId) {
         if (!this.drive) throw new Error('Not authenticated')
 
-        // 1. Get/Create "Zen App" root folder
-        const rootFolderId = await this.getOrCreateFolder('Zen App')
+        let files = []
+        let pageToken = null
 
-        // 2. Get/Create Project folder
-        const projectFolderId = await this.getOrCreateFolder(projectName, rootFolderId)
+        do {
+            const res = await this.drive.files.list({
+                q: `'${folderId}' in parents and trashed = false`,
+                fields: 'nextPageToken, files(id, name, modifiedTime, size, mimeType)',
+                pageToken,
+                pageSize: 1000
+            })
+            files = files.concat(res.data.files)
+            pageToken = res.data.nextPageToken
+        } while (pageToken)
 
-        const filename = 'backup.enc'
-
-        // Check for existing backup in project folder
-        const res = await this.drive.files.list({
-            q: `name = '${filename}' and '${projectFolderId}' in parents and trashed = false`,
-            fields: 'files(id, name)',
-            orderBy: 'modifiedTime desc'
+        const map = new Map()
+        files.forEach(f => {
+            map.set(f.name, f)
         })
-        const existing = res.data.files[0]
+        return map
+    }
 
-        console.log('GoogleDriveService: Uploading backup to', projectName, 'Folder ID:', projectFolderId, 'Existing:', existing ? existing.id : 'None')
+    /**
+     * Uploads or updates a file.
+     * @param {string|Buffer|Stream} content Absolute path to local file OR Buffer/Stream
+     * @param {string} name Filename on Drive
+     * @param {string} parentId Parent Folder ID
+     * @param {string} mimeType MimeType
+     * @param {string} existingId (Optional) If we already know the ID, update it directly
+     * @returns {Promise<Object>} File metadata
+     */
+    async uploadFile(content, name, parentId, mimeType = 'application/octet-stream', existingId = null) {
+        if (!this.drive) throw new Error('Not authenticated')
+
+        let body = content
+
+        // If content is a string, check if it's a file path
+        if (typeof content === 'string') {
+            const fs = await import('fs')
+            if (fs.existsSync(content)) {
+                body = fs.createReadStream(content)
+            } else {
+                throw new Error(`File not found: ${content}`)
+            }
+        }
+
+        if (Buffer.isBuffer(content)) {
+            const { Readable } = await import('stream')
+            body = Readable.from(content)
+        }
 
         const media = {
-            mimeType: 'application/octet-stream',
-            body: Readable.from(contentBuffer)
+            mimeType,
+            body
         }
 
-        if (existing) {
-            // Update existing backup
-            const updateRes = await this.drive.files.update({
-                fileId: existing.id,
+        // If existingId is provided, just update
+        if (existingId) {
+            console.log(`[Drive] Updating ${name} (${existingId})...`)
+            const res = await this.drive.files.update({
+                fileId: existingId,
                 media,
-                fields: 'id, name, size, modifiedTime'
+                fields: 'id, name, modifiedTime'
             })
-            console.log('GoogleDriveService: Updated backup', updateRes.data)
-            return updateRes.data
-        } else {
-            // Create new backup
-            const createRes = await this.drive.files.create({
-                resource: {
-                    name: filename,
-                    parents: [projectFolderId]
-                },
-                media,
-                fields: 'id, name, size, modifiedTime'
-            })
-            console.log('GoogleDriveService: Created backup', createRes.data)
-            return createRes.data
+            return res.data
         }
+
+        // Otherwise check existence (double check) or create
+        // We assume the caller might have already checked existence to avoid double-requests, 
+        // but if not, we can do a quick check? 
+        // For efficiency, assume caller uses listChildren map. 
+        // But if they passed null content, we can also search.
+
+        // Let's just create if no ID provided. The caller should handle duplicates via listChildren.
+        console.log(`[Drive] Creating ${name} in ${parentId}...`)
+        const res = await this.drive.files.create({
+            resource: {
+                name,
+                parents: [parentId]
+            },
+            media,
+            fields: 'id, name, modifiedTime'
+        })
+        return res.data
+    }
+
+    /**
+     * Lists all project folders inside the "Zen App" root folder.
+     * @returns {Promise<Array>} Array of { id, name, modifiedTime }
+     */
+    async listProjects() {
+        if (!this.drive) throw new Error('Not authenticated')
+
+        // Find the "Zen App" root folder
+        const res = await this.drive.files.list({
+            q: `mimeType = 'application/vnd.google-apps.folder' and name = 'Zen App' and trashed = false and 'root' in parents`,
+            fields: 'files(id, name)',
+            spaces: 'drive'
+        })
+
+        if (res.data.files.length === 0) {
+            return [] // No projects synced yet
+        }
+
+        const rootFolderId = res.data.files[0].id
+
+        // List all child folders (each is a project)
+        const projects = await this.drive.files.list({
+            q: `mimeType = 'application/vnd.google-apps.folder' and '${rootFolderId}' in parents and trashed = false`,
+            fields: 'files(id, name, modifiedTime)',
+            spaces: 'drive',
+            orderBy: 'modifiedTime desc'
+        })
+
+        return projects.data.files || []
+    }
+
+    /**
+     * Recursively lists all files in a Drive folder (metadata only, no downloads).
+     * @param {string} folderId - The Drive folder ID
+     * @param {string} prefix - Current path prefix (for recursion)
+     * @returns {Promise<Array>} Array of { relativePath, fileId, mimeType }
+     */
+    async listFolderRecursive(folderId, prefix = '') {
+        if (!this.drive) throw new Error('Not authenticated')
+
+        const results = []
+        const children = await this.listChildren(folderId)
+
+        for (const [name, file] of children) {
+            const relativePath = prefix ? `${prefix}/${name}` : name
+
+            if (file.mimeType === 'application/vnd.google-apps.folder') {
+                const subFiles = await this.listFolderRecursive(file.id, relativePath)
+                results.push(...subFiles)
+            } else {
+                results.push({ relativePath, fileId: file.id, mimeType: file.mimeType })
+            }
+        }
+
+        return results
+    }
+
+    /**
+     * Downloads all files from a Drive folder with parallel batched downloading.
+     * Phase 1: Recursively list all files (fast, metadata only).
+     * Phase 2: Download file contents in parallel batches.
+     * @param {string} folderId - The Drive folder ID
+     * @returns {Promise<Array>} Array of { relativePath, buffer, mimeType }
+     */
+    async downloadFolderRecursive(folderId) {
+        if (!this.drive) throw new Error('Not authenticated')
+
+        // Phase 1: Fast recursive listing (no downloads)
+        const fileList = await this.listFolderRecursive(folderId)
+
+        // Phase 2: Download in parallel batches of 5
+        const BATCH_SIZE = 5
+        const results = []
+
+        for (let i = 0; i < fileList.length; i += BATCH_SIZE) {
+            const batch = fileList.slice(i, i + BATCH_SIZE)
+            const batchResults = await Promise.all(
+                batch.map(async (file) => {
+                    const buffer = await this.downloadFile(file.fileId)
+                    return { relativePath: file.relativePath, buffer, mimeType: file.mimeType }
+                })
+            )
+            results.push(...batchResults)
+        }
+
+        return results
+    }
+
+    /**
+     * Delete file/folder
+     */
+    async deleteFile(fileId) {
+        if (!this.drive) throw new Error('Not authenticated')
+        await this.drive.files.delete({ fileId })
     }
 }
 

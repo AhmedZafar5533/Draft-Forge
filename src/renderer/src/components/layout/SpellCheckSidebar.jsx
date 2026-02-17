@@ -43,9 +43,15 @@ const SpellCheckRow = memo(({
         <div style={style} className="px-3 py-1">
             <div
                 className={`rounded-xl transition-all duration-200 cursor-pointer h-full ${isSelected
-                    ? 'bg-white dark:bg-neutral-800 shadow-md shadow-gray-200/60 dark:shadow-black/30 ring-1 ring-gray-200/80 dark:ring-neutral-700/80'
-                    : 'bg-white/60 dark:bg-neutral-800/40 hover:bg-white dark:hover:bg-neutral-800/70 hover:shadow-sm ring-1 ring-gray-100 dark:ring-neutral-800 hover:ring-gray-200 dark:hover:ring-neutral-700'
+                    ? 'shadow-md shadow-gray-200/60 dark:shadow-black/30 ring-1 ring-gray-200/80 dark:ring-neutral-700/80'
+                    : 'hover:shadow-sm ring-1 ring-gray-100 dark:ring-neutral-800 hover:ring-gray-200 dark:hover:ring-neutral-700'
                     }`}
+                style={{
+                    background: isSelected ? 'var(--color-notion-bg)' : 'var(--color-notion-surface)',
+                    borderColor: 'var(--color-notion-border)'
+                }}
+                onMouseEnter={(e) => { if (!isSelected) e.currentTarget.style.background = 'var(--color-notion-hover)'; }}
+                onMouseLeave={(e) => { if (!isSelected) e.currentTarget.style.background = 'var(--color-notion-surface)'; }}
                 onClick={() => onItemClick(error)}
             >
                 <div className="px-3.5 pt-3 pb-2.5">
@@ -53,21 +59,21 @@ const SpellCheckRow = memo(({
                         <span className="shrink-0 mt-0.5 inline-flex items-center justify-center w-5 h-5 rounded-md bg-red-50 dark:bg-red-900/20 text-[10px] font-bold text-red-500 dark:text-red-400 ring-1 ring-red-100 dark:ring-red-800/30">
                             {index + 1}
                         </span>
-                        <div className="text-[13px] leading-relaxed text-gray-500 dark:text-gray-400 break-words min-w-0">
-                            <span className="text-gray-400/80 dark:text-gray-500/80">…{context.before}</span>
+                        <div className="text-[13px] leading-relaxed break-words min-w-0" style={{ color: 'var(--color-notion-text-dim)' }}>
+                            <span style={{ opacity: 0.7 }}>…{context.before}</span>
                             <span className="relative mx-0.5 inline-block">
                                 <span className="text-red-600 dark:text-red-400 font-semibold bg-red-50 dark:bg-red-900/25 rounded-md px-1.5 py-0.5 ring-1 ring-red-200/60 dark:ring-red-700/40">
                                     {word}
                                 </span>
                             </span>
-                            <span className="text-gray-400/80 dark:text-gray-500/80">{context.after}…</span>
+                            <span style={{ opacity: 0.7 }}>{context.after}…</span>
                         </div>
                     </div>
                 </div>
 
                 {isSelected && (
                     <div className="px-3.5 pb-3.5 pt-0.5">
-                        <div className="border-t border-gray-100 dark:border-neutral-700/60 pt-3">
+                        <div className="border-t pt-3" style={{ borderColor: 'var(--color-notion-border)' }}>
                             {loadingSuggestions ? (
                                 <div className="flex items-center gap-2.5 py-1.5 text-xs text-gray-400 dark:text-gray-500">
                                     <Loader2 size={13} className="animate-spin text-blue-400" />
@@ -75,13 +81,16 @@ const SpellCheckRow = memo(({
                                 </div>
                             ) : visibleSuggestions.length > 0 ? (
                                 <div>
-                                    <div className="text-[10px] uppercase tracking-wider font-semibold text-gray-400 dark:text-gray-500 mb-1.5 px-1">
+                                    <div className="text-[10px] uppercase tracking-wider font-semibold mb-1.5 px-1" style={{ color: 'var(--color-notion-text-dim)' }}>
                                         Suggestions
                                     </div>
                                     {visibleSuggestions.map((suggestion) => (
                                         <button
                                             key={suggestion}
-                                            className="flex items-center gap-2.5 w-full text-left px-2.5 py-1.5 text-[13px] font-medium text-gray-700 dark:text-gray-200 hover:bg-green-50 dark:hover:bg-green-900/15 rounded-lg transition-all duration-150 group"
+                                            className="flex items-center gap-2.5 w-full text-left px-2.5 py-1.5 text-[13px] font-medium rounded-lg transition-all duration-150 group"
+                                            style={{ color: 'var(--color-notion-text)' }}
+                                            onMouseEnter={(e) => e.currentTarget.style.background = 'var(--color-notion-hover)'}
+                                            onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
                                             onClick={(e) => {
                                                 e.stopPropagation()
                                                 onSuggestionClick(error, suggestion)
@@ -107,7 +116,10 @@ const SpellCheckRow = memo(({
                             )}
 
                             <button
-                                className="flex items-center gap-2.5 w-full text-left px-2.5 py-1.5 mt-1.5 text-xs text-gray-500 dark:text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/15 rounded-lg transition-all duration-150 group"
+                                className="flex items-center gap-2.5 w-full text-left px-2.5 py-1.5 mt-1.5 text-xs rounded-lg transition-all duration-150 group"
+                                style={{ color: 'var(--color-notion-text-dim)' }}
+                                onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--color-notion-hover)'; e.currentTarget.style.color = 'var(--color-notion-text)'; }}
+                                onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--color-notion-text-dim)'; }}
                                 onClick={(e) => {
                                     e.stopPropagation()
                                     onAddToDictionary(word)
@@ -300,13 +312,17 @@ const SpellCheckSidebar = () => {
     return (
         <div
             ref={containerRef}
-            className="w-80 h-full flex flex-col bg-gray-50/50 dark:bg-neutral-900/50 backdrop-blur-sm border-l border-gray-200 dark:border-neutral-800 shadow-xl shadow-gray-200/50 dark:shadow-black/30"
+            className="w-80 h-full flex flex-col border-l shadow-xl shadow-gray-200/50 dark:shadow-black/30"
+            style={{
+                background: 'var(--color-notion-sidebar)',
+                borderLeftColor: 'var(--color-notion-border)'
+            }}
         >
             {/* Header */}
-            <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-neutral-800 bg-white/80 dark:bg-neutral-900/80 backdrop-blur-sm shrink-0">
+            <div className="flex items-center justify-between px-4 py-3 border-b shrink-0" style={{ background: 'var(--color-notion-sidebar)', borderBottomColor: 'var(--color-notion-border)' }}>
                 <div className="flex items-center gap-2">
                     <SpellCheck size={18} className="text-gray-500 dark:text-gray-400" />
-                    <span className="text-sm font-semibold text-gray-700 dark:text-gray-200">Spelling</span>
+                    <span className="text-sm font-semibold" style={{ color: 'var(--color-notion-text)' }}>Spelling</span>
                     {errors.length > 0 && (
                         <span className="text-xs bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 px-2 py-0.5 rounded-full font-medium">
                             {errors.length}
@@ -316,14 +332,20 @@ const SpellCheckSidebar = () => {
                 <div className="flex items-center gap-1">
                     <button
                         onClick={handleRefresh}
-                        className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-neutral-800 text-gray-500 dark:text-gray-400 transition-colors"
+                        className="p-1.5 rounded-lg transition-colors"
+                        style={{ color: 'var(--color-notion-text-dim)' }}
+                        onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--color-notion-hover)'}
+                        onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
                         title="Refresh"
                     >
                         <RefreshCw size={16} className={isLoading ? 'animate-spin' : ''} />
                     </button>
                     <button
                         onClick={closeSpellCheckSidebar}
-                        className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-neutral-800 text-gray-500 dark:text-gray-400 transition-colors"
+                        className="p-1.5 rounded-lg transition-colors"
+                        style={{ color: 'var(--color-notion-text-dim)' }}
+                        onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--color-notion-hover)'}
+                        onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
                         title="Close"
                     >
                         <X size={16} />
@@ -361,7 +383,7 @@ const SpellCheckSidebar = () => {
 
             {/* Footer */}
             {errors.length > 0 && (
-                <div className="px-4 py-2 border-t border-gray-200 dark:border-neutral-800 bg-white/50 dark:bg-neutral-900/50 shrink-0">
+                <div className="px-4 py-2 border-t shrink-0" style={{ background: 'var(--color-notion-sidebar)', borderTopColor: 'var(--color-notion-border)' }}>
                     <div className="flex items-center gap-2 text-xs text-gray-400">
                         <AlertCircle size={12} />
                         <span>Click an error to see suggestions</span>

@@ -13,6 +13,7 @@ import StarterKit from '@tiptap/starter-kit'
 import Placeholder from '@tiptap/extension-placeholder'
 import { useStore } from '../../store/store'
 import SearchableDropdown from '../ui/SearchableDropdown'
+import { useShallow } from 'zustand/react/shallow'
 
 /**
  * Mini Note Editor component (optimized selector)
@@ -169,7 +170,23 @@ const NoteCard = React.memo(({ noteId }) => {
   const selectedItemId = useStore((state) => state.selectedItemId)
   const selectItem = useStore((state) => state.selectItem)
 
+  // Get parent name for context
+  const parentName = useStore(useCallback((state) => {
+    if (!note || !note.parent) return null
+    return state.items[note.parent]?.name
+  }, [note]))
+
   const [isExpanded, setIsExpanded] = useState(true)
+  const [isContentExpanded, setIsContentExpanded] = useState(false)
+  const [isOverflowing, setIsOverflowing] = useState(false)
+  const contentRef = useRef(null)
+
+  useEffect(() => {
+    if (contentRef.current) {
+      // Check if content height exceeds limit (e.g. 150px)
+      setIsOverflowing(contentRef.current.scrollHeight > 150)
+    }
+  }, [note?.content, isExpanded])
 
   if (!note) return null
 
@@ -208,20 +225,27 @@ const NoteCard = React.memo(({ noteId }) => {
       }}
       className={`
         relative rounded-xl border w-full transition-all duration-200 ease-in-out
-        bg-white dark:bg-[#1e1e1e] group overflow-hidden
+        group overflow-hidden
         ${isSelected
           ? `ring-1 ${style.ring} ${style.border} shadow-md translate-y-[0px]`
-          : `border-stone-200 dark:border-neutral-800 ${style.hoverBorder} hover:shadow-sm`
+          : `${style.hoverBorder} hover:shadow-sm`
         }
       `}
+      style={{
+        background: 'var(--color-notion-bg)',
+        borderColor: isSelected ? undefined : 'var(--color-notion-border)'
+      }}
     >
       {/* Header */}
       <div
         className={`
           flex items-center justify-between px-3 py-2.5 rounded-t-xl
-          bg-stone-50/30 dark:bg-neutral-900/30
-          border-b border-stone-100 dark:border-neutral-800
+          border-b
         `}
+        style={{
+          background: 'var(--color-notion-sidebar)',
+          borderColor: 'var(--color-notion-border)'
+        }}
       >
         <div className="flex items-center gap-2 flex-1 min-w-0">
           {/* Expand / Collapse chevron */}
@@ -242,7 +266,7 @@ const NoteCard = React.memo(({ noteId }) => {
 
           {/* Title + Notion-style compact pill */}
           <div className="flex items-center gap-3 flex-1 min-w-0 justify-between">
-            <span className="text-sm font-semibold text-stone-700 dark:text-stone-200 truncate min-w-0">
+            <span className="text-sm font-semibold truncate min-w-0" style={{ color: 'var(--color-notion-text)' }}>
               {note.name}
             </span>
 
@@ -318,6 +342,18 @@ const NoteCard = React.memo(({ noteId }) => {
         </div>
       </div>
 
+
+
+      {/* Parent Context Label */}
+      {
+        parentName && (
+          <div className="px-3 pb-2 text-[10px] text-stone-400 dark:text-stone-500 flex items-center gap-1">
+            <span className="opacity-70">linked to</span>
+            <span className="font-medium truncate max-w-[150px]">{parentName}</span>
+          </div>
+        )
+      }
+
       {/* Editor – smooth expand/collapse */}
       <div
         className="overflow-hidden transition-all duration-250 ease-in-out"
@@ -326,7 +362,16 @@ const NoteCard = React.memo(({ noteId }) => {
           opacity: isExpanded ? 1 : 0
         }}
       >
-        <div className="p-3 bg-transparent rounded-b-xl">
+        {/* Content Container with Truncation */}
+        <div
+          ref={contentRef}
+          className={`px-3 pb-3 bg-transparent rounded-b-xl transition-all duration-300 ${!isContentExpanded && isOverflowing ? 'max-h-[150px] overflow-hidden mask-linear-fade' : ''
+            }`}
+          style={!isContentExpanded && isOverflowing ? {
+            maskImage: 'linear-gradient(to bottom, black 60%, transparent 100%)',
+            WebkitMaskImage: 'linear-gradient(to bottom, black 60%, transparent 100%)'
+          } : {}}
+        >
           <NoteEditor
             noteId={noteId}
             shouldFocus={isSelected}
@@ -335,8 +380,21 @@ const NoteCard = React.memo(({ noteId }) => {
             }}
           />
         </div>
+
+        {/* Show More / Show Less Button */}
+        {isOverflowing && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation()
+              setIsContentExpanded(!isContentExpanded)
+            }}
+            className="w-full text-center py-1 text-[10px] uppercase font-bold tracking-wider hover:bg-black/5 dark:hover:bg-white/5 transition-colors text-stone-400 hover:text-stone-600 dark:text-stone-500 dark:hover:text-stone-300 border-t border-stone-100 dark:border-stone-800/50"
+          >
+            {isContentExpanded ? 'Show Less' : 'Show More'}
+          </button>
+        )}
       </div>
-    </div>
+    </div >
   )
 })
 
@@ -433,11 +491,17 @@ const StoryBible = () => {
           onClick={toggleBible}
           className={`
             ${isCompactView ? 'fixed' : 'absolute'} right-0 top-1/2 -translate-y-1/2 z-50 
-            bg-white dark:bg-[#1C1C1C] border border-[var(--color-notion-border)] dark:border-[var(--color-notion-dark-border)]
+            border
             p-2.5 rounded-l-md shadow-sm 
-            text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 
             hover:pl-3.5 transition-all duration-200
           `}
+          style={{
+            background: 'var(--color-notion-bg)',
+            borderColor: 'var(--color-notion-border)',
+            color: 'var(--color-notion-text-dim)'
+          }}
+          onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--color-notion-text)'; e.currentTarget.style.background = 'var(--color-notion-hover)'; }}
+          onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--color-notion-text-dim)'; e.currentTarget.style.background = 'var(--color-notion-bg)'; }}
           aria-label="Open Story Bible"
         >
           <FileText size={18} />
@@ -449,12 +513,13 @@ const StoryBible = () => {
         ref={sidebarRef}
         style={{
           width: isBibleOpen ? (isCompactView ? 280 : bibleWidth) : 0,
-          ...overlayStyles
+          ...overlayStyles,
+          background: 'var(--color-notion-sidebar)',
+          borderLeftColor: 'var(--color-notion-border)'
         }}
         className={`
           flex-shrink-0 flex flex-col relative
-          border-l border-stone-200/60 dark:border-neutral-700/60 
-          bg-stone-50 dark:bg-neutral-900 
+          border-l
           pt-8 px-4
           shadow-[inset_6px_0px_15px_-8px_rgba(0,0,0,0.03)] dark:shadow-[inset_6px_0px_15px_-8px_rgba(0,0,0,0.2)]
           transition-all duration-300 ease-out
@@ -466,7 +531,7 @@ const StoryBible = () => {
         <div className="flex items-center justify-between mb-4 px-1">
           <div className="flex items-center gap-2">
             <FileText size={14} className="text-gray-400" />
-            <h2 className="text-[12px] font-semibold text-gray-600 dark:text-neutral-400 uppercase tracking-wide">
+            <h2 className="text-[12px] font-semibold uppercase tracking-wide" style={{ color: 'var(--color-notion-text-dim)' }}>
               Story Bible
             </h2>
           </div>

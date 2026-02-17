@@ -103,7 +103,31 @@ const api = {
     logout: () => ipcRenderer.invoke('auth:logout')
   },
   sync: {
-    now: () => ipcRenderer.invoke('sync:now')
+    now: () => ipcRenderer.invoke('sync:now'),
+    listProjects: () => ipcRenderer.invoke('sync:listProjects'),
+    importProject: (projectId, projectName, destPath) =>
+      ipcRenderer.invoke('sync:importProject', { projectId, projectName, destPath }),
+    onImportProgress: (callback) => {
+      const handler = (_event, data) => callback(data)
+      ipcRenderer.on('import:progress', handler)
+      return handler
+    },
+    offImportProgress: (handler) => {
+      ipcRenderer.removeListener('import:progress', handler)
+    }
+  },
+  window: {
+    minimize: () => ipcRenderer.send('window:minimize'),
+    maximize: () => ipcRenderer.send('window:maximize'),
+    close: () => ipcRenderer.send('window:close'),
+    onMaximize: (callback) => {
+      const handler = (_event, isMaximized) => callback(isMaximized)
+      ipcRenderer.on('window:maximized', handler)
+      return handler
+    },
+    offMaximize: (handler) => {
+      ipcRenderer.removeListener('window:maximized', handler)
+    }
   }
 
 }

@@ -96,7 +96,7 @@ export const useStore = create(
       fontFamily: 'Georgia',
 
       // Theme State
-      theme: 'system',
+      theme: 'midnight',
 
       // Notifications (App-wide Error/Status Feedback)
       notifications: [],
@@ -486,6 +486,16 @@ export const useStore = create(
       openExportModal: () => set({ isExportModalOpen: true }),
       closeExportModal: () => set({ isExportModalOpen: false }),
 
+      // Import Modal State
+      isImportModalOpen: false,
+      openImportModal: () => set({ isImportModalOpen: true }),
+      closeImportModal: () => set({ isImportModalOpen: false }),
+
+      // Import progress state (persists across modal close/reopen)
+      importProgress: null, // { phase, projectName, currentFile, processed, total, percent }
+      setImportProgress: (progress) => set({ importProgress: progress }),
+      clearImportProgress: () => set({ importProgress: null }),
+
       // Sidebar widths
       binderWidth: 256,
       bibleWidth: 320,
@@ -501,7 +511,7 @@ export const useStore = create(
       fontFamily: 'Georgia',
 
       // Theme State
-      theme: 'system',
+      theme: 'paper',
 
       // Notifications (App-wide Error/Status Feedback)
       notifications: [],
@@ -842,6 +852,11 @@ export const useStore = create(
       openCreateProjectModal: () => set({ isCreateProjectModalOpen: true }),
       closeCreateProjectModal: () => set({ isCreateProjectModalOpen: false }),
 
+      // Theme Modal State
+      isThemeModalOpen: false,
+      openThemeModal: () => set({ isThemeModalOpen: true }),
+      closeThemeModal: () => set({ isThemeModalOpen: false }),
+
 
     }),
     {
@@ -864,3 +879,12 @@ export const useStore = create(
     }
   )
 )
+
+// Initialize Auth Check
+if (typeof window !== 'undefined' && window.api?.auth?.status) {
+  window.api.auth.status().then((status) => {
+    useStore.getState().setIsAuth(status)
+  })
+}
+
+export default useStore

@@ -178,7 +178,7 @@ export const createFileSystemSlice = (set, get) => ({
               creationState: { parentId: null, type: null },
               openTabs: newOpenTabs,
               activeTabId: newActiveTabId,
-              openNotes: newOpenNotes,
+              openNotes: type === 'file' ? [] : newOpenNotes, // Clear notes if new file
               isBibleOpen: type === 'note' ? true : state.isBibleOpen // Auto-open Bible for notes
             }
           })

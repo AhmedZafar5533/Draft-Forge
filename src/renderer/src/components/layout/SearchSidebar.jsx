@@ -77,9 +77,15 @@ const SearchSidebar = () => {
     }
 
     return (
-        <div className="h-full flex flex-col bg-stone-50 dark:bg-[#1E1E1E] border-l border-stone-200 dark:border-stone-700 w-80">
+        <div
+            className="h-full flex flex-col border-l w-80 shadow-xl"
+            style={{
+                background: 'var(--color-notion-sidebar)',
+                borderLeftColor: 'var(--color-notion-border)'
+            }}
+        >
             {/* Header */}
-            <div className="p-4 border-b border-stone-200 dark:border-stone-700 flex flex-col gap-3">
+            <div className="p-4 border-b flex flex-col gap-3" style={{ background: 'var(--color-notion-sidebar)', borderBottomColor: 'var(--color-notion-border)' }}>
                 <div className="flex items-center justify-between">
                     <h2 className="text-xs font-bold uppercase tracking-wider text-stone-500">Search</h2>
                     <button onClick={closeSearchSidebar} className="text-stone-400 hover:text-stone-600 dark:hover:text-stone-200">
@@ -94,8 +100,18 @@ const SearchSidebar = () => {
                         type="text"
                         value={query}
                         onChange={handleSearch}
-                        placeholder="Search files..."
-                        className="w-full pl-8 pr-3 py-2 bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-600 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+                        className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border outline-none focus:ring-2 ring-blue-500/20 transition-all"
+                        style={{
+                            background: 'var(--color-notion-bg)',
+                            borderColor: 'var(--color-notion-border)',
+                            color: 'var(--color-notion-text)'
+                        }}
+                        placeholder="Search workspace..."
+                    />
+                    <Search
+                        size={14}
+                        className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                        style={{ color: 'var(--color-notion-text-dim)' }}
                     />
                     {isSearching && (
                         <div className="absolute right-2.5 top-2.5">

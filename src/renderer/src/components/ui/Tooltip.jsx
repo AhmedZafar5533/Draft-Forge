@@ -40,11 +40,16 @@ const Tooltip = ({ children, content, title, description, position = 'bottom' })
         className={`
         absolute ${positionClasses[position] || positionClasses.bottom} z-[100]
         px-2.5 py-1.5 text-xs whitespace-nowrap
-        bg-gray-900 dark:bg-white text-white dark:text-gray-900 
         rounded-lg shadow-lg pointer-events-none
+        border
         transition-opacity duration-150
         ${isVisible ? 'opacity-100' : 'opacity-0'}
       `}
+        style={{
+          background: 'var(--modal-surface)',
+          color: 'var(--modal-text)',
+          borderColor: 'var(--modal-border)'
+        }}
       >
         {renderContent()}
       </div>

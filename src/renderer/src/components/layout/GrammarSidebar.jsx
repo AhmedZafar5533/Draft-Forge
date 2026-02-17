@@ -21,7 +21,13 @@ const GrammarRow = memo(({
     if (issue.end > fullTextLength) {
         return (
             <div style={style}>
-                <div className="mx-3 my-1 px-4 py-3 text-xs text-gray-400 dark:text-gray-500 italic rounded-xl bg-gray-50 dark:bg-neutral-800/40 border border-dashed border-gray-200 dark:border-neutral-700/40">
+                <div className="mx-3 my-1 px-4 py-3 text-xs italic rounded-xl border border-dashed"
+                    style={{
+                        color: 'var(--color-notion-text-dim)',
+                        background: 'var(--color-notion-surface)',
+                        borderColor: 'var(--color-notion-border)'
+                    }}
+                >
                     Issue outdated — text has changed
                 </div>
             </div>
@@ -43,11 +49,19 @@ const GrammarRow = memo(({
                         border
                         ${isSelected
                             ? isGrammar
-                                ? 'bg-white dark:bg-neutral-800 border-amber-200 dark:border-amber-800/40 shadow-md shadow-amber-50 dark:shadow-black/20'
-                                : 'bg-white dark:bg-neutral-800 border-blue-200 dark:border-blue-800/40 shadow-md shadow-blue-50 dark:shadow-black/20'
-                            : 'bg-white/70 dark:bg-neutral-800/40 border-gray-100 dark:border-neutral-800 hover:bg-white dark:hover:bg-neutral-800/60 hover:border-gray-200 dark:hover:border-neutral-700 hover:shadow-sm'
+                                ? 'shadow-md shadow-amber-50 dark:shadow-black/20'
+                                : 'shadow-md shadow-blue-50 dark:shadow-black/20'
+                            : 'hover:shadow-sm'
                         }
                     `}
+                    style={{
+                        background: isSelected ? 'var(--color-notion-bg)' : 'var(--color-notion-surface)',
+                        borderColor: isSelected
+                            ? (isGrammar ? 'var(--color-notion-border)' : 'var(--color-notion-border)')
+                            : 'var(--color-notion-border)'
+                    }}
+                    onMouseEnter={(e) => { if (!isSelected) e.currentTarget.style.background = 'var(--color-notion-hover)' }}
+                    onMouseLeave={(e) => { if (!isSelected) e.currentTarget.style.background = 'var(--color-notion-surface)' }}
                     onClick={() => onItemClick(issue, index)}
                 >
                     {/* Top accent line */}
@@ -73,7 +87,7 @@ const GrammarRow = memo(({
                             <div className="min-w-0 flex-1">
                                 {/* Message + chevron */}
                                 <div className="flex items-start justify-between gap-1.5">
-                                    <p className="text-[13px] font-semibold text-gray-800 dark:text-gray-100 leading-snug pr-1">
+                                    <p className="text-[13px] font-semibold leading-snug pr-1" style={{ color: 'var(--color-notion-text)' }}>
                                         {issue.message}
                                     </p>
                                     <ChevronRight
@@ -84,9 +98,9 @@ const GrammarRow = memo(({
                                 </div>
 
                                 {/* Context */}
-                                <div className="mt-1.5 text-[11.5px] leading-relaxed text-gray-500 dark:text-gray-400 break-words">
-                                    <span className="text-gray-300 dark:text-gray-600">…</span>
-                                    <span className="text-gray-400 dark:text-gray-500">{issue.context?.before}</span>
+                                <div className="mt-1.5 text-[11.5px] leading-relaxed break-words" style={{ color: 'var(--color-notion-text-dim)' }}>
+                                    <span style={{ opacity: 0.5 }}>…</span>
+                                    <span style={{ opacity: 0.7 }}>{issue.context?.before}</span>
                                     <mark className={`
                                         mx-0.5 inline-block rounded px-1 py-[1px] no-underline font-semibold
                                         ${isGrammar
@@ -96,8 +110,8 @@ const GrammarRow = memo(({
                                     `}>
                                         {issue.actual}
                                     </mark>
-                                    <span className="text-gray-400 dark:text-gray-500">{issue.context?.after}</span>
-                                    <span className="text-gray-300 dark:text-gray-600">…</span>
+                                    <span style={{ opacity: 0.7 }}>{issue.context?.after}</span>
+                                    <span style={{ opacity: 0.5 }}>…</span>
                                 </div>
                             </div>
                         </div>
@@ -106,7 +120,7 @@ const GrammarRow = memo(({
                     {/* Expanded */}
                     {isSelected && (
                         <div className="px-3.5 pb-3.5">
-                            <div className="border-t border-gray-100 dark:border-neutral-700/40 pt-3 ml-[34px]">
+                            <div className="border-t pt-3 ml-[34px]" style={{ borderColor: 'var(--color-notion-border)' }}>
                                 {/* Suggestions */}
                                 {issue.expected && issue.expected.length > 0 && (
                                     <div className="mb-3">
@@ -310,14 +324,18 @@ const GrammarSidebar = () => {
     return (
         <div
             ref={containerRef}
-            className="w-80 h-full flex flex-col bg-gray-50/80 dark:bg-neutral-900/80 border-l border-gray-200 dark:border-neutral-800"
+            className="w-80 h-full flex flex-col border-l"
+            style={{
+                background: 'var(--color-notion-sidebar)',
+                borderLeftColor: 'var(--color-notion-border)'
+            }}
         >
             {/* Header */}
             <div data-grammar-header className="shrink-0">
-                <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-neutral-800 bg-white/80 dark:bg-neutral-900/80 backdrop-blur-sm">
+                <div className="flex items-center justify-between px-4 py-3 border-b" style={{ background: 'var(--color-notion-sidebar)', borderBottomColor: 'var(--color-notion-border)' }}>
                     <div className="flex items-center gap-2">
                         <BookOpen size={18} className="text-amber-500 dark:text-amber-400" />
-                        <span className="text-sm font-semibold text-gray-700 dark:text-gray-200">Style & Grammar</span>
+                        <span className="text-sm font-semibold" style={{ color: 'var(--color-notion-text)' }}>Style & Grammar</span>
                         {issueCount > 0 && (
                             <span className="text-xs bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 px-2 py-0.5 rounded-full font-medium">
                                 {issueCount}
@@ -329,7 +347,10 @@ const GrammarSidebar = () => {
                     </div>
                     <button
                         onClick={closeGrammarSidebar}
-                        className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-neutral-800 text-gray-500 dark:text-gray-400 transition-colors cursor-pointer"
+                        className="p-1.5 rounded-lg transition-colors cursor-pointer"
+                        style={{ color: 'var(--color-notion-text-dim)' }}
+                        onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = 'var(--color-notion-hover)'; e.currentTarget.style.color = 'var(--color-notion-text)'; }}
+                        onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; e.currentTarget.style.color = 'var(--color-notion-text-dim)'; }}
                         title="Close"
                     >
                         <X size={16} />
@@ -338,7 +359,7 @@ const GrammarSidebar = () => {
 
                 {/* Summary badges */}
                 {issueCount > 0 && (
-                    <div className="flex items-center gap-2 px-4 py-2 border-b border-gray-100 dark:border-neutral-800/60 bg-white/40 dark:bg-neutral-900/40">
+                    <div className="flex items-center gap-2 px-4 py-2 border-b" style={{ background: 'var(--color-notion-surface)', borderBottomColor: 'var(--color-notion-border)' }}>
                         <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/15 px-2.5 py-1 rounded-lg">
                             <AlertCircle size={11} />
                             {grammarCount} grammar
@@ -384,7 +405,7 @@ const GrammarSidebar = () => {
 
             {/* Footer */}
             {issues.length > 0 && (
-                <div data-grammar-footer className="shrink-0 px-4 py-2 border-t border-gray-200 dark:border-neutral-800 bg-white/50 dark:bg-neutral-900/50">
+                <div data-grammar-footer className="shrink-0 px-4 py-2 border-t" style={{ background: 'var(--color-notion-sidebar)', borderColor: 'var(--color-notion-border)' }}>
                     <div className="flex items-center gap-2 text-[11px] text-gray-400 dark:text-gray-500">
                         <div className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
                         <span>Click an issue to highlight in editor</span>

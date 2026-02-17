@@ -50,17 +50,26 @@ const CreateItemModal = () => {
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
-      <div className="w-full max-w-md bg-white dark:bg-neutral-800 rounded-2xl shadow-2xl border border-gray-100 dark:border-neutral-700 overflow-hidden transform transition-all">
+      <div className="w-full max-w-md rounded-2xl shadow-2xl border overflow-hidden transform transition-all"
+        style={{
+          background: 'var(--modal-bg)',
+          borderColor: 'var(--modal-border)',
+          color: 'var(--modal-text)'
+        }}
+      >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 dark:border-neutral-700 bg-gray-50/50 dark:bg-neutral-800/50">
-          <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
+        <div className="flex items-center justify-between px-6 py-4 border-b" style={{ background: 'var(--modal-surface)', borderColor: 'var(--modal-border)' }}>
+          <h3 className="text-lg font-semibold" style={{ color: 'var(--modal-text)' }}>
             Create New Folder
           </h3>
           <button
             onClick={handleClose}
-            className="p-1 rounded-full hover:bg-gray-200 dark:hover:bg-neutral-700 transition-colors"
+            className="p-1 rounded-full transition-colors"
+            style={{ color: 'var(--modal-text-dim)' }}
+            onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = 'var(--modal-hover)'; e.currentTarget.style.color = 'var(--modal-text)'; }}
+            onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; e.currentTarget.style.color = 'var(--modal-text-dim)'; }}
           >
-            <X size={20} className="text-gray-500 dark:text-gray-400" />
+            <X size={20} />
           </button>
         </div>
 
@@ -69,7 +78,7 @@ const CreateItemModal = () => {
 
           {/* Name Input */}
           <div className="space-y-2">
-            <label className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-neutral-500">
+            <label className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--modal-text-dim)' }}>
               Folder Name
             </label>
             <input
@@ -77,14 +86,19 @@ const CreateItemModal = () => {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g., Characters"
-              className="w-full px-4 py-2.5 rounded-xl bg-gray-50 dark:bg-neutral-900 border border-gray-200 dark:border-neutral-700 focus:outline-none focus:ring-2 focus:ring-blue-500/50 text-gray-900 dark:text-gray-100"
+              className="w-full px-4 py-2.5 rounded-xl border focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+              style={{
+                background: 'var(--modal-surface)',
+                borderColor: 'var(--modal-border)',
+                color: 'var(--modal-text)'
+              }}
               autoFocus
             />
           </div>
 
           {/* Icon Selection (Always Visible) */}
           <div className="space-y-2">
-            <label className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-neutral-500">
+            <label className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--modal-text-dim)' }}>
               Icon
             </label>
             <div className="grid grid-cols-4 gap-2">
@@ -95,12 +109,17 @@ const CreateItemModal = () => {
                   onClick={() => setSelectedIcon(id)}
                   className={`
                     flex flex-col items-center gap-1.5 p-2 rounded-xl transition-all border
-                    ${
-                      selectedIcon === id
-                        ? 'bg-blue-50 dark:bg-blue-900/20 border-blue-500/50 text-blue-600 dark:text-blue-400'
-                        : 'bg-transparent border-transparent hover:bg-gray-100 dark:hover:bg-neutral-900 text-gray-500 dark:text-neutral-400'
+                    ${selectedIcon === id
+                      ? 'bg-blue-50 dark:bg-blue-900/20 border-blue-500/50 text-blue-600 dark:text-blue-400'
+                      : ''
                     }
                   `}
+                  style={selectedIcon !== id ? {
+                    borderColor: 'transparent',
+                    color: 'var(--modal-text-dim)'
+                  } : {}}
+                  onMouseEnter={(e) => { if (selectedIcon !== id) { e.currentTarget.style.backgroundColor = 'var(--modal-hover)'; e.currentTarget.style.color = 'var(--modal-text)'; } }}
+                  onMouseLeave={(e) => { if (selectedIcon !== id) { e.currentTarget.style.backgroundColor = 'transparent'; e.currentTarget.style.color = 'var(--modal-text-dim)'; } }}
                   title={label}
                 >
                   <Icon size={20} strokeWidth={selectedIcon === id ? 2 : 1.5} />
@@ -117,10 +136,9 @@ const CreateItemModal = () => {
               disabled={!name.trim()}
               className={`
                 w-full py-2.5 rounded-xl font-medium shadow-lg shadow-blue-500/20 transition-all
-                ${
-                  !name.trim()
-                    ? 'bg-gray-100 dark:bg-neutral-700 text-gray-400 cursor-not-allowed'
-                    : 'bg-blue-600 hover:bg-blue-700 text-white transform hover:scale-[1.02] active:scale-[0.98]'
+                ${!name.trim()
+                  ? 'bg-gray-100 dark:bg-neutral-700 text-gray-400 cursor-not-allowed'
+                  : 'bg-blue-600 hover:bg-blue-700 text-white transform hover:scale-[1.02] active:scale-[0.98]'
                 }
               `}
             >

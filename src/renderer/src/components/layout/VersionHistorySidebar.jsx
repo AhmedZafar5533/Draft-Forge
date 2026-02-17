@@ -31,7 +31,7 @@ const VersionHistorySidebar = () => {
   const [confirmRestore, setConfirmRestore] = useState({ isOpen: false, snapshotId: null })
   const [confirmPrune, setConfirmPrune] = useState(false)
   const [showSuccess, setShowSuccess] = useState({ isOpen: false, message: '' })
-  
+
   const [isResizing, setIsResizing] = useState(false)
   const sidebarRef = React.useRef(null)
   const isOverlayMode = windowWidth < 900
@@ -41,11 +41,11 @@ const VersionHistorySidebar = () => {
     e.preventDefault()
     setIsResizing(true)
   }, [])
-  
+
   const stopResizing = React.useCallback(() => {
     setIsResizing(false)
   }, [])
-  
+
   const resize = React.useCallback(
     (e) => {
       if (isResizing && sidebarRef.current) {
@@ -122,25 +122,27 @@ const VersionHistorySidebar = () => {
   }
 
   return (
-    <div 
-        ref={sidebarRef}
-        style={{
-            width: isOverlayMode ? 320 : versionHistorySidebarWidth,
-            ...(isOverlayMode ? { position: 'fixed', right: 0, top: 0, height: '100vh', zIndex: 50 } : {})
-        }}
-        className="flex flex-col border-l border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-xl z-20 font-sans relative h-full"
+    <div
+      ref={sidebarRef}
+      style={{
+        width: isOverlayMode ? 320 : versionHistorySidebarWidth,
+        ...(isOverlayMode ? { position: 'fixed', right: 0, top: 0, height: '100vh', zIndex: 50 } : {}),
+        background: 'var(--color-notion-sidebar)',
+        borderLeftColor: 'var(--color-notion-border)'
+      }}
+      className="flex flex-col border-l shadow-xl z-20 font-sans relative h-full"
     >
       {/* Resize Handle */}
       {!isOverlayMode && (
         <div
-            onMouseDown={startResizing}
-            className={`absolute top-0 left-0 w-1 h-full cursor-col-resize hover:bg-blue-500/50 transition-colors z-10 ${isResizing ? 'bg-blue-500' : 'bg-transparent'}`}
+          onMouseDown={startResizing}
+          className={`absolute top-0 left-0 w-1 h-full cursor-col-resize hover:bg-blue-500/50 transition-colors z-10 ${isResizing ? 'bg-blue-500' : 'bg-transparent'}`}
         />
       )}
       {/* Header */}
-      <div className="flex items-center justify-between p-4 border-b border-gray-100 dark:border-neutral-800 bg-gray-50/50 dark:bg-neutral-900">
+      <div className="flex items-center justify-between p-4 border-b" style={{ background: 'var(--color-notion-sidebar)', borderBottomColor: 'var(--color-notion-border)' }}>
         <div className="flex flex-col">
-          <h2 className="font-bold text-gray-800 dark:text-gray-100 flex items-center gap-2">
+          <h2 className="font-bold flex items-center gap-2" style={{ color: 'var(--color-notion-text)' }}>
             <Clock size={18} className="text-blue-600 dark:text-blue-400" />
             Version History
           </h2>
@@ -175,7 +177,7 @@ const VersionHistorySidebar = () => {
         ) : (
           <div className="relative pl-4 space-y-6">
             {/* Timeline Line */}
-            <div className="absolute left-[1.35rem] top-2 bottom-2 w-px bg-gray-200 dark:bg-neutral-800" />
+            <div className="absolute left-[1.35rem] top-2 bottom-2 w-px" style={{ background: 'var(--color-notion-border)' }} />
 
             {snapshots
               .slice()
@@ -188,9 +190,13 @@ const VersionHistorySidebar = () => {
                   <div key={snap.id} className="relative pl-6 group">
                     {/* Dot */}
                     <div
-                      className={`absolute left-0 top-1.5 w-3 h-3 rounded-full border-2 z-10 bg-white dark:bg-neutral-900 
-                        ${isActive ? 'border-blue-500 scale-110' : isManual ? 'border-purple-400' : 'border-gray-300 dark:border-neutral-600'}
+                      className={`absolute left-0 top-1.5 w-3 h-3 rounded-full border-2 z-10 
+                        ${isActive ? 'border-blue-500 scale-110' : isManual ? 'border-purple-400' : ''}
                     `}
+                      style={{
+                        background: 'var(--color-notion-bg)',
+                        borderColor: !isActive && !isManual ? 'var(--color-notion-border)' : undefined
+                      }}
                     >
                       {isActive && (
                         <div className="absolute inset-0 bg-blue-500 rounded-full scale-50" />
@@ -202,15 +208,21 @@ const VersionHistorySidebar = () => {
                       onClick={() => viewSnapshot(fileId, snap.id)}
                       className={`
                            p-3 rounded-lg border cursor-pointer transition-all duration-200
-                           ${
-                             isActive
-                               ? 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800 shadow-sm'
-                               : 'bg-white dark:bg-neutral-800 border-gray-100 dark:border-neutral-700 hover:border-blue-200 dark:hover:border-blue-700 hover:shadow-sm'
-                           }
+                           ${isActive
+                          ? 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800 shadow-sm'
+                          : 'hover:shadow-sm'
+                        }
                         `}
+                      style={!isActive ? {
+                        background: 'var(--color-notion-bg)',
+                        borderColor: 'var(--color-notion-border)',
+                        color: 'var(--color-notion-text)'
+                      } : {}}
+                      onMouseEnter={(e) => { if (!isActive) { e.currentTarget.style.borderColor = 'var(--color-notion-term-blue)'; } }}
+                      onMouseLeave={(e) => { if (!isActive) { e.currentTarget.style.borderColor = 'var(--color-notion-border)'; } }}
                     >
                       <div className="flex items-start justify-between mb-1">
-                        <span className="font-semibold text-sm text-gray-700 dark:text-gray-200">
+                        <span className="font-semibold text-sm truncate" style={{ color: isActive ? undefined : 'var(--color-notion-text)' }}>
                           {snap.label || (isManual ? 'Manual Version' : 'Auto-Snapshot')}
                         </span>
                         <span className="text-[10px] text-gray-400 font-mono">
@@ -231,11 +243,10 @@ const VersionHistorySidebar = () => {
                           onClick={(e) => handleRestoreClick(e, snap.id)}
                           className={`
                                    flex items-center gap-1 text-[10px] px-2 py-1 rounded border font-medium transition-all
-                                   ${
-                                     isActive
-                                       ? 'bg-blue-600 text-white border-blue-600 shadow-sm hover:bg-blue-700'
-                                       : 'bg-white dark:bg-neutral-700 border-gray-200 dark:border-neutral-600 text-gray-600 dark:text-gray-300 opacity-0 group-hover:opacity-100 hover:text-blue-600 hover:border-blue-300'
-                                   }
+                                   ${isActive
+                              ? 'bg-blue-600 text-white border-blue-600 shadow-sm hover:bg-blue-700'
+                              : 'bg-white dark:bg-neutral-700 border-gray-200 dark:border-neutral-600 text-gray-600 dark:text-gray-300 opacity-0 group-hover:opacity-100 hover:text-blue-600 hover:border-blue-300'
+                            }
                                 `}
                         >
                           <RotateCcw size={10} />

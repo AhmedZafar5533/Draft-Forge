@@ -113,15 +113,19 @@ const SmartDropdown = ({ isOpen, onClose, trigger, options, value, onChange, ren
                         transformOrigin: position.openUp ? 'bottom' : 'top',
                         opacity: animating ? 1 : 0,
                         transform: animating ? 'translateY(0) scaleY(1)' : `translateY(${position.openUp ? '8px' : '-8px'}) scaleY(0.95)`,
-                        transition: 'opacity 150ms ease-out, transform 150ms ease-out'
+                        transition: 'opacity 150ms ease-out, transform 150ms ease-out',
+                        background: 'var(--modal-surface)',
+                        borderColor: 'var(--modal-border)'
                     }}
-                    className="bg-[#21262d] border border-[#30363d] rounded-lg shadow-2xl overflow-hidden"
+                    className="rounded-lg shadow-2xl overflow-hidden border"
                 >
                     {options.map(option => (
                         <button
                             key={option.id}
                             onClick={() => { onChange(option.id); onClose() }}
-                            className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-[#30363d] text-left transition-colors"
+                            className="w-full flex items-center gap-3 px-3 py-2.5 text-left transition-colors"
+                            onMouseEnter={(e) => e.currentTarget.style.background = 'var(--modal-hover)'}
+                            onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
                         >
                             {renderOption(option, value === option.id)}
                         </button>
@@ -138,17 +142,18 @@ const ChapterCard = ({ file, index, isSelected, wordCount, isDragging = false })
     <div
         className={`
             relative flex flex-col p-3 rounded-lg min-h-[80px]
-            ${isSelected ? 'bg-blue-600/20 border-2 border-blue-500' : 'bg-[#1a1f2e] border-2 border-transparent'}
+            ${isSelected ? 'bg-blue-600/20 border-2 border-blue-500' : 'border-2 border-transparent'}
             ${isDragging ? 'shadow-2xl scale-105 rotate-2 opacity-95' : ''}
         `}
     >
-        <div className={`absolute top-2 left-2 w-5 h-5 rounded flex items-center justify-center ${isSelected ? 'bg-blue-500 text-white' : 'bg-[#2a3040]'}`}>
+        <div className={`absolute top-2 left-2 w-5 h-5 rounded flex items-center justify-center ${isSelected ? 'bg-blue-500 text-white' : ''}`}
+            style={!isSelected ? { background: 'var(--modal-hover)' } : {}}>
             {isSelected && <Check size={12} strokeWidth={3} />}
         </div>
         <div className="mt-7 mb-1">
             <div className="flex items-center gap-2">
                 <FileText size={13} className="text-blue-400 flex-shrink-0" />
-                <span className="text-sm font-medium text-white truncate">{file.name}</span>
+                <span className="text-sm font-medium truncate" style={{ color: 'var(--modal-text)' }}>{file.name}</span>
             </div>
         </div>
         <div className="flex justify-between items-center mt-auto">
@@ -169,18 +174,20 @@ const SortableChapterCard = ({ file, index, isSelected, onToggleSelect, wordCoun
 
     return (
         <div ref={setNodeRef} style={style} {...attributes} {...listeners} className="cursor-grab active:cursor-grabbing">
-            <div className={`relative flex flex-col p-3 rounded-lg min-h-[80px] transition-all duration-150 ${isSelected ? 'bg-blue-600/20 border-2 border-blue-500' : 'bg-[#1a1f2e] border-2 border-transparent hover:border-[#333]'}`}>
+            <div className={`relative flex flex-col p-3 rounded-lg min-h-[80px] transition-all duration-150 ${isSelected ? 'bg-blue-600/20 border-2 border-blue-500' : 'border-2 border-transparent'}`}
+                style={!isSelected ? { background: 'var(--modal-surface)' } : {}}>
                 <button
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => { e.stopPropagation(); onToggleSelect(file.id) }}
-                    className={`absolute top-2 left-2 w-5 h-5 rounded flex items-center justify-center transition-colors z-10 ${isSelected ? 'bg-blue-500 text-white' : 'bg-[#2a3040] hover:bg-[#3a4050]'}`}
+                    className={`absolute top-2 left-2 w-5 h-5 rounded flex items-center justify-center transition-colors z-10 ${isSelected ? 'bg-blue-500 text-white' : ''}`}
+                    style={!isSelected ? { background: 'var(--modal-hover)' } : {}}
                 >
                     {isSelected && <Check size={12} strokeWidth={3} />}
                 </button>
                 <div className="mt-7 mb-1">
                     <div className="flex items-center gap-2">
                         <FileText size={13} className="text-blue-400 flex-shrink-0" />
-                        <span className="text-sm font-medium text-white truncate">{file.name}</span>
+                        <span className="text-sm font-medium truncate" style={{ color: 'var(--modal-text)' }}>{file.name}</span>
                     </div>
                 </div>
                 <div className="flex justify-between items-center mt-auto">
@@ -340,21 +347,23 @@ const ExportModal = () => {
 
     return (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 backdrop-blur-sm" onClick={closeExportModal}>
-            <div className="w-[1000px] max-w-[92vw] h-[85vh] max-h-[750px] bg-[#0d1117] text-white rounded-2xl shadow-2xl flex flex-col" onClick={e => e.stopPropagation()}>
+            <div className="w-[1000px] max-w-[92vw] h-[85vh] max-h-[750px] rounded-2xl shadow-2xl flex flex-col" style={{ background: 'var(--modal-bg)', color: 'var(--modal-text)' }} onClick={e => e.stopPropagation()}>
                 {/* Header */}
-                <div className="flex items-center justify-between px-5 py-4 border-b border-[#21262d] flex-shrink-0">
+                <div className="flex items-center justify-between px-5 py-4 border-b flex-shrink-0" style={{ borderColor: 'var(--modal-border)' }}>
                     <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center">
                             <Download size={20} className="text-white" />
                         </div>
                         <div>
                             <h2 className="text-lg font-bold">Export Project</h2>
-                            <p className="text-xs text-gray-400">
+                            <p className="text-xs" style={{ color: 'var(--modal-text-dim)' }}>
                                 {selectedStats.count} chapters • {selectedStats.totalWords.toLocaleString()} words
                             </p>
                         </div>
                     </div>
-                    <button onClick={closeExportModal} className="p-2 rounded-lg hover:bg-[#21262d] text-gray-400 transition-colors">
+                    <button onClick={closeExportModal} className="p-2 rounded-lg transition-colors" style={{ color: 'var(--modal-text-dim)' }}
+                        onMouseEnter={(e) => e.currentTarget.style.background = 'var(--modal-hover)'}
+                        onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}>
                         <X size={18} />
                     </button>
                 </div>
@@ -405,12 +414,14 @@ const ExportModal = () => {
                 </div>
 
                 {/* Configuration Section */}
-                <div className="border-t border-[#21262d] bg-[#161b22] flex-shrink-0">
+                <div className="border-t flex-shrink-0" style={{ borderColor: 'var(--modal-border)', background: 'var(--modal-surface)' }}>
                     <button
                         onClick={() => setIsConfigExpanded(!isConfigExpanded)}
-                        className="w-full flex items-center justify-between px-5 py-2.5 hover:bg-[#1c2128] transition-colors"
+                        className="w-full flex items-center justify-between px-5 py-2.5 transition-colors"
+                        onMouseEnter={(e) => e.currentTarget.style.background = 'var(--modal-hover)'}
+                        onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
                     >
-                        <h3 className="text-xs font-bold text-gray-400 uppercase tracking-widest flex items-center gap-2">
+                        <h3 className="text-xs font-bold uppercase tracking-widest flex items-center gap-2" style={{ color: 'var(--modal-text-dim)' }}>
                             <Settings size={12} />
                             Configuration
                         </h3>
@@ -448,7 +459,8 @@ const ExportModal = () => {
                                         trigger={
                                             <button
                                                 onClick={() => { setShowFormatDropdown(!showFormatDropdown); setShowBreakDropdown(false) }}
-                                                className="w-full bg-[#21262d] border border-[#30363d] rounded-lg px-3 py-2 flex items-center justify-between hover:bg-[#292e36] transition-colors"
+                                                className="w-full rounded-lg px-3 py-2 flex items-center justify-between transition-colors border"
+                                                style={{ background: 'var(--modal-surface)', borderColor: 'var(--modal-border)' }}
                                             >
                                                 <div className="flex items-center gap-2">
                                                     <currentFormat.icon size={14} className="text-blue-400" />
@@ -478,7 +490,8 @@ const ExportModal = () => {
                                         trigger={
                                             <button
                                                 onClick={() => { setShowBreakDropdown(!showBreakDropdown); setShowFormatDropdown(false) }}
-                                                className="w-full bg-[#21262d] border border-[#30363d] rounded-lg px-3 py-2 flex items-center justify-between hover:bg-[#292e36] transition-colors"
+                                                className="w-full rounded-lg px-3 py-2 flex items-center justify-between transition-colors border"
+                                                style={{ background: 'var(--modal-surface)', borderColor: 'var(--modal-border)' }}
                                             >
                                                 <div className="flex items-center gap-2">
                                                     {currentStyle.icon ? <currentStyle.icon size={14} className="text-purple-400" /> : <Minus size={14} className="opacity-0" />}
@@ -491,7 +504,7 @@ const ExportModal = () => {
                                 </div>
 
                                 {/* Stats */}
-                                <div className="bg-[#21262d] rounded-lg px-3 py-2 border border-[#30363d] flex flex-col justify-center">
+                                <div className="rounded-lg px-3 py-2 border flex flex-col justify-center" style={{ background: 'var(--modal-surface)', borderColor: 'var(--modal-border)' }}>
                                     <div className="flex justify-between text-xs mb-1">
                                         <span className="text-gray-500">Chapters</span>
                                         <span className="font-bold text-white">{selectedStats.count}</span>
@@ -506,14 +519,16 @@ const ExportModal = () => {
                             {/* Checkboxes */}
                             <div className="flex items-center gap-6 mt-3">
                                 <label className="flex items-center gap-2 cursor-pointer group">
-                                    <div className={`w-4 h-4 rounded flex items-center justify-center transition-colors ${includeTitles ? 'bg-blue-600' : 'bg-[#21262d] border border-[#30363d]'}`}>
+                                    <div className={`w-4 h-4 rounded flex items-center justify-center transition-colors ${includeTitles ? 'bg-blue-600' : 'border'}`}
+                                        style={!includeTitles ? { background: 'var(--modal-surface)', borderColor: 'var(--modal-border)' } : {}}>
                                         {includeTitles && <Check size={10} className="text-white" strokeWidth={3} />}
                                     </div>
                                     <span className="text-xs text-gray-300 group-hover:text-white">Include Titles</span>
                                     <input type="checkbox" className="hidden" checked={includeTitles} onChange={e => setIncludeTitles(e.target.checked)} />
                                 </label>
                                 <label className="flex items-center gap-2 cursor-pointer group">
-                                    <div className={`w-4 h-4 rounded flex items-center justify-center transition-colors ${startNewPage ? 'bg-green-600' : 'bg-[#21262d] border border-[#30363d]'}`}>
+                                    <div className={`w-4 h-4 rounded flex items-center justify-center transition-colors ${startNewPage ? 'bg-green-600' : 'border'}`}
+                                        style={!startNewPage ? { background: 'var(--modal-surface)', borderColor: 'var(--modal-border)' } : {}}>
                                         {startNewPage && <Check size={10} className="text-white" strokeWidth={3} />}
                                     </div>
                                     <span className="text-xs text-gray-300 group-hover:text-white">New Page per Chapter</span>
@@ -525,13 +540,15 @@ const ExportModal = () => {
                 </div>
 
                 {/* Footer */}
-                <div className="px-5 py-3 border-t border-[#21262d] bg-[#0d1117] flex items-center justify-between flex-shrink-0">
+                <div className="px-5 py-3 border-t flex items-center justify-between flex-shrink-0" style={{ borderColor: 'var(--modal-border)', background: 'var(--modal-bg)' }}>
                     <div className="text-xs text-gray-500 flex items-center gap-2">
                         <BookOpen size={12} />
                         <span>Export {selectedStats.count} chapter{selectedStats.count !== 1 ? 's' : ''} as {exportFormat.toUpperCase()}</span>
                     </div>
                     <div className="flex gap-2">
-                        <button onClick={closeExportModal} className="px-4 py-2 rounded-lg text-gray-400 hover:text-white hover:bg-[#21262d] transition-colors text-sm font-medium">Cancel</button>
+                        <button onClick={closeExportModal} className="px-4 py-2 rounded-lg transition-colors text-sm font-medium" style={{ color: 'var(--modal-text-dim)' }}
+                            onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--modal-hover)'; e.currentTarget.style.color = 'var(--modal-text)' }}
+                            onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--modal-text-dim)' }}>Cancel</button>
                         <button onClick={handleExport} disabled={isExporting || selectedStats.count === 0} className={`px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold transition-all ${isExporting ? 'opacity-70 cursor-wait' : ''} disabled:opacity-50 disabled:cursor-not-allowed`}>
                             {isExporting ? 'Exporting...' : 'Export'}
                         </button>

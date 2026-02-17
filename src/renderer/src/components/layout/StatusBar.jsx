@@ -1,90 +1,87 @@
-import React from 'react'
-import { CheckCircle, Lock, ShieldCheck, Cloud, CloudOff, RefreshCw, AlertCircle } from 'lucide-react'
+import React, { useState, useEffect } from 'react'
+import { Check, Lock, ShieldCheck, Cloud, CloudOff, RefreshCw, AlertCircle } from 'lucide-react'
 import { useStore } from '../../store/store'
 
 const StatusBar = () => {
   const { wordCount, isPrivacyActive, togglePrivacy, syncStatus, isAuth } = useStore()
 
-  const renderSyncStatus = () => {
-    if (!isAuth) {
-      return (
-        <>
-          <span>Offline</span>
-          <CloudOff size={14} />
-        </>
-      )
-    }
+  // Offline Detection
+  const [isOnline, setIsOnline] = useState(navigator.onLine)
 
-    switch (syncStatus) {
-      case 'syncing':
-        return (
-          <>
-            <span>Syncing...</span>
-            <RefreshCw size={14} className="animate-spin" />
-          </>
-        )
-      case 'success':
-        return (
-          <>
-            <span>Synced</span>
-            <CheckCircle size={14} className="text-emerald-500" />
-          </>
-        )
-      case 'error':
-        return (
-          <>
-            <span>Sync Error</span>
-            <AlertCircle size={14} className="text-red-500" />
-          </>
-        )
-      default:
-        return (
-          <>
-            <span>Connected</span>
-            <Cloud size={14} className="text-blue-500" />
-          </>
-        )
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true)
+    const handleOffline = () => setIsOnline(false)
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
+    return () => {
+      window.removeEventListener('online', handleOnline)
+      window.removeEventListener('offline', handleOffline)
     }
-  }
+  }, [])
 
   return (
-    <footer className="h-12 border-t border-gray-200 dark:border-neutral-700 flex items-center justify-between px-6 text-xs bg-[#FAFAFA] dark:bg-neutral-800">
+    <footer className="h-12 border-t flex items-center justify-between px-6 text-xs" style={{ background: 'var(--color-notion-sidebar)', borderColor: 'var(--color-notion-border)' }}>
       {/* Left - Word Count */}
-      <div className="font-mono tracking-wide text-gray-500 dark:text-neutral-400">
-        <span className="text-gray-700 dark:text-gray-300 font-semibold">
+      <div className="font-mono tracking-wide" style={{ color: 'var(--color-notion-text-dim)' }}>
+        <span className="font-semibold" style={{ color: 'var(--color-notion-text)' }}>
           {wordCount.toLocaleString()}
-        </span>{' '}
-        words
+        </span> word{wordCount !== 1 ? 's' : ''}
       </div>
 
-      {/* Center - Sync Status */}
-      <div className="flex items-center gap-2 text-gray-400 dark:text-neutral-500">
-        {renderSyncStatus()}
-      </div>
-
-      {/* Right - Human-Only Toggle */}
-      <div
-        onClick={togglePrivacy}
-        className="flex items-center gap-2 cursor-pointer group px-3 py-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-neutral-700 transition-colors"
-      >
-        <div
-          className={`relative w-9 h-5 rounded-full transition-colors ${isPrivacyActive ? 'bg-green-600' : 'bg-gray-300 dark:bg-neutral-600'}`}
-        >
-          <div
-            className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow-sm flex items-center justify-center transition-transform ${isPrivacyActive ? 'translate-x-4' : ''}`}
-          >
-            {isPrivacyActive ? (
-              <ShieldCheck size={10} className="text-green-600" />
+      {/* Right - Status, Privacy, Sync */}
+      <div className="flex items-center gap-4">
+        {/* Sync Status */}
+        {isAuth && (
+          <div className="flex items-center gap-2" style={{ color: 'var(--color-notion-text-dim)' }}>
+            {!isOnline ? (
+              <>
+                <CloudOff size={14} className="text-red-500" />
+                <span className="text-red-500">Offline</span>
+              </>
             ) : (
-              <Lock size={10} className="text-gray-500" />
+              <>
+                {syncStatus === 'syncing' && <RefreshCw size={14} className="animate-spin text-blue-500" />}
+                {syncStatus === 'success' && <Check size={14} className="text-emerald-500" />}
+                {syncStatus === 'error' && <AlertCircle size={14} className="text-red-500" />}
+                {syncStatus === 'idle' && <span className="opacity-0 w-3.5"></span>}
+                <span>
+                  {syncStatus === 'syncing' ? 'Syncing...' :
+                    syncStatus === 'success' ? 'Synced' :
+                      syncStatus === 'error' ? 'Sync Failed' : 'Saved'}
+                </span>
+              </>
             )}
           </div>
-        </div>
-        <span
-          className={`text-xs font-medium transition-colors ${isPrivacyActive ? 'text-green-600' : 'text-gray-500 dark:text-neutral-400'}`}
+        )}
+
+        {/* Human-Only Toggle */}
+        <div
+          onClick={togglePrivacy}
+          className="flex items-center gap-2 cursor-pointer group px-3 py-1.5 rounded-lg transition-colors"
+          onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--color-notion-hover)'}
+          onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
         >
-          Human-Only
-        </span>
+          <div
+            className={`relative w-9 h-5 rounded-full transition-colors`}
+            style={{ background: isPrivacyActive ? 'var(--color-notion-active)' : 'var(--color-notion-border)' }}
+          >
+            <div
+              className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow-sm flex items-center justify-center transition-transform ${isPrivacyActive ? 'translate-x-4' : ''}`}
+            >
+              {isPrivacyActive ? (
+                <ShieldCheck size={10} className="text-green-600" />
+              ) : (
+                <Lock size={10} className="text-gray-500" />
+              )}
+            </div>
+          </div>
+          <span
+            className={`text-xs font-medium transition-colors`}
+            style={{ color: isPrivacyActive ? 'var(--color-notion-active)' : 'var(--color-notion-text-dim)' }}
+          >
+            Human-Only
+          </span>
+        </div>
       </div>
     </footer>
   )

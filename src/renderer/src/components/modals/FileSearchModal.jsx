@@ -101,21 +101,27 @@ const FileSearchModal = () => {
     return (
         <div className="fixed inset-0 z-[100] flex items-start justify-center pt-[15vh] bg-black/20 backdrop-blur-sm" onClick={closeFileSearch}>
             <div
-                className="w-[600px] max-w-[90vw] bg-white dark:bg-[#1E1E1E] rounded-xl shadow-2xl overflow-hidden border border-gray-200 dark:border-[#333] transform transition-all duration-200 scale-100 opacity-100"
+                className="w-[600px] max-w-[90vw] rounded-xl shadow-2xl overflow-hidden border transform transition-all duration-200 scale-100 opacity-100"
+                style={{
+                    background: 'var(--modal-bg)',
+                    borderColor: 'var(--modal-border)',
+                    color: 'var(--modal-text)'
+                }}
                 onClick={e => e.stopPropagation()}
             >
-                <div className="flex items-center px-4 py-3 border-b border-gray-100 dark:border-[#2A2A2A]">
-                    <Search size={18} className="text-gray-400 mr-3" />
+                <div className="flex items-center px-4 py-3 border-b" style={{ borderColor: 'var(--modal-border)' }}>
+                    <Search size={18} className="mr-3" style={{ color: 'var(--modal-text-dim)' }} />
                     <input
                         ref={inputRef}
                         type="text"
                         placeholder="Search files by name..."
-                        className="flex-1 bg-transparent border-none outline-none text-[15px] text-gray-800 dark:text-gray-200 placeholder-gray-400"
+                        className="flex-1 bg-transparent border-none outline-none text-[15px] placeholder-gray-400"
+                        style={{ color: 'var(--modal-text)' }}
                         value={query}
                         onChange={e => setQuery(e.target.value)}
                     />
                     <div className="flex gap-1">
-                        <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-medium text-gray-400 bg-gray-100 dark:bg-[#2A2A2A] rounded border border-gray-200 dark:border-[#333]">ESC</kbd>
+                        <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-medium rounded border" style={{ background: 'var(--modal-surface)', borderColor: 'var(--modal-border)', color: 'var(--modal-text-dim)' }}>ESC</kbd>
                     </div>
                 </div>
 
@@ -130,16 +136,19 @@ const FileSearchModal = () => {
                                 key={file.id}
                                 className={`
                             px-4 py-2 flex items-center gap-3 cursor-pointer mx-2 rounded-md transition-colors
-                            ${index === selectedIndex ? 'bg-blue-50 dark:bg-[#094771] text-blue-700 dark:text-white' : 'text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-[#2A2A2A]'}
                         `}
+                                style={{
+                                    background: index === selectedIndex ? 'var(--modal-hover)' : 'transparent',
+                                    color: index === selectedIndex ? 'var(--modal-text)' : 'var(--modal-text-dim)'
+                                }}
                                 onClick={() => handleSelect(file.id)}
                                 onMouseEnter={() => setSelectedIndex(index)}
                             >
-                                <FileText size={16} className={index === selectedIndex ? 'text-blue-500 dark:text-white' : 'text-gray-400'} />
+                                <FileText size={16} style={{ color: index === selectedIndex ? 'var(--modal-text)' : 'var(--modal-text-dim)' }} />
                                 <div className="flex-1 min-w-0">
                                     <div className="text-[14px] font-medium truncate">{file.title}</div>
                                     {file.preview && (
-                                        <div className={`text-[12px] truncate ${index === selectedIndex ? 'text-blue-400 dark:text-gray-300' : 'text-gray-400'}`}>
+                                        <div className="text-[12px] truncate" style={{ opacity: 0.7 }}>
                                             {file.preview}
                                         </div>
                                     )}
@@ -151,7 +160,7 @@ const FileSearchModal = () => {
                         ))
                     )}
                 </ul>
-                <div className="px-4 py-1.5 bg-gray-50 dark:bg-[#252526] border-t border-gray-100 dark:border-[#2A2A2A] text-[10px] text-gray-400 flex justify-between">
+                <div className="px-4 py-1.5 border-t text-[10px] flex justify-between" style={{ background: 'var(--modal-surface)', borderColor: 'var(--modal-border)', color: 'var(--modal-text-dim)' }}>
                     <span>{filteredItems.length} files</span>
                     <span>Use ↑↓ to navigate</span>
                 </div>

@@ -137,11 +137,14 @@ const TabBar = React.memo(({ pane = null }) => {
   return (
     <div
       className={`
-        flex items-center bg-gray-100 dark:bg-neutral-900 
-        border-b border-gray-200 dark:border-neutral-700
+        flex items-center border-b
         ${pane && !isActivePane ? 'opacity-70' : ''}
         relative
       `}
+      style={{
+        background: 'var(--color-notion-sidebar)',
+        borderColor: 'var(--color-notion-border)'
+      }}
       onClick={handlePaneClick}
       onContextMenu={(e) => { e.preventDefault(); /* Prevent native menu on bar */ }}
     >
@@ -151,9 +154,9 @@ const TabBar = React.memo(({ pane = null }) => {
           flex items-center gap-0.5 
           flex-1 min-w-0 
           overflow-x-auto 
-          scrollbar-thin scrollbar-thumb-gray-300 dark:scrollbar-thumb-neutral-600
           px-2 py-1
         "
+        style={{ scrollbarColor: 'var(--color-notion-border) transparent' }}
       >
         {openTabs
           .filter((tabId) => {
@@ -173,13 +176,18 @@ const TabBar = React.memo(({ pane = null }) => {
                 onClick={() => handleTabClick(tabId)}
                 onContextMenu={(e) => handleTabContextMenu(e, tabId)}
                 className={`
-                  group flex items-center gap-1.5 px-3 py-1.5 rounded-t-md text-sm font-medium transition-all
-                  max-w-[160px] min-w-[80px] shrink-0 select-none
-                  ${isActive
-                    ? 'bg-white dark:bg-neutral-800 text-gray-900 dark:text-gray-100 border border-b-0 border-gray-200 dark:border-neutral-700 shadow-sm'
-                    : 'text-gray-500 dark:text-neutral-400 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-gray-200/50 dark:hover:bg-neutral-800/50'
-                  }
-                `}
+                    group flex items-center gap-1.5 px-3 py-1.5 rounded-t-md text-sm font-medium transition-all
+                    max-w-[160px] min-w-[80px] shrink-0 select-none border border-b-0
+                  `}
+                style={{
+                  background: isActive ? 'var(--color-notion-bg)' : 'transparent',
+                  color: isActive ? 'var(--color-notion-text)' : 'var(--color-notion-text-dim)',
+                  borderColor: isActive ? 'var(--color-notion-border)' : 'transparent',
+                  marginBottom: '-1px',
+                  zIndex: isActive ? 10 : 0
+                }}
+                onMouseEnter={(e) => { if (!isActive) { e.currentTarget.style.color = 'var(--color-notion-text)'; e.currentTarget.style.background = 'var(--color-notion-hover)'; } }}
+                onMouseLeave={(e) => { if (!isActive) { e.currentTarget.style.color = 'var(--color-notion-text-dim)'; e.currentTarget.style.background = 'transparent'; } }}
               >
                 <FileText size={14} className="flex-shrink-0 opacity-60" />
                 <span className="truncate">{item.name}</span>
@@ -188,9 +196,12 @@ const TabBar = React.memo(({ pane = null }) => {
                   <span
                     onClick={(e) => handleCloseTab(e, tabId)}
                     className={`
-                      ml-auto p-0.5 rounded hover:bg-gray-300 dark:hover:bg-neutral-600 transition-colors
+                      ml-auto p-0.5 rounded transition-colors
                       ${isActive ? 'opacity-60 hover:opacity-100' : 'opacity-0 group-hover:opacity-60'}
                     `}
+                    style={{ color: 'var(--color-notion-text)' }}
+                    onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--color-notion-hover)'}
+                    onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
                   >
                     <X size={12} />
                   </span>
@@ -201,56 +212,82 @@ const TabBar = React.memo(({ pane = null }) => {
       </div>
 
       {/* Split View Toggle — pinned, never clipped */}
-      {(!pane || pane === 'left') && (
-        <div className="flex-shrink-0 px-2 py-1 border-l border-gray-200 dark:border-neutral-700">
-          <button
-            onClick={toggleSplitView}
-            className={`
+      {
+        (!pane || pane === 'left') && (
+          <div className="flex-shrink-0 px-2 py-1 border-l" style={{ borderColor: 'var(--color-notion-border)' }}>
+            <button
+              onClick={toggleSplitView}
+              className={`
               p-1.5 rounded-md transition-colors
-              ${isSplitView
-                ? 'bg-blue-100 dark:bg-blue-900/50 text-blue-600 dark:text-blue-400'
-                : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-200 dark:hover:bg-neutral-700'
-              }
             `}
-            title={isSplitView ? 'Exit Split View' : 'Split View'}
-          >
-            <Columns size={16} />
-          </button>
-        </div>
-      )}
+              style={{
+                background: isSplitView ? 'var(--color-notion-hover)' : 'transparent',
+                color: isSplitView ? 'var(--color-notion-text)' : 'var(--color-notion-text-dim)'
+              }}
+              onMouseEnter={(e) => { if (!isSplitView) { e.currentTarget.style.color = 'var(--color-notion-text)'; e.currentTarget.style.backgroundColor = 'var(--color-notion-hover)'; } }}
+              onMouseLeave={(e) => { if (!isSplitView) { e.currentTarget.style.color = 'var(--color-notion-text-dim)'; e.currentTarget.style.backgroundColor = 'transparent'; } }}
+              title={isSplitView ? 'Exit Split View' : 'Split View'}
+            >
+              <Columns size={16} />
+            </button>
+          </div>
+        )
+      }
 
       {/* Search Widget should be in App.jsx but could be here if needed? No, App.jsx handles it. */}
 
       {/* Context Menu Portal/Overlay */}
-      {contextMenu.isOpen && (
-        <div
-          className="fixed z-[100] w-56 bg-white dark:bg-neutral-800 border border-gray-100 dark:border-neutral-700 rounded-lg shadow-xl py-1.5 flex flex-col gap-0.5 animate-in fade-in zoom-in-95 duration-100 origin-top-left"
-          style={{ top: contextMenu.y, left: contextMenu.x }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <button onClick={closeToRight} className="w-full text-left px-3 py-1.5 text-sm text-gray-700 dark:text-neutral-300 hover:bg-gray-100 dark:hover:bg-neutral-700 transition-colors">
-            Close to the Right
-          </button>
-          <button onClick={closeToLeft} className="w-full text-left px-3 py-1.5 text-sm text-gray-700 dark:text-neutral-300 hover:bg-gray-100 dark:hover:bg-neutral-700 transition-colors">
-            Close to the Left
-          </button>
-          <button onClick={closeOthers} className="w-full text-left px-3 py-1.5 text-sm text-gray-700 dark:text-neutral-300 hover:bg-gray-100 dark:hover:bg-neutral-700 transition-colors border-b border-gray-100 dark:border-neutral-700 mb-0.5">
-            Close Others
-          </button>
+      {
+        contextMenu.isOpen && (
+          <div
+            className="fixed z-[100] w-56 border rounded-lg shadow-xl py-1.5 flex flex-col gap-0.5 animate-in fade-in zoom-in-95 duration-100 origin-top-left"
+            style={{ top: contextMenu.y, left: contextMenu.x, background: 'var(--modal-bg)', borderColor: 'var(--modal-border)', color: 'var(--modal-text)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button onClick={closeToRight} className="w-full text-left px-3 py-1.5 text-sm transition-colors"
+              style={{ color: 'var(--modal-text)' }}
+              onMouseEnter={e => e.currentTarget.style.background = 'var(--modal-hover)'}
+              onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+            >
+              Close to the Right
+            </button>
+            <button onClick={closeToLeft} className="w-full text-left px-3 py-1.5 text-sm transition-colors"
+              style={{ color: 'var(--modal-text)' }}
+              onMouseEnter={e => e.currentTarget.style.background = 'var(--modal-hover)'}
+              onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+            >
+              Close to the Left
+            </button>
+            <button onClick={closeOthers} className="w-full text-left px-3 py-1.5 text-sm transition-colors border-b mb-0.5"
+              style={{ color: 'var(--modal-text)', borderColor: 'var(--modal-border)' }}
+              onMouseEnter={e => e.currentTarget.style.background = 'var(--modal-hover)'}
+              onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+            >
+              Close Others
+            </button>
 
-          {openTabs.length > 1 && (
-            <>
-              <button onClick={() => splitTo('left')} className="w-full text-left px-3 py-1.5 text-sm text-gray-700 dark:text-neutral-300 hover:bg-gray-100 dark:hover:bg-neutral-700 transition-colors">
-                Split Left
-              </button>
-              <button onClick={() => splitTo('right')} className="w-full text-left px-3 py-1.5 text-sm text-gray-700 dark:text-neutral-300 hover:bg-gray-100 dark:hover:bg-neutral-700 transition-colors">
-                Split Right
-              </button>
-            </>
-          )}
-        </div>
-      )}
-    </div>
+            {openTabs.length > 1 && (
+              <>
+                <button onClick={() => splitTo('left')} className="w-full text-left px-3 py-1.5 text-sm transition-colors"
+                  style={{ color: 'var(--modal-text)' }}
+                  onMouseEnter={e => e.currentTarget.style.background = 'var(--modal-hover)'}
+                  onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                >
+                  Split Left
+                </button>
+                <button onClick={() => splitTo('right')} className="w-full text-left px-3 py-1.5 text-sm transition-colors"
+                  style={{ color: 'var(--modal-text)' }}
+                  onMouseEnter={e => e.currentTarget.style.background = 'var(--modal-hover)'}
+                  onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                >
+                  Split Right
+                </button>
+              </>
+            )}
+          </div>
+        )
+      }
+    </div >
   )
 })
 

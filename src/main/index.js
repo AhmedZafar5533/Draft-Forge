@@ -85,6 +85,7 @@ function createWindow() {
     height: 670,
     show: false,
     autoHideMenuBar: true,
+    frame: false, // Custom title bar
     icon,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -92,6 +93,10 @@ function createWindow() {
       spellcheck: false // Disabled — we use our own custom spell checker (Web Worker + simple-spellchecker)
     }
   })
+
+  // Emit maximize event
+  mainWindow.on('maximize', () => mainWindow.webContents.send('window:maximized', true))
+  mainWindow.on('unmaximize', () => mainWindow.webContents.send('window:maximized', false))
 
   // Native spellcheck disabled — our custom SpellCheckService handles it via Web Worker
   // mainWindow.webContents.session.setSpellCheckerLanguages(['en-US'])
@@ -166,7 +171,7 @@ const onWatcherUpdate = ({ type, filePath, projectPath }) => {
 // Some APIs can only be used after this event occurs.
 app.whenReady().then(() => {
   // Set app user model id for windows
-  electronApp.setAppUserModelId('com.electron')
+  electronApp.setAppUserModelId('com.example.myzenapp')
 
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.
@@ -867,6 +872,7 @@ function createSplashWindow() {
     alwaysOnTop: true,
     resizable: false,
     movable: false,
+    icon,
     webPreferences: {
       nodeIntegration: true,
       contextIsolation: false // For simple slash screen script
@@ -883,7 +889,7 @@ function createSplashWindow() {
 // initialization and is ready to create browser windows.
 app.whenReady().then(async () => {
   // Set app user model id for windows
-  electronApp.setAppUserModelId('com.electron')
+  electronApp.setAppUserModelId('com.example.myzenapp')
 
   // 1. Show Splash Screen Immediately
   createSplashWindow()
@@ -973,5 +979,27 @@ app.whenReady().then(async () => {
 
   app.on('activate', function () {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  })
+
+  // Window Controls IPC
+  ipcMain.on('window:minimize', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (win) win.minimize()
+  })
+
+  ipcMain.on('window:maximize', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (win) {
+      if (win.isMaximized()) {
+        win.unmaximize()
+      } else {
+        win.maximize()
+      }
+    }
+  })
+
+  ipcMain.on('window:close', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (win) win.close()
   })
 })

@@ -5,13 +5,15 @@ import {
   Clock,
   Trash2,
   ChevronRight,
-  PenLine,
   BookOpen,
-  Sparkles
+  Sparkles,
+  Cloud,
+  Download
 } from 'lucide-react'
 import { useProjectStore } from '../store/projectStore'
 import { useStore } from '../store/store'
 import Logo from '../assets/logo.svg'
+import ImportProjectModal from './modals/ImportProjectModal'
 
 const WelcomeScreen = () => {
   const {
@@ -26,7 +28,7 @@ const WelcomeScreen = () => {
     clearError
   } = useProjectStore()
 
-  const { theme } = useStore()
+  const { theme, isAuth, openImportModal } = useStore()
 
   const [newProjectName, setNewProjectName] = useState('')
   const [showNewProjectInput, setShowNewProjectInput] = useState(false)
@@ -35,20 +37,12 @@ const WelcomeScreen = () => {
     loadRecentProjects()
   }, [loadRecentProjects])
 
-  // Apply theme class (same as App.jsx)
+  // Apply theme class + data attribute (same as App.jsx)
   useEffect(() => {
     const root = document.documentElement
-    const applyTheme = (isDark) => root.classList.toggle('dark', isDark)
-
-    if (theme === 'system') {
-      const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
-      applyTheme(mediaQuery.matches)
-      const handler = (e) => applyTheme(e.matches)
-      mediaQuery.addEventListener('change', handler)
-      return () => mediaQuery.removeEventListener('change', handler)
-    } else {
-      applyTheme(theme === 'dark')
-    }
+    const darkThemes = ['midnight', 'zenith']
+    root.dataset.theme = theme
+    root.classList.toggle('dark', darkThemes.includes(theme))
   }, [theme])
 
   const handleCreateProject = async () => {
@@ -88,30 +82,45 @@ const WelcomeScreen = () => {
   }
 
   return (
-    <div className="min-h-screen bg-[#FAFAFA] dark:bg-neutral-900 flex items-center justify-center p-8">
-      <div className="w-full max-w-2xl">
+    <div
+      className="h-full flex items-center justify-center p-8 relative overflow-hidden transition-colors duration-300"
+      style={{ background: 'var(--welcome-bg)', color: 'var(--color-notion-text)' }}
+    >
+      {/* Ambient background gradients - Adjusted for both themes */}
+      <div className="absolute inset-0 overflow-hidden pointer-events-none opacity-60 dark:opacity-100">
+        <div className="absolute top-[-20%] left-[-10%] w-[500px] h-[500px] rounded-full bg-blue-100 dark:bg-blue-600/[0.07] blur-[120px]" />
+        <div className="absolute bottom-[-20%] right-[-10%] w-[500px] h-[500px] rounded-full bg-purple-100 dark:bg-purple-600/[0.07] blur-[120px]" />
+        <div className="absolute top-[40%] right-[20%] w-[300px] h-[300px] rounded-full bg-emerald-100 dark:bg-emerald-600/[0.04] blur-[100px]" />
+      </div>
+
+      <div className="w-full max-w-2xl relative z-10">
         {/* Header */}
         <div className="text-center mb-10">
-          <img
-            src={Logo}
-            alt="Zen Writer Logo"
-            className="w-24 h-24 mb-5 mx-auto hover:scale-105 transition-transform duration-500 drop-shadow-2xl"
-          />
-          <h1 className="text-3xl font-semibold text-gray-800 dark:text-white mb-2 font-serif">
+          <div className="relative inline-block mb-5">
+            <img
+              src={Logo}
+              alt="Zen Writer Logo"
+              className="w-20 h-20 hover:scale-105 transition-transform duration-500 relative z-10 drop-shadow-xl dark:drop-shadow-none"
+            />
+            <div className="absolute inset-0 bg-blue-500/20 blur-xl rounded-full scale-150 hidden dark:block" />
+          </div>
+          <h1 className="text-3xl font-semibold text-gray-900 dark:text-white mb-2 tracking-tight"
+            style={{ fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif" }}
+          >
             Zen Writer
           </h1>
-          <p className="text-gray-500 dark:text-neutral-400 text-sm">
+          <p className="text-gray-500 text-sm">
             Your distraction-free writing sanctuary
           </p>
         </div>
 
         {/* Error Message */}
         {error && (
-          <div className="mb-5 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-xl text-red-700 dark:text-red-300 text-sm flex items-center justify-between">
+          <div className="mb-5 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/50 rounded-xl text-red-700 dark:text-red-300 text-sm flex items-center justify-between backdrop-blur-sm">
             <span>{error}</span>
             <button
               onClick={clearError}
-              className="text-red-500 hover:text-red-700 text-lg leading-none"
+              className="text-red-500 dark:text-red-400 hover:text-red-700 dark:hover:text-red-200 text-lg leading-none ml-3"
             >
               ×
             </button>
@@ -119,19 +128,19 @@ const WelcomeScreen = () => {
         )}
 
         {/* Actions */}
-        <div className="grid grid-cols-2 gap-4 mb-6">
+        <div className="grid grid-cols-3 gap-3 mb-6">
           {/* New Project */}
           <button
             onClick={() => setShowNewProjectInput(true)}
-            className="group p-5 bg-white dark:bg-neutral-800 rounded-xl border border-gray-200 dark:border-neutral-700 hover:border-gray-400 dark:hover:border-neutral-500 hover:shadow-md transition-all duration-200"
+            className="group p-4 bg-white dark:bg-[#12162180] rounded-xl border border-gray-200 dark:border-[#1e2535] hover:border-blue-300 dark:hover:border-blue-500/40 hover:shadow-md dark:hover:bg-[#141a28] transition-all duration-200 backdrop-blur-sm"
           >
-            <div className="flex items-center gap-4">
-              <div className="w-11 h-11 bg-gray-100 dark:bg-neutral-700 rounded-lg flex items-center justify-center group-hover:bg-gray-200 dark:group-hover:bg-neutral-600 transition-colors">
-                <Plus size={22} className="text-gray-600 dark:text-neutral-300" />
+            <div className="flex flex-col items-center gap-3 text-center">
+              <div className="w-10 h-10 bg-blue-50 dark:bg-blue-600/15 rounded-lg flex items-center justify-center group-hover:bg-blue-100 dark:group-hover:bg-blue-600/25 transition-colors">
+                <Plus size={20} className="text-blue-500 dark:text-blue-400" />
               </div>
-              <div className="text-left">
-                <div className="font-medium text-gray-800 dark:text-white">New Project</div>
-                <div className="text-xs text-gray-500 dark:text-neutral-400">Start writing</div>
+              <div>
+                <div className="font-medium text-gray-900 dark:text-white text-sm">New Project</div>
+                <div className="text-[11px] text-gray-500 mt-0.5">Start writing</div>
               </div>
             </div>
           </button>
@@ -140,15 +149,31 @@ const WelcomeScreen = () => {
           <button
             onClick={openProjectWithDialog}
             disabled={isLoading}
-            className="group p-5 bg-white dark:bg-neutral-800 rounded-xl border border-gray-200 dark:border-neutral-700 hover:border-gray-400 dark:hover:border-neutral-500 hover:shadow-md transition-all duration-200 disabled:opacity-50"
+            className="group p-4 bg-white dark:bg-[#12162180] rounded-xl border border-gray-200 dark:border-[#1e2535] hover:border-amber-300 dark:hover:border-amber-500/40 hover:shadow-md dark:hover:bg-[#141a28] transition-all duration-200 backdrop-blur-sm disabled:opacity-50"
           >
-            <div className="flex items-center gap-4">
-              <div className="w-11 h-11 bg-gray-100 dark:bg-neutral-700 rounded-lg flex items-center justify-center group-hover:bg-gray-200 dark:group-hover:bg-neutral-600 transition-colors">
-                <FolderOpen size={22} className="text-gray-600 dark:text-neutral-300" />
+            <div className="flex flex-col items-center gap-3 text-center">
+              <div className="w-10 h-10 bg-amber-50 dark:bg-amber-600/15 rounded-lg flex items-center justify-center group-hover:bg-amber-100 dark:group-hover:bg-amber-600/25 transition-colors">
+                <FolderOpen size={20} className="text-amber-500 dark:text-amber-400" />
               </div>
-              <div className="text-left">
-                <div className="font-medium text-gray-800 dark:text-white">Open Project</div>
-                <div className="text-xs text-gray-500 dark:text-neutral-400">Browse folder</div>
+              <div>
+                <div className="font-medium text-gray-900 dark:text-white text-sm">Open Project</div>
+                <div className="text-[11px] text-gray-500 mt-0.5">Browse folder</div>
+              </div>
+            </div>
+          </button>
+
+          {/* Import from Drive */}
+          <button
+            onClick={openImportModal}
+            className="group p-4 bg-white dark:bg-[#12162180] rounded-xl border border-gray-200 dark:border-[#1e2535] hover:border-emerald-300 dark:hover:border-emerald-500/40 hover:shadow-md dark:hover:bg-[#141a28] transition-all duration-200 backdrop-blur-sm"
+          >
+            <div className="flex flex-col items-center gap-3 text-center">
+              <div className="w-10 h-10 bg-emerald-50 dark:bg-emerald-600/15 rounded-lg flex items-center justify-center group-hover:bg-emerald-100 dark:group-hover:bg-emerald-600/25 transition-colors">
+                <Download size={20} className="text-emerald-500 dark:text-emerald-400" />
+              </div>
+              <div>
+                <div className="font-medium text-gray-900 dark:text-white text-sm">Import</div>
+                <div className="text-[11px] text-gray-500 mt-0.5">From Google Drive</div>
               </div>
             </div>
           </button>
@@ -156,9 +181,9 @@ const WelcomeScreen = () => {
 
         {/* New Project Input Modal */}
         {showNewProjectInput && (
-          <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-            <div className="bg-white dark:bg-neutral-800 rounded-xl p-6 w-full max-w-sm shadow-2xl border border-gray-200 dark:border-neutral-700">
-              <h3 className="text-lg font-medium text-gray-800 dark:text-white mb-4">
+          <div className="fixed inset-0 bg-black/20 dark:bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+            <div className="bg-white dark:bg-[#0d1117] rounded-2xl p-6 w-full max-w-sm shadow-2xl border border-gray-200 dark:border-[#21262d]">
+              <h3 className="text-lg font-medium text-gray-900 dark:text-white mb-4">
                 Create New Project
               </h3>
               <input
@@ -166,7 +191,7 @@ const WelcomeScreen = () => {
                 value={newProjectName}
                 onChange={(e) => setNewProjectName(e.target.value)}
                 placeholder="Project name..."
-                className="w-full px-4 py-2.5 bg-gray-50 dark:bg-neutral-700 border border-gray-200 dark:border-neutral-600 rounded-lg text-gray-800 dark:text-white placeholder-gray-400 dark:placeholder-neutral-400 focus:outline-none focus:ring-2 focus:ring-gray-400 dark:focus:ring-neutral-500 mb-4 text-sm"
+                className="w-full px-4 py-2.5 bg-gray-50 dark:bg-[#161b22] border border-gray-300 dark:border-[#30363d] rounded-lg text-gray-900 dark:text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 mb-4 text-sm"
                 autoFocus
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') handleCreateProject()
@@ -176,14 +201,14 @@ const WelcomeScreen = () => {
               <div className="flex gap-3 justify-end">
                 <button
                   onClick={() => setShowNewProjectInput(false)}
-                  className="px-4 py-2 text-gray-600 dark:text-neutral-400 hover:text-gray-800 dark:hover:text-white transition-colors text-sm"
+                  className="px-4 py-2 text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white transition-colors text-sm"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={handleCreateProject}
                   disabled={!newProjectName.trim() || isLoading}
-                  className="px-5 py-2 bg-gray-800 dark:bg-neutral-600 hover:bg-gray-900 dark:hover:bg-neutral-500 text-white rounded-lg font-medium text-sm disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  className="px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-medium text-sm disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm"
                 >
                   {isLoading ? 'Creating...' : 'Create'}
                 </button>
@@ -193,57 +218,57 @@ const WelcomeScreen = () => {
         )}
 
         {/* Recent Projects */}
-        <div className="bg-white dark:bg-neutral-800 rounded-xl border border-gray-200 dark:border-neutral-700 overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-gray-100 dark:border-neutral-700">
-            <div className="flex items-center gap-2 text-gray-600 dark:text-neutral-400 text-sm">
-              <Clock size={16} />
-              <span className="font-medium">Recent Projects</span>
+        <div className="bg-white dark:bg-[#12162180] rounded-xl border border-gray-200 dark:border-[#1e2535] overflow-hidden backdrop-blur-sm shadow-sm dark:shadow-none">
+          <div className="px-5 py-3.5 border-b border-gray-100 dark:border-[#1e2535]">
+            <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400 text-sm">
+              <Clock size={14} />
+              <span className="font-medium text-gray-600 dark:text-gray-300">Recent Projects</span>
             </div>
           </div>
 
           {isLoading && recentProjects.length === 0 ? (
-            <div className="p-6 text-center text-gray-400 dark:text-neutral-500 text-sm">
+            <div className="p-6 text-center text-gray-500 text-sm">
               Loading...
             </div>
           ) : recentProjects.length === 0 ? (
-            <div className="p-8 text-center">
-              <Sparkles size={32} className="mx-auto text-gray-300 dark:text-neutral-600 mb-3" />
-              <p className="text-gray-500 dark:text-neutral-400 text-sm">No recent projects</p>
-              <p className="text-xs text-gray-400 dark:text-neutral-500 mt-1">
-                Create a new project to get started
+            <div className="p-10 text-center">
+              <Sparkles size={28} className="mx-auto text-gray-300 dark:text-gray-600 mb-3" />
+              <p className="text-gray-500 dark:text-gray-400 text-sm">No recent projects</p>
+              <p className="text-xs text-gray-400 dark:text-gray-600 mt-1">
+                Create a new project or import from Drive
               </p>
             </div>
           ) : (
-            <div className="divide-y divide-gray-100 dark:divide-neutral-700">
+            <div className="divide-y divide-gray-100 dark:divide-[#1e2535]">
               {recentProjects.map((project) => (
                 <button
                   key={project.path}
                   onClick={() => handleOpenRecent(project.path)}
-                  className="w-full px-5 py-3.5 flex items-center gap-4 hover:bg-gray-50 dark:hover:bg-neutral-700/50 transition-colors group"
+                  className="w-full px-5 py-3.5 flex items-center gap-4 hover:bg-gray-50 dark:hover:bg-[#161b22] transition-colors group"
                 >
-                  <div className="w-9 h-9 bg-gray-100 dark:bg-neutral-700 rounded-lg flex items-center justify-center">
-                    <BookOpen size={18} className="text-gray-500 dark:text-neutral-400" />
+                  <div className="w-9 h-9 bg-blue-50 dark:bg-blue-600/10 rounded-lg flex items-center justify-center flex-shrink-0">
+                    <BookOpen size={16} className="text-blue-500 dark:text-blue-400/70" />
                   </div>
                   <div className="flex-1 min-w-0 text-left">
-                    <div className="font-medium text-gray-800 dark:text-white text-sm truncate">
+                    <div className="font-medium text-gray-900 dark:text-white text-sm truncate">
                       {project.name}
                     </div>
-                    <div className="text-xs text-gray-400 dark:text-neutral-500 truncate">
+                    <div className="text-xs text-gray-500 dark:text-gray-600 truncate">
                       {project.path}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-gray-400 dark:text-neutral-500">
+                  <div className="flex items-center gap-2 flex-shrink-0">
+                    <span className="text-xs text-gray-400 dark:text-gray-600 tabular-nums">
                       {formatDate(project.last_opened)}
                     </span>
                     <button
                       onClick={(e) => handleRemoveRecent(e, project.path)}
-                      className="p-1.5 rounded-md text-gray-300 dark:text-neutral-600 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 opacity-0 group-hover:opacity-100 transition-all"
+                      className="p-1.5 rounded-md text-gray-400 hover:text-red-500 dark:text-gray-700 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 opacity-0 group-hover:opacity-100 transition-all"
                       title="Remove from recent"
                     >
                       <Trash2 size={13} />
                     </button>
-                    <ChevronRight size={14} className="text-gray-300 dark:text-neutral-600" />
+                    <ChevronRight size={14} className="text-gray-300 dark:text-gray-700 group-hover:text-gray-500 transition-colors" />
                   </div>
                 </button>
               ))}
@@ -252,10 +277,13 @@ const WelcomeScreen = () => {
         </div>
 
         {/* Footer */}
-        <div className="mt-6 text-center text-xs text-gray-400 dark:text-neutral-500">
+        <div className="mt-6 text-center text-xs text-gray-400 dark:text-gray-600">
           Projects are stored locally on your computer
         </div>
       </div>
+
+      {/* Import Modal (renders via portal) */}
+      <ImportProjectModal />
     </div>
   )
 }

@@ -23,21 +23,21 @@ const SearchableDropdown = ({
   // Calculate position for portal
   useLayoutEffect(() => {
     if (isOpen && usePortal && dropdownRef.current) {
-        const updatePosition = () => {
-             const rect = dropdownRef.current.getBoundingClientRect()
-             setCoords({
-                 top: rect.bottom + window.scrollY + 4,
-                 left: rect.left + window.scrollX,
-                 width: rect.width
-             })
-        }
-        updatePosition()
-        window.addEventListener('resize', updatePosition)
-        window.addEventListener('scroll', updatePosition, true)
-        return () => {
-             window.removeEventListener('resize', updatePosition)
-             window.removeEventListener('scroll', updatePosition, true)
-        }
+      const updatePosition = () => {
+        const rect = dropdownRef.current.getBoundingClientRect()
+        setCoords({
+          top: rect.bottom + window.scrollY + 4,
+          left: rect.left + window.scrollX,
+          width: rect.width
+        })
+      }
+      updatePosition()
+      window.addEventListener('resize', updatePosition)
+      window.addEventListener('scroll', updatePosition, true)
+      return () => {
+        window.removeEventListener('resize', updatePosition)
+        window.removeEventListener('scroll', updatePosition, true)
+      }
     }
   }, [isOpen, usePortal])
 
@@ -56,9 +56,9 @@ const SearchableDropdown = ({
     const handleClickOutside = (event) => {
       // Check if click is inside trigger (dropdownRef) or menu (menuRef)
       if (
-          dropdownRef.current && 
-          !dropdownRef.current.contains(event.target) &&
-          (!menuRef.current || !menuRef.current.contains(event.target))
+        dropdownRef.current &&
+        !dropdownRef.current.contains(event.target) &&
+        (!menuRef.current || !menuRef.current.contains(event.target))
       ) {
         setIsOpen(false)
         setSearchQuery('')
@@ -155,64 +155,63 @@ const SearchableDropdown = ({
 
       {/* Menu Content Logic */}
       {(() => {
-          const menuContent = (
-            <div
-                ref={menuRef}
-                style={usePortal ? { 
-                    position: 'fixed', 
-                    top: coords.top, 
-                    left: coords.left, 
-                    width: width.includes('w-') ? 'auto' : coords.width,
-                    minWidth: width.includes('w-') ? undefined : coords.width
-                } : undefined}
-                className={`
+        const menuContent = (
+          <div
+            ref={menuRef}
+            style={usePortal ? {
+              position: 'fixed',
+              top: coords.top,
+              left: coords.left,
+              width: width.includes('w-') ? 'auto' : coords.width,
+              minWidth: width.includes('w-') ? undefined : coords.width
+            } : undefined}
+            className={`
                     ${usePortal ? 'z-[9999]' : 'absolute top-full left-0 mt-1 w-full z-[100]'}
                     min-w-[120px]
                     bg-white dark:bg-neutral-800 
                     border border-gray-200 dark:border-neutral-700 
                     rounded-xl shadow-lg overflow-hidden
-                    transform origin-top transition-all duration-200 ease-out
+                    transform origin-top-right transition-all duration-200 ease-out
                     ${isOpen ? 'opacity-100 scale-100 translate-y-0' : 'opacity-0 scale-95 -translate-y-2 pointer-events-none'}
                 `}
-            >
-                <div className="max-h-48 overflow-y-auto py-1 custom-scrollbar">
-                {filteredOptions.length === 0 ? (
-                    <div className="px-3 py-2 text-sm text-gray-400 text-center">
-                    {allowCustom ? `Press Enter for "${searchQuery}"` : 'No results'}
-                    </div>
-                ) : (
-                    filteredOptions.map((option) => (
-                    <button
-                        key={option.value}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => handleSelect(option)}
-                        className={`
+          >
+            <div className="max-h-48 overflow-y-auto py-1 custom-scrollbar">
+              {filteredOptions.length === 0 ? (
+                <div className="px-3 py-2 text-sm text-gray-400 text-center">
+                  {allowCustom ? `Press Enter for "${searchQuery}"` : 'No results'}
+                </div>
+              ) : (
+                filteredOptions.map((option) => (
+                  <button
+                    key={option.value}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => handleSelect(option)}
+                    className={`
                         w-full px-3 py-1.5 text-left text-sm flex items-center justify-between
                         transition-colors duration-100
-                        ${
-                            option.value === value
-                            ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400'
-                            : 'text-gray-600 dark:text-neutral-300 hover:bg-gray-50 dark:hover:bg-neutral-700/50'
-                        }
+                        ${option.value === value
+                        ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400'
+                        : 'text-gray-600 dark:text-neutral-300 hover:bg-gray-50 dark:hover:bg-neutral-700/50'
+                      }
                         `}
-                    >
-                        <span>
-                        {renderOption
-                            ? renderOption(option, searchQuery)
-                            : highlightMatch(option.label, searchQuery)}
-                        </span>
-                        {option.value === value && <Check size={12} className="text-blue-500" />}
-                    </button>
-                    ))
-                )}
-                </div>
+                  >
+                    <span>
+                      {renderOption
+                        ? renderOption(option, searchQuery)
+                        : highlightMatch(option.label, searchQuery)}
+                    </span>
+                    {option.value === value && <Check size={12} className="text-blue-500" />}
+                  </button>
+                ))
+              )}
             </div>
-          )
+          </div>
+        )
 
-          if (usePortal) {
-              return createPortal(menuContent, document.body)
-          }
-          return menuContent
+        if (usePortal) {
+          return createPortal(menuContent, document.body)
+        }
+        return menuContent
       })()}
     </div>
   )

@@ -51,18 +51,26 @@ const KeyboardShortcutsModal = () => {
     return (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm" onClick={toggleShortcutsModal}>
             <div
-                className="w-[600px] max-w-[90vw] max-h-[80vh] flex flex-col bg-white dark:bg-[#1E1E1E] rounded-xl shadow-2xl overflow-hidden border border-gray-200 dark:border-[#333] transform transition-all duration-200 scale-100 opacity-100"
+                className="w-[600px] max-w-[90vw] max-h-[80vh] flex flex-col rounded-xl shadow-2xl overflow-hidden border transform transition-all duration-200 scale-100 opacity-100"
+                style={{
+                    background: 'var(--modal-bg)',
+                    borderColor: 'var(--modal-border)',
+                    color: 'var(--modal-text)'
+                }}
                 onClick={e => e.stopPropagation()}
             >
                 {/* Header */}
-                <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 dark:border-[#2A2A2A]">
-                    <div className="flex items-center gap-2 text-gray-800 dark:text-gray-100">
+                <div className="flex items-center justify-between px-6 py-4 border-b" style={{ borderColor: 'var(--modal-border)' }}>
+                    <div className="flex items-center gap-2" style={{ color: 'var(--modal-text)' }}>
                         <Keyboard size={20} className="text-blue-500" />
                         <h2 className="text-lg font-semibold">Keyboard Shortcuts</h2>
                     </div>
                     <button
                         onClick={toggleShortcutsModal}
-                        className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 rounded-md transition-colors"
+                        className="p-1 rounded-md transition-colors"
+                        style={{ color: 'var(--modal-text-dim)' }}
+                        onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--modal-text)'; e.currentTarget.style.backgroundColor = 'var(--modal-hover)'; }}
+                        onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--modal-text-dim)'; e.currentTarget.style.backgroundColor = 'transparent'; }}
                     >
                         <X size={20} />
                     </button>
@@ -79,7 +87,10 @@ const KeyboardShortcutsModal = () => {
                                 {items.map((item, index) => (
                                     <div
                                         key={index}
-                                        className="flex items-center justify-between py-2 px-3 rounded-lg hover:bg-gray-50 dark:hover:bg-[#252526] transition-colors"
+                                        className="flex items-center justify-between py-2 px-3 rounded-lg transition-colors"
+                                        style={{ color: 'var(--modal-text)' }}
+                                        onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--modal-hover)'}
+                                        onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
                                     >
                                         <span className="text-sm text-gray-700 dark:text-gray-300 font-medium">
                                             {item.description}
@@ -88,7 +99,12 @@ const KeyboardShortcutsModal = () => {
                                             {item.keys.map((key, kIndex) => (
                                                 <kbd
                                                     key={kIndex}
-                                                    className="px-2 py-1 min-w-[24px] text-center text-xs font-semibold text-gray-600 dark:text-gray-300 bg-gray-100 dark:bg-[#2A2A2A] border border-gray-200 dark:border-[#333] rounded-md shadow-sm"
+                                                    className="px-2 py-1 min-w-[24px] text-center text-xs font-semibold border rounded-md shadow-sm"
+                                                    style={{
+                                                        background: 'var(--modal-surface)',
+                                                        borderColor: 'var(--modal-border)',
+                                                        color: 'var(--modal-text)'
+                                                    }}
                                                 >
                                                     {key}
                                                 </kbd>
@@ -102,8 +118,8 @@ const KeyboardShortcutsModal = () => {
                 </div>
 
                 {/* Footer */}
-                <div className="px-6 py-3 bg-gray-50 dark:bg-[#252526] border-t border-gray-100 dark:border-[#2A2A2A] text-xs text-center text-gray-400">
-                    Press <kbd className="font-sans px-1 bg-white dark:bg-[#333] border border-gray-200 dark:border-black rounded">Esc</kbd> to close
+                <div className="px-6 py-3 border-t text-xs text-center" style={{ background: 'var(--modal-surface)', borderColor: 'var(--modal-border)', color: 'var(--modal-text-dim)' }}>
+                    Press <kbd className="font-sans px-1 border rounded" style={{ background: 'var(--modal-bg)', borderColor: 'var(--modal-border)', color: 'var(--modal-text)' }}>Esc</kbd> to close
                 </div>
             </div>
         </div>

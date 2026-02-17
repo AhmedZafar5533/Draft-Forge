@@ -4,6 +4,7 @@ const CreateItemModal = lazy(() => import('./components/ui/CreateItemModal'))
 const CreateProjectModal = lazy(() => import('./components/ui/CreateProjectModal'))
 const DeleteConfirmationModal = lazy(() => import('./components/ui/DeleteConfirmationModal'))
 const ExportModal = lazy(() => import('./components/modals/ExportModal'))
+const ThemeModal = lazy(() => import('./components/modals/ThemeModal'))
 const WelcomeScreen = lazy(() => import('./components/WelcomeScreen'))
 
 
@@ -23,6 +24,7 @@ import EditorPane from './components/editor/EditorPane'
 const SearchWidget = lazy(() => import('./components/editor/SearchWidget'))
 
 import ToastContainer from './components/ui/ToastContainer'
+import TitleBar from './components/TitleBar'
 import { useStore } from './store/store'
 import { useProjectStore } from './store/projectStore'
 const FileSearchModal = lazy(() => import('./components/modals/FileSearchModal'))
@@ -146,20 +148,19 @@ const App = () => {
     return () => window.removeEventListener('resize', handleResize)
   }, [setWindowWidth])
 
-  // Apply theme class
+  // Check Auth Status on Mount
+  useEffect(() => {
+    window.api.auth.status().then((status) => {
+      useStore.getState().setIsAuth(status)
+    })
+  }, [])
+
+  // Apply theme class + data attribute
   useEffect(() => {
     const root = document.documentElement
-    const applyTheme = (isDark) => root.classList.toggle('dark', isDark)
-
-    if (theme === 'system') {
-      const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
-      applyTheme(mediaQuery.matches)
-      const handler = (e) => applyTheme(e.matches)
-      mediaQuery.addEventListener('change', handler)
-      return () => mediaQuery.removeEventListener('change', handler)
-    } else {
-      applyTheme(theme === 'dark')
-    }
+    const darkThemes = ['midnight', 'zenith']
+    root.dataset.theme = theme
+    root.classList.toggle('dark', darkThemes.includes(theme))
   }, [theme])
 
   // Determine which editor is active for the toolbar
@@ -179,146 +180,157 @@ const App = () => {
   // If no project is loaded, show welcome screen
   if (!isProjectLoaded) {
     return (
-      <Suspense fallback={<div className="h-screen w-full bg-neutral-900" />}>
-        <WelcomeScreen />
-      </Suspense>
+      <div className="flex flex-col h-screen w-full overflow-hidden relative">
+        <TitleBar />
+        <div className="flex-1 min-h-0 relative">
+          <Suspense fallback={<div className="h-full w-full bg-neutral-900" />}>
+            <ToastContainer />
+            <WelcomeScreen />
+            <ThemeModal />
+          </Suspense>
+        </div>
+      </div>
     )
   }
 
   return (
-    <div className="flex h-screen w-full bg-[var(--color-notion-bg)] dark:bg-[var(--color-notion-dark-bg)] text-[var(--color-notion-text)] dark:text-[var(--color-notion-dark-text)] font-sans overflow-hidden relative">
-      <ToastContainer />
-      <Suspense fallback={null}>
-        <CreateItemModal />
-        <ExportModal />
-        <CreateProjectModal
-          isOpen={isCreateProjectModalOpen}
-          onClose={closeCreateProjectModal}
-          onSubmit={async (name) => {
-            try {
-              if (name) await createProject(name)
-              closeCreateProjectModal()
-            } catch (err) {
-              console.error('Project creation failed:', err)
-              // Assume generic toast handles this if implemented, or just log
-            }
-          }}
-        />
-        <DeleteConfirmationModal />
-      </Suspense>
-
-      {/* Overlay for sidebars in compact/split view */}
-      {showOverlay && (
-        <div
-          className="fixed inset-0 bg-black/30 backdrop-blur-sm z-30"
-          onClick={closeAllSidebars}
-        />
-      )}
-
-      <Binder />
-
-      {/* Main Content Area */}
-      <main className="flex-1 flex flex-col relative min-w-0 bg-[var(--color-notion-bg)] dark:bg-[var(--color-notion-dark-bg)] shadow-xl shadow-gray-200/50 dark:shadow-black/30 z-10 border-x border-[var(--color-notion-border)] dark:border-[var(--color-notion-dark-border)] transition-all duration-300 ease-out">
-        <Suspense
-          fallback={
-            <div className="flex-1 flex items-center justify-center text-stone-300 dark:text-neutral-700">
-              <div className="w-8 h-8 border-4 border-current border-t-transparent rounded-full animate-spin"></div>
-            </div>
-          }
-        >
-          <UnifiedToolbar editor={activeEditor} />
-          <div
-            className="flex-1 flex min-h-0 relative"
-            onMouseMove={(e) => {
-              if (isResizingApp.current && isSplitView) {
-                e.preventDefault()
-                const container = e.currentTarget.getBoundingClientRect()
-                const newRatio = ((e.clientX - container.left) / container.width) * 100
-                // Limit ratio between 20% and 80%
-                if (newRatio >= 20 && newRatio <= 80) setSplitPaneRatio(newRatio)
+    <div className="flex flex-col h-screen w-full bg-[var(--color-notion-bg)] dark:bg-[var(--color-notion-dark-bg)] text-[var(--color-notion-text)] dark:text-[var(--color-notion-dark-text)] font-sans overflow-hidden relative">
+      <TitleBar />
+      <div className="flex-1 flex min-h-0 w-full relative">
+        <ToastContainer />
+        <Suspense fallback={null}>
+          <CreateItemModal />
+          <ExportModal />
+          <CreateProjectModal
+            isOpen={isCreateProjectModalOpen}
+            onClose={closeCreateProjectModal}
+            onSubmit={async (name) => {
+              try {
+                if (name) await createProject(name)
+                closeCreateProjectModal()
+              } catch (err) {
+                console.error('Project creation failed:', err)
+                // Assume generic toast handles this if implemented, or just log
               }
             }}
-            onMouseUp={() => {
-              isResizingApp.current = false
-            }}
-            onMouseLeave={() => {
-              isResizingApp.current = false
-            }}
-          >
-            {/* Centralized Search Widget */}
-            <SearchWidget
-              editor={activeEditor}
-              style={
-                isSplitView && activeSplitPane === 'left'
-                  ? { right: `calc(${100 - splitPaneRatio}% + 1.5rem)` }
-                  : { right: '1.5rem' }
-              }
-            />
-
-            {/* Left/Main Pane */}
-            <div
-              className={`flex flex-col min-w-0 ${isSplitView ? 'border-r border-gray-200 dark:border-neutral-700' : 'flex-1'}`}
-              style={isSplitView ? { width: `${splitPaneRatio}%` } : {}}
-              onClick={() => isSplitView && setActiveSplitPane('left')}
-            >
-              <TabBar pane={isSplitView ? 'left' : null} />
-              <EditorPane
-                fileId={isSplitView ? splitTabs.left : activeTabId}
-                isActive={!isSplitView || activeSplitPane === 'left'}
-                onEditorReady={handleLeftEditorReady}
-              />
-            </div>
-
-            {/* Resizer Handle (Split View Only) */}
-            {isSplitView && (
-              <div
-                className="w-1 bg-transparent hover:bg-blue-400/50 active:bg-blue-500 cursor-col-resize absolute top-0 bottom-0 z-20 transition-colors"
-                style={{ left: `${splitPaneRatio}%`, transform: 'translateX(-50%)' }}
-                onMouseDown={(e) => {
-                  e.preventDefault()
-                  isResizingApp.current = true
-                }}
-              />
-            )}
-
-            {/* Right Pane (Split View Only) */}
-            {isSplitView && (
-              <div
-                className="flex flex-col min-w-0"
-                style={{ width: `${100 - splitPaneRatio}%` }}
-                onClick={() => setActiveSplitPane('right')}
-              >
-                <TabBar pane="right" />
-                <EditorPane
-                  fileId={splitTabs.right}
-                  isActive={activeSplitPane === 'right'}
-                  onEditorReady={handleRightEditorReady}
-                />
-              </div>
-            )}
-          </div>
+          />
+          <DeleteConfirmationModal />
+          <ThemeModal />
         </Suspense>
 
-        <StatusBar />
-      </main>
-
-      <Suspense fallback={null}>
-        {isSpellCheckSidebarOpen ? (
-          <SpellCheckSidebar />
-        ) : isGrammarSidebarOpen ? (
-          <GrammarSidebar />
-        ) : isSearchSidebarOpen ? (
-          <SearchSidebar />
-        ) : isSnapshotSidebarOpen ? (
-          <VersionHistorySidebar />
-        ) : (
-          <StoryBible />
+        {/* Overlay for sidebars in compact/split view */}
+        {showOverlay && (
+          <div
+            className="fixed inset-0 bg-black/30 backdrop-blur-sm z-30"
+            onClick={closeAllSidebars}
+          />
         )}
-      </Suspense>
-      <Suspense fallback={null}>
-        <FileSearchModal />
-        <KeyboardShortcutsModal />
-      </Suspense>
+
+        <Binder />
+
+        {/* Main Content Area */}
+        <main className="flex-1 flex flex-col relative min-w-0 bg-[var(--color-notion-bg)] dark:bg-[var(--color-notion-dark-bg)] shadow-xl shadow-gray-200/50 dark:shadow-black/30 z-10 border-x border-[var(--color-notion-border)] dark:border-[var(--color-notion-dark-border)] transition-all duration-300 ease-out">
+          <Suspense
+            fallback={
+              <div className="flex-1 flex items-center justify-center text-stone-300 dark:text-neutral-700">
+                <div className="w-8 h-8 border-4 border-current border-t-transparent rounded-full animate-spin"></div>
+              </div>
+            }
+          >
+            <UnifiedToolbar editor={activeEditor} />
+            <div
+              className="flex-1 flex min-h-0 relative"
+              onMouseMove={(e) => {
+                if (isResizingApp.current && isSplitView) {
+                  e.preventDefault()
+                  const container = e.currentTarget.getBoundingClientRect()
+                  const newRatio = ((e.clientX - container.left) / container.width) * 100
+                  // Limit ratio between 20% and 80%
+                  if (newRatio >= 20 && newRatio <= 80) setSplitPaneRatio(newRatio)
+                }
+              }}
+              onMouseUp={() => {
+                isResizingApp.current = false
+              }}
+              onMouseLeave={() => {
+                isResizingApp.current = false
+              }}
+            >
+              {/* Centralized Search Widget */}
+              <SearchWidget
+                editor={activeEditor}
+                style={
+                  isSplitView && activeSplitPane === 'left'
+                    ? { right: `calc(${100 - splitPaneRatio}% + 1.5rem)` }
+                    : { right: '1.5rem' }
+                }
+              />
+
+              {/* Left/Main Pane */}
+              <div
+                className={`flex flex-col min-w-0 ${isSplitView ? 'border-r border-gray-200 dark:border-neutral-700' : 'flex-1'}`}
+                style={isSplitView ? { width: `${splitPaneRatio}%` } : {}}
+                onClick={() => isSplitView && setActiveSplitPane('left')}
+              >
+                <TabBar pane={isSplitView ? 'left' : null} />
+                <EditorPane
+                  fileId={isSplitView ? splitTabs.left : activeTabId}
+                  isActive={!isSplitView || activeSplitPane === 'left'}
+                  onEditorReady={handleLeftEditorReady}
+                />
+              </div>
+
+              {/* Resizer Handle (Split View Only) */}
+              {isSplitView && (
+                <div
+                  className="w-1 bg-transparent hover:bg-blue-400/50 active:bg-blue-500 cursor-col-resize absolute top-0 bottom-0 z-20 transition-colors"
+                  style={{ left: `${splitPaneRatio}%`, transform: 'translateX(-50%)' }}
+                  onMouseDown={(e) => {
+                    e.preventDefault()
+                    isResizingApp.current = true
+                  }}
+                />
+              )}
+
+              {/* Right Pane (Split View Only) */}
+              {isSplitView && (
+                <div
+                  className="flex flex-col min-w-0"
+                  style={{ width: `${100 - splitPaneRatio}%` }}
+                  onClick={() => setActiveSplitPane('right')}
+                >
+                  <TabBar pane="right" />
+                  <EditorPane
+                    fileId={splitTabs.right}
+                    isActive={activeSplitPane === 'right'}
+                    onEditorReady={handleRightEditorReady}
+                  />
+                </div>
+              )}
+            </div>
+          </Suspense>
+
+          <StatusBar />
+        </main>
+
+        <Suspense fallback={null}>
+          {isSpellCheckSidebarOpen ? (
+            <SpellCheckSidebar />
+          ) : isGrammarSidebarOpen ? (
+            <GrammarSidebar />
+          ) : isSearchSidebarOpen ? (
+            <SearchSidebar />
+          ) : isSnapshotSidebarOpen ? (
+            <VersionHistorySidebar />
+          ) : (
+            <StoryBible />
+          )}
+        </Suspense>
+        <Suspense fallback={null}>
+          <FileSearchModal />
+          <KeyboardShortcutsModal />
+        </Suspense>
+      </div>
     </div>
   )
 }
