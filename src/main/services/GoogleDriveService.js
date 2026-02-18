@@ -1,5 +1,7 @@
 
-import { google } from 'googleapis'
+import { drive } from 'googleapis/build/src/apis/drive'
+import { oauth2 } from 'googleapis/build/src/apis/oauth2'
+import { OAuth2Client } from 'google-auth-library'
 import { app, shell } from 'electron'
 import http from 'http'
 import url from 'url'
@@ -42,7 +44,7 @@ class GoogleDriveService {
             console.error('GoogleDriveService: Missing GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET')
         }
 
-        this.oAuth2Client = new google.auth.OAuth2(
+        this.oAuth2Client = new OAuth2Client(
             this.clientId,
             this.clientSecret,
             this.redirectUri
@@ -51,7 +53,8 @@ class GoogleDriveService {
         const tokens = this.store.get('tokens')
         if (tokens) {
             this.oAuth2Client.setCredentials(tokens)
-            this.drive = google.drive({ version: 'v3', auth: this.oAuth2Client })
+            this.drive = drive({ version: 'v3', auth: this.oAuth2Client })
+
 
             // Auto-refresh token if needed
             this.oAuth2Client.on('tokens', (newTokens) => {
@@ -128,7 +131,7 @@ class GoogleDriveService {
                         this.oAuth2Client.setCredentials(tokens)
                         this.store.set('tokens', tokens)
 
-                        this.drive = google.drive({ version: 'v3', auth: this.oAuth2Client })
+                        this.drive = drive({ version: 'v3', auth: this.oAuth2Client })
 
                         // 3. Get User Profile
                         const profile = await this.getUserProfile()
@@ -151,7 +154,7 @@ class GoogleDriveService {
                 const redirectUri = `http://127.0.0.1:${port}`
 
                 // Re-instantiate with correct redirect URI
-                this.oAuth2Client = new google.auth.OAuth2(
+                this.oAuth2Client = new OAuth2Client(
                     this.clientId,
                     this.clientSecret,
                     redirectUri
@@ -178,8 +181,8 @@ class GoogleDriveService {
     }
 
     async getUserProfile() {
-        const oauth2 = google.oauth2({ version: 'v2', auth: this.oAuth2Client })
-        const { data } = await oauth2.userinfo.get()
+        const oauth2Client = oauth2({ version: 'v2', auth: this.oAuth2Client })
+        const { data } = await oauth2Client.userinfo.get()
         return data // Contains id, email, name
     }
 
