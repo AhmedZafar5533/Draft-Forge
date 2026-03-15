@@ -106,7 +106,8 @@ const api = {
   stats: {
     record: (data) => ipcRenderer.invoke('stats:record', data),
     get: () => ipcRenderer.invoke('stats:get'),
-    incrementSession: () => ipcRenderer.invoke('stats:incrementSession')
+    incrementSession: () => ipcRenderer.invoke('stats:incrementSession'),
+    clear: () => ipcRenderer.invoke('stats:clear')
   },
 
   // Cloud Sync

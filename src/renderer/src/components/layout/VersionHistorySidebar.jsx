@@ -15,8 +15,8 @@ const VersionHistorySidebar = () => {
     items,
     closeSnapshotView,
     pruneSnapshots,
-    versionHistorySidebarWidth,
-    setVersionHistorySidebarWidth,
+    rightSidebarWidth,
+    setRightSidebarWidth,
     windowWidth
   } = useStore()
 
@@ -51,10 +51,10 @@ const VersionHistorySidebar = () => {
       if (isResizing && sidebarRef.current) {
         // Right sidebar: width = windowWidth - mouseX
         const newWidth = window.innerWidth - e.clientX
-        if (newWidth >= 280 && newWidth <= 500) setVersionHistorySidebarWidth(newWidth)
+        if (newWidth >= 280 && newWidth <= 600) setRightSidebarWidth(newWidth)
       }
     },
-    [isResizing, setVersionHistorySidebarWidth]
+    [isResizing, setRightSidebarWidth]
   )
 
   useEffect(() => {
@@ -85,8 +85,10 @@ const VersionHistorySidebar = () => {
     try {
       const result = await window.api.snapshot.get(fileId, snapshotId)
       if (result.success) {
-        await window.api.file.write(fileId, result.content, { isRestore: true })
-        useStore.getState().updateItemContent(fileId, result.content)
+        const currentTitle = useStore.getState().items[fileId]?.content?.title || ''
+        const restoredContent = { ...result.content, title: currentTitle }
+        await window.api.file.write(fileId, restoredContent, { isRestore: true })
+        useStore.getState().updateItemContent(fileId, restoredContent)
         closeSnapshotView()
         setShowSuccess({ isOpen: true, message: 'Version restored successfully.' })
       }
@@ -125,8 +127,8 @@ const VersionHistorySidebar = () => {
     <div
       ref={sidebarRef}
       style={{
-        width: isOverlayMode ? 320 : versionHistorySidebarWidth,
-        ...(isOverlayMode ? { position: 'fixed', right: 0, top: 0, height: '100vh', zIndex: 50 } : {}),
+        width: isOverlayMode ? 320 : rightSidebarWidth,
+        ...(isOverlayMode ? { position: 'fixed', right: 0, top: '32px', height: 'calc(100vh - 32px)', zIndex: 50 } : {}),
         background: 'var(--color-notion-sidebar)',
         borderLeftColor: 'var(--color-notion-border)'
       }}
@@ -136,8 +138,23 @@ const VersionHistorySidebar = () => {
       {!isOverlayMode && (
         <div
           onMouseDown={startResizing}
-          className={`absolute top-0 left-0 w-1 h-full cursor-col-resize hover:bg-blue-500/50 transition-colors z-10 ${isResizing ? 'bg-blue-500' : 'bg-transparent'}`}
-        />
+          className={`
+            absolute top-0 left-0 w-[5px] h-full cursor-col-resize z-10
+            flex items-center justify-center
+            group/resize transition-colors duration-150
+            ${isResizing ? 'bg-blue-500/40' : 'hover:bg-blue-500/20'}
+          `}
+        >
+          <div
+            className={`
+              w-[3px] h-8 rounded-full transition-all duration-200
+              ${isResizing
+                ? 'bg-blue-500/60 scale-y-100'
+                : 'bg-transparent group-hover/resize:bg-blue-400/40 scale-y-75 group-hover/resize:scale-y-100'
+              }
+            `}
+          />
+        </div>
       )}
       {/* Header */}
       <div className="flex items-center justify-between p-4 border-b" style={{ background: 'var(--color-notion-sidebar)', borderBottomColor: 'var(--color-notion-border)' }}>

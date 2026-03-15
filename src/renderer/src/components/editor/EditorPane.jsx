@@ -109,8 +109,10 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
     const handleConfirmedRestore = async () => {
       setConfirmRestore(false)
       try {
-        await window.api.file.write(fileId, activeSnapshot.content, { isRestore: true })
-        updateItemContent(fileId, activeSnapshot.content)
+        const currentTitle = useStore.getState().items[fileId]?.content?.title || title
+        const restoredContent = { ...activeSnapshot.content, title: currentTitle }
+        await window.api.file.write(fileId, restoredContent, { isRestore: true })
+        updateItemContent(fileId, restoredContent)
         closeSnapshotView()
         setShowSuccess(true)
       } catch (e) {

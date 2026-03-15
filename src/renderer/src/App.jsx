@@ -6,7 +6,7 @@ const DeleteConfirmationModal = lazy(() => import('./components/ui/DeleteConfirm
 const ExportModal = lazy(() => import('./components/modals/ExportModal'))
 const ThemeModal = lazy(() => import('./components/modals/ThemeModal'))
 const WelcomeScreen = lazy(() => import('./components/WelcomeScreen'))
-const WorldMapModal = lazy(() => import('./components/worldmap/WorldMapModal'))
+
 
 
 import Binder from './components/layout/Binder'
@@ -17,6 +17,7 @@ const SpellCheckSidebar = lazy(() => import('./components/layout/SpellCheckSideb
 const GrammarSidebar = lazy(() => import('./components/layout/GrammarSidebar'))
 import StatusBar from './components/layout/StatusBar'
 const SearchSidebar = lazy(() => import('./components/layout/SearchSidebar'))
+const OutlineSidebar = lazy(() => import('./components/layout/OutlineSidebar'))
 
 // Lazy Load Editor Components
 const UnifiedToolbar = lazy(() => import('./components/editor/UnifiedToolbar'))
@@ -56,6 +57,8 @@ const App = () => {
     isSpellCheckSidebarOpen,
     isGrammarSidebarOpen,
     isSearchSidebarOpen,
+    isOutlineSidebarOpen,
+    toggleOutlineSidebar,
 
     toggleFileSearch,
     closeFileSearch,
@@ -128,10 +131,17 @@ const App = () => {
         e.stopPropagation()
         toggleSearchSidebar()
       }
+
+      // Toggle Outline: Ctrl+Shift+L (KeyL)
+      if (isCtrl && isShift && code === 'KeyL') {
+        e.preventDefault()
+        e.stopPropagation()
+        toggleOutlineSidebar()
+      }
     }
     window.addEventListener('keydown', handleKeyDown, true) // Capture phase
     return () => window.removeEventListener('keydown', handleKeyDown, true)
-  }, [toggleFileSearch, openCreateProjectModal, openProjectWithDialog, toggleFocusMode, toggleTypewriterMode, toggleBinder, toggleSearchSidebar])
+  }, [toggleFileSearch, openCreateProjectModal, openProjectWithDialog, toggleFocusMode, toggleTypewriterMode, toggleBinder, toggleSearchSidebar, toggleOutlineSidebar])
 
   // Editor references for toolbar
   const [leftEditor, setLeftEditor] = useState(null)
@@ -325,6 +335,8 @@ const App = () => {
             <SearchSidebar />
           ) : isSnapshotSidebarOpen ? (
             <VersionHistorySidebar />
+          ) : isOutlineSidebarOpen ? (
+            <OutlineSidebar editor={activeEditor} />
           ) : (
             <StoryBible />
           )}

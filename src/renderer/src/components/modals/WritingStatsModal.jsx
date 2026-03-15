@@ -9,9 +9,11 @@ import {
     Clock,
     FileText,
     ArrowUpRight,
-    Minus
+    Minus,
+    Trash
 } from 'lucide-react'
 import { useStore } from '../../store/store'
+import ConfirmationModal from '../ui/ConfirmationModal'
 
 /* ─── Constants ────────────────────────────────────────────────── */
 const PERIODS = [
@@ -347,38 +349,47 @@ function BarChart({ chartData, maxWords, labelInterval }) {
 }
 
 /* ─── File Activity Pill ───────────────────────────────────────── */
-function FilePill({ name, words }) {
+function FilePill({ name, words, isDeleted }) {
     return (
         <div
-            className="
+            className={`
         inline-flex items-center gap-1.5
         pl-2 pr-2.5 py-[5px]
         rounded-md border
         transition-colors duration-150
         min-w-0
-      "
+        ${isDeleted ? 'bg-red-50/50 dark:bg-red-900/10 border-red-200/60 dark:border-red-900/50' : ''}
+      `}
             style={{
-                background: 'var(--color-notion-surface)',
-                borderColor: 'color-mix(in srgb, var(--color-notion-border) 50%, transparent)'
+                background: isDeleted ? undefined : 'var(--color-notion-surface)',
+                borderColor: isDeleted ? undefined : 'color-mix(in srgb, var(--color-notion-border) 50%, transparent)'
             }}
-            onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--color-notion-hover)' }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = 'var(--color-notion-surface)' }}
+            onMouseEnter={(e) => {
+                if (!isDeleted) e.currentTarget.style.background = 'var(--color-notion-hover)'
+            }}
+            onMouseLeave={(e) => {
+                if (!isDeleted) e.currentTarget.style.background = 'var(--color-notion-surface)'
+            }}
         >
             <FileText
                 size={11}
                 strokeWidth={2}
-                className="text-stone-300 dark:text-stone-600 flex-shrink-0"
+                className={`${isDeleted ? 'text-red-400/70 dark:text-red-500/50' : 'text-stone-300 dark:text-stone-600'} flex-shrink-0`}
             />
             <span
                 className="text-[11px] font-medium truncate"
-                style={{ color: 'var(--color-notion-text)', maxWidth: '120px' }}
+                style={{
+                    color: isDeleted ? 'var(--color-notion-red)' : 'var(--color-notion-text)',
+                    maxWidth: '120px',
+                    opacity: isDeleted ? 0.8 : 1
+                }}
             >
                 {name}
             </span>
-            <span className="
+            <span className={`
         text-[10px] font-bold tabular-nums flex-shrink-0
-        text-blue-500/70 dark:text-blue-400/70
-      ">
+        ${isDeleted ? 'text-red-500/60 dark:text-red-400/50' : 'text-blue-500/70 dark:text-blue-400/70'}
+      `}>
                 +{words.toLocaleString()}
             </span>
         </div>
@@ -393,16 +404,32 @@ export default function WritingStatsModal({ isOpen, onClose }) {
     const [isClosing, setIsClosing] = useState(false)
     const sessionWordCount = useStore(s => s.sessionWordCount)
     const wordCount = useStore(s => s.wordCount)
+    const [confirmClear, setConfirmClear] = useState(false)
+
+    const fetchStats = useCallback(() => {
+        setIsLoading(true)
+        window.api.stats.get().then(data => {
+            setStats(data)
+            setIsLoading(false)
+        }).catch(() => setIsLoading(false))
+    }, [])
 
     useEffect(() => {
         if (!isOpen) return
         setIsLoading(true)
         setIsClosing(false)
-        window.api.stats.get().then(data => {
-            setStats(data)
-            setIsLoading(false)
-        }).catch(() => setIsLoading(false))
-    }, [isOpen])
+        fetchStats()
+    }, [isOpen, fetchStats])
+
+    const handleClearStats = async () => {
+        try {
+            await window.api.stats.clear()
+            setConfirmClear(false)
+            fetchStats()
+        } catch (e) {
+            console.error('Failed to clear stats:', e)
+        }
+    }
 
     const handleClose = useCallback(() => {
         setIsClosing(true)
@@ -438,19 +465,29 @@ export default function WritingStatsModal({ isOpen, onClose }) {
         return days
     }, [stats, period])
 
+    const items = useStore(s => s.items)
+
     const activeFiles = useMemo(() => {
         const fileMap = {}
         chartData.forEach(day => {
             if (day.files) {
-                Object.values(day.files).forEach(f => {
-                    fileMap[f.name] = (fileMap[f.name] || 0) + f.words
+                Object.entries(day.files).forEach(([id, f]) => {
+                    if (!fileMap[id]) {
+                        fileMap[id] = { name: f.name, words: 0 }
+                    }
+                    fileMap[id].words += f.words
                 })
             }
         })
         return Object.entries(fileMap)
-            .map(([name, words]) => ({ name, words }))
+            .map(([id, data]) => ({
+                id,
+                name: data.name,
+                words: data.words,
+                isDeleted: !items[id]
+            }))
             .sort((a, b) => b.words - a.words)
-    }, [chartData])
+    }, [chartData, items])
 
     const summary = useMemo(() => {
         if (!chartData.length) return { total: 0, avg: 0, streak: 0, best: 0, bestDate: '' }
@@ -741,7 +778,7 @@ export default function WritingStatsModal({ isOpen, onClose }) {
 
                                         <div className="flex flex-wrap gap-1.5">
                                             {activeFiles.map(f => (
-                                                <FilePill key={f.name} name={f.name} words={f.words} />
+                                                <FilePill key={f.id || f.name} name={f.name} words={f.words} isDeleted={f.isDeleted} />
                                             ))}
                                         </div>
                                     </div>
@@ -762,12 +799,39 @@ export default function WritingStatsModal({ isOpen, onClose }) {
                     >
                         Stats saved automatically
                     </span>
-                    <span
-                        className="text-[10px] tabular-nums flex-shrink-0"
-                        style={{ color: 'var(--color-notion-text-dim)', opacity: 0.4 }}
-                    >
-                        {PERIODS.find(p => p.id === period)?.label}
-                    </span>
+                    <div className="flex items-center gap-4">
+                        <button
+                            onClick={() => setConfirmClear(true)}
+                            className="
+                    flex items-center gap-1.5
+                    px-2.5 py-1 rounded-md
+                    text-[10px] font-semibold
+                    text-stone-400 hover:text-red-500
+                    dark:text-stone-500 dark:hover:text-red-400
+                    hover:bg-red-50 dark:hover:bg-red-900/20
+                    transition-all duration-150 group
+                  "
+                        >
+                            <Trash size={10} className="opacity-60 group-hover:opacity-100" />
+                            Clear All Stats
+                        </button>
+                        <span
+                            className="text-[10px] tabular-nums flex-shrink-0"
+                            style={{ color: 'var(--color-notion-text-dim)', opacity: 0.4 }}
+                        >
+                            {PERIODS.find(p => p.id === period)?.label}
+                        </span>
+                    </div>
+
+                    <ConfirmationModal
+                        isOpen={confirmClear}
+                        title="Clear Statistics"
+                        message="Are you sure you want to clear all writing statistics for this project? This action cannot be undone."
+                        confirmText="Clear Stats"
+                        confirmStyle="danger"
+                        onConfirm={handleClearStats}
+                        onCancel={() => setConfirmClear(false)}
+                    />
                 </div>
             </div>
 

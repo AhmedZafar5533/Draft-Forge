@@ -70,7 +70,7 @@ const TiptapEditor = ({
             editorProps: {
                 attributes: {
                     class:
-                        'prose prose-lg prose-slate dark:prose-invert focus:outline-none max-w-none min-h-[50vh] prose-img:rounded-xl prose-headings:font-medium prose-p:leading-relaxed prose-a:no-underline hover:prose-a:underline',
+                        'prose prose-lg prose-slate dark:prose-invert focus:outline-none max-w-none min-h-[50vh] prose-img:rounded-xl prose-headings:font-medium prose-p:leading-normal prose-a:no-underline hover:prose-a:underline',
                     style: `font-family: "${fontFamily}", sans-serif; font-size: ${fontSize}pt;`,
                     spellcheck: 'false'
                 },
@@ -216,7 +216,7 @@ const TiptapEditor = ({
         }, 1000)
     }, [fileId, editor, updateItemContent])
 
-    const updateWordCount = useCallback(() => {
+    const updateWordCount = useCallback(({ skipStats = false } = {}) => {
         if (!editor || !fileId) return
         const text = editor.getText()
         const words = text
@@ -230,7 +230,7 @@ const TiptapEditor = ({
             setSessionWordCount(Math.max(0, currentSessionWords + delta))
 
             // Persist positive word deltas to daily writing stats
-            if (delta > 0 && window.api?.stats?.record) {
+            if (!skipStats && delta > 0 && window.api?.stats?.record) {
                 const currentItem = useStore.getState().items[fileId]
                 window.api.stats.record({ 
                     wordsDelta: delta, 
@@ -330,11 +330,11 @@ const TiptapEditor = ({
                 lastSavedContent.current = itemContent
 
                 // Manually trigger updates ensuring UI (word count/spellcheck) is fresh
-                debouncedUpdateWordCount()
+                updateWordCount({ skipStats: true })
                 debouncedSpellCheck()
             }, 0)
         }
-    }, [itemContent, fileId, editor, itemExists, debouncedUpdateWordCount, debouncedSpellCheck])
+    }, [itemContent, fileId, editor, itemExists, updateWordCount, debouncedSpellCheck])
 
     const [isSwitching, setIsSwitching] = React.useState(false)
 
@@ -357,7 +357,7 @@ const TiptapEditor = ({
                     lastSavedContent.current = storeContent
 
                     // Trigger updates for store content
-                    debouncedUpdateWordCount()
+                    updateWordCount({ skipStats: true })
                     debouncedSpellCheck()
 
                     // Sync active file ID with access for SpellHighlight extension
@@ -396,7 +396,7 @@ const TiptapEditor = ({
                         updateItemContent(fileId, content)
 
                         // Trigger updates for fresh content
-                        debouncedUpdateWordCount()
+                        updateWordCount({ skipStats: true })
                         debouncedSpellCheck()
                         window.dispatchEvent(new CustomEvent('grammar:forceExtract'))
 
@@ -478,7 +478,7 @@ const TiptapEditor = ({
             if (!transaction.docChanged) return
 
             saveContent()
-            debouncedUpdateWordCount()
+            // debouncedUpdateWordCount() - Moved after undo/redo detection
             incrementalSpellCheck()
 
             if (diffSaveTimeoutRef.current) clearTimeout(diffSaveTimeoutRef.current)
@@ -506,8 +506,11 @@ const TiptapEditor = ({
                     charCount: meaningfulText.length,
                     docSize: currentSize
                 }
+                updateWordCount({ skipStats: true })
                 return
             }
+
+            debouncedUpdateWordCount()
 
             const now = Date.now()
             const timeSinceSnap = now - lastSnapshotRef.current.time

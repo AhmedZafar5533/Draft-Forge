@@ -979,7 +979,7 @@ const Binder = () => {
         style={{
           width: isBinderOpen ? (isCompactView ? 280 : binderWidth) : 0,
           ...(isOverlayMode && isCompactView
-            ? { position: 'fixed', zIndex: 40, height: '100vh', left: 0 }
+            ? { position: 'fixed', zIndex: 40, top: '32px', height: 'calc(100vh - 32px)', left: 0 }
             : {}),
           background: 'var(--color-notion-sidebar)',
           borderRightColor: 'var(--color-notion-border)'

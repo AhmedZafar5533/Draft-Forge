@@ -167,17 +167,57 @@ const FileResult = React.memo(({ result, query, onResultClick }) => {
 
 /* ─── Search Sidebar ───────────────────────────────────────────── */
 const SearchSidebar = () => {
-    const isSearchSidebarOpen = useStore((state) => state.isSearchSidebarOpen)
-    const closeSearchSidebar = useStore((state) => state.closeSearchSidebar)
-    const setProjectSearchResults = useStore((state) => state.setProjectSearchResults)
-    const projectSearchResults = useStore((state) => state.projectSearchResults)
-    const isSearching = useStore((state) => state.isSearching)
-    const setSearching = useStore((state) => state.setSearching)
-    const setSearchTarget = useStore((state) => state.setSearchTarget)
+    const {
+        isSearchSidebarOpen,
+        closeSearchSidebar,
+        setProjectSearchResults,
+        projectSearchResults,
+        isSearching,
+        setSearching,
+        setSearchTarget,
+        rightSidebarWidth,
+        setRightSidebarWidth,
+        windowWidth
+    } = useStore()
 
     const [query, setQuery] = useState('')
     const [isFocused, setIsFocused] = useState(false)
     const inputRef = useRef(null)
+
+    const [isResizing, setIsResizing] = useState(false)
+    const sidebarRef = useRef(null)
+    const isOverlayMode = windowWidth < 900
+
+    // --- Resizing ---
+    const startResizing = useCallback((e) => {
+        e.preventDefault()
+        setIsResizing(true)
+    }, [])
+
+    const stopResizing = useCallback(() => {
+        setIsResizing(false)
+    }, [])
+
+    const resize = useCallback(
+        (e) => {
+            if (isResizing && sidebarRef.current) {
+                const newWidth = window.innerWidth - e.clientX
+                if (newWidth >= 280 && newWidth <= 600) setRightSidebarWidth(newWidth)
+            }
+        },
+        [isResizing, setRightSidebarWidth]
+    )
+
+    useEffect(() => {
+        if (isResizing) {
+            window.addEventListener('mousemove', resize)
+            window.addEventListener('mouseup', stopResizing)
+        }
+        return () => {
+            window.removeEventListener('mousemove', resize)
+            window.removeEventListener('mouseup', stopResizing)
+        }
+    }, [isResizing, resize, stopResizing])
 
     // Focus input on open
     useEffect(() => {
@@ -246,12 +286,37 @@ const SearchSidebar = () => {
 
     return (
         <div
-            className="h-full flex flex-col border-l w-80"
+            ref={sidebarRef}
+            className="h-full flex flex-col border-l relative"
             style={{
+                width: isOverlayMode ? 320 : rightSidebarWidth,
+                ...(isOverlayMode ? { position: 'fixed', right: 0, top: '32px', height: 'calc(100vh - 32px)', zIndex: 50 } : {}),
                 background: 'var(--color-notion-sidebar)',
                 borderLeftColor: 'var(--color-notion-border)'
             }}
         >
+            {/* Resize Handle */}
+            {!isOverlayMode && (
+                <div
+                    onMouseDown={startResizing}
+                    className={`
+                        absolute top-0 left-0 w-[5px] h-full cursor-col-resize z-10
+                        flex items-center justify-center
+                        group/resize transition-colors duration-150
+                        ${isResizing ? 'bg-blue-500/40' : 'hover:bg-blue-500/20'}
+                    `}
+                >
+                    <div
+                        className={`
+                            w-[3px] h-8 rounded-full transition-all duration-200
+                            ${isResizing
+                                ? 'bg-blue-500/60 scale-y-100'
+                                : 'bg-transparent group-hover/resize:bg-blue-400/40 scale-y-75 group-hover/resize:scale-y-100'
+                            }
+                        `}
+                    />
+                </div>
+            )}
             {/* ── Header ── */}
             <div
                 className="flex-shrink-0"

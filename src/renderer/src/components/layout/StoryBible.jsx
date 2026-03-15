@@ -690,8 +690,8 @@ const StoryBible = () => {
   const {
     isBibleOpen,
     toggleBible,
-    bibleWidth,
-    setBibleWidth,
+    rightSidebarWidth,
+    setRightSidebarWidth,
     windowWidth,
     isSplitView,
     openNotes,
@@ -718,12 +718,12 @@ const StoryBible = () => {
       if (isResizing && sidebarRef.current) {
         const containerRight = window.innerWidth
         const newWidth = containerRight - e.clientX
-        if (newWidth >= 200 && newWidth <= 500) {
-          setBibleWidth(newWidth)
+        if (newWidth >= 300 && newWidth <= 600) {
+          setRightSidebarWidth(newWidth)
         }
       }
     },
-    [isResizing, setBibleWidth]
+    [isResizing, setRightSidebarWidth]
   )
 
   useEffect(() => {
@@ -750,7 +750,7 @@ const StoryBible = () => {
   })
 
   const overlayStyles = isOverlayMode
-    ? { position: 'fixed', right: 0, top: 0, height: '100vh', zIndex: 40 }
+    ? { position: 'fixed', right: 0, top: '32px', height: 'calc(100vh - 32px)', zIndex: 40 }
     : {}
 
   return (
@@ -813,7 +813,7 @@ const StoryBible = () => {
       <aside
         ref={sidebarRef}
         style={{
-          width: isBibleOpen ? (isCompactView ? 300 : bibleWidth) : 0,
+          width: isBibleOpen ? (isCompactView ? 300 : rightSidebarWidth) : 0,
           ...overlayStyles,
           background: 'var(--color-notion-sidebar)',
           borderLeftColor: 'var(--color-notion-border)'

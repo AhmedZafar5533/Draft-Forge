@@ -43,16 +43,14 @@ import {
   SpellCheck,
   BookOpen,
   Map,
-
-  TextQuote, // For Block Quote
+  TextQuote,
   Cloud,
   CloudOff,
   RefreshCw,
-
-
   LogOut,
   Download,
-  Palette
+  Palette,
+  X
 } from 'lucide-react'
 import LinkModal from '../ui/LinkModal'
 import ImportProjectModal from '../modals/ImportProjectModal'
@@ -60,151 +58,244 @@ import SearchableDropdown from '../ui/SearchableDropdown'
 import { useStore } from '../../store/store'
 import Tooltip from '../ui/Tooltip'
 import WritingStatsModal from '../modals/WritingStatsModal'
-
 import { useProjectStore } from '../../store/projectStore'
 
-// Font sizes (Word Standard)
-const FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72].map(s => ({ value: s, label: `${s}` }))
+/* ─── Constants ────────────────────────────────────────────────── */
+const FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72].map(s => ({
+  value: s,
+  label: `${s}`
+}))
 
-// Font families
 const FONT_FAMILIES = [
   { value: 'Arial', label: 'Arial' },
   { value: 'Calibri', label: 'Calibri' },
   { value: 'Times New Roman', label: 'Times New Roman' },
   { value: 'Courier New', label: 'Courier New' },
   { value: 'Georgia', label: 'Georgia' },
-  { value: 'EB Garamond', label: 'EB Garamond' }, // Editor specific serif
-  { value: 'Inter', label: 'Inter' }, // Editor specific sans
+  { value: 'EB Garamond', label: 'EB Garamond' },
+  { value: 'Inter', label: 'Inter' },
   { value: 'Roboto', label: 'Roboto' },
   { value: 'Verdana', label: 'Verdana' }
 ]
 
-// Icon Button with Tooltip
-const IconButton = ({ icon: Icon, onClick, isActive, isDisabled, title, desc, size = 18 }) => {
-  const button = (
-    <button
-      onClick={onClick}
-      onMouseDown={(e) => e.preventDefault()}
-      disabled={isDisabled}
-      className={`p-2 rounded-lg transition-all duration-150 cursor-pointer
-        ${isDisabled ? 'opacity-40 !cursor-not-allowed' : ''}
-        `}
-      style={{
-        background: isActive ? 'var(--color-notion-text)' : undefined,
-        color: isActive ? 'var(--color-notion-bg)' : 'var(--color-notion-text-dim)'
-      }}
-      onMouseEnter={(e) => { if (!isActive && !isDisabled) e.currentTarget.style.backgroundColor = 'var(--color-notion-hover)' }}
-      onMouseLeave={(e) => { if (!isActive) e.currentTarget.style.backgroundColor = 'transparent' }}
-    >
-      <Icon size={size} strokeWidth={1.8} />
-    </button>
-  )
-
-  return title ? (
-    <Tooltip title={title} description={desc}>
-      {button}
-    </Tooltip>
-  ) : (
-    button
-  )
-}
-
-// Icon + Text Button for Project tab
-const LabeledButton = ({ icon: Icon, label, onClick, title, desc }) => {
-  const button = (
-    <button
-      onClick={onClick}
-      className="flex items-center gap-2 px-3 py-2 rounded-lg cursor-pointer transition-colors"
-      style={{ color: 'var(--color-notion-text-dim)' }}
-      onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--color-notion-hover)'}
-      onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
-    >
-      <Icon size={18} strokeWidth={1.8} />
-      <span className="text-sm font-medium">{label}</span>
-    </button>
-  )
-  return title ? (
-    <Tooltip title={title} description={desc}>
-      {button}
-    </Tooltip>
-  ) : (
-    button
-  )
-}
-
-// Mode Button with icon
-const ModeButton = ({ icon: Icon, label, onClick, isActive, title, desc }) => {
-  const button = (
-    <button
-      onClick={onClick}
-      onMouseDown={(e) => e.preventDefault()}
-      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all duration-150 cursor-pointer
-        ${isActive ? 'text-white' : ''}`}
-      style={{
-        background: isActive ? '#2563eb' : undefined,
-        color: isActive ? 'white' : 'var(--color-notion-text-dim)'
-      }}
-      onMouseEnter={(e) => { if (!isActive) e.currentTarget.style.backgroundColor = 'var(--color-notion-hover)' }}
-      onMouseLeave={(e) => { if (!isActive) e.currentTarget.style.backgroundColor = 'transparent' }}
-    >
-      <Icon size={16} strokeWidth={1.8} />
-      <span>{label}</span>
-    </button>
-  )
-  return title ? (
-    <Tooltip title={title} description={desc}>
-      {button}
-    </Tooltip>
-  ) : (
-    button
-  )
-}
-
-const Divider = () => <div className="w-px h-6 mx-1 self-center" style={{ background: 'var(--color-notion-border)' }} />
-
-// Tabs: Project → Tools → Editor (as per user request)
 const TABS = [
   { id: 'project', label: 'Project' },
   { id: 'tools', label: 'Tools' },
   { id: 'editor', label: 'Editor' }
 ]
 
+/* ─── Micro Components ─────────────────────────────────────────── */
+
+const IconButton = ({ icon: Icon, onClick, isActive, isDisabled, title, desc, size = 16, danger }) => {
+  const button = (
+    <button
+      onClick={onClick}
+      onMouseDown={(e) => e.preventDefault()}
+      disabled={isDisabled}
+      className={`
+        p-1.5 rounded-md
+        transition-all duration-150 ease-out
+        cursor-pointer outline-none
+        ${isDisabled ? 'opacity-30 !cursor-not-allowed' : ''}
+        ${danger && !isActive ? 'hover:!text-red-500 dark:hover:!text-red-400 hover:!bg-red-50 dark:hover:!bg-red-900/20' : ''}
+      `}
+      style={{
+        background: isActive ? 'var(--color-notion-text)' : 'transparent',
+        color: isActive ? 'var(--color-notion-bg)' : 'var(--color-notion-text-dim)'
+      }}
+      onMouseEnter={(e) => {
+        if (!isActive && !isDisabled && !danger) {
+          e.currentTarget.style.backgroundColor = 'var(--color-notion-hover)'
+          e.currentTarget.style.color = 'var(--color-notion-text)'
+        }
+      }}
+      onMouseLeave={(e) => {
+        if (!isActive) {
+          e.currentTarget.style.backgroundColor = 'transparent'
+          e.currentTarget.style.color = 'var(--color-notion-text-dim)'
+        }
+      }}
+    >
+      <Icon size={size} strokeWidth={1.8} />
+    </button>
+  )
+
+  return title ? (
+    <Tooltip title={title} description={desc}>{button}</Tooltip>
+  ) : button
+}
+
+const LabeledButton = ({ icon: Icon, label, onClick, title, desc, badge, spinning }) => {
+  const button = (
+    <button
+      onClick={onClick}
+      className="
+        flex items-center gap-1.5
+        px-2.5 py-1.5 rounded-md
+        cursor-pointer
+        transition-all duration-150
+        text-[12px] font-medium
+      "
+      style={{ color: 'var(--color-notion-text-dim)' }}
+      onMouseEnter={(e) => {
+        e.currentTarget.style.backgroundColor = 'var(--color-notion-hover)'
+        e.currentTarget.style.color = 'var(--color-notion-text)'
+      }}
+      onMouseLeave={(e) => {
+        e.currentTarget.style.backgroundColor = 'transparent'
+        e.currentTarget.style.color = 'var(--color-notion-text-dim)'
+      }}
+    >
+      <Icon size={15} strokeWidth={1.8} className={spinning ? 'animate-spin' : ''} />
+      <span>{label}</span>
+      {badge && (
+        <span className="
+          text-[9px] font-bold px-1 py-[1px] rounded
+          bg-stone-100 dark:bg-stone-800
+          text-stone-400 dark:text-stone-500
+        ">
+          {badge}
+        </span>
+      )}
+    </button>
+  )
+
+  return title ? (
+    <Tooltip title={title} description={desc}>{button}</Tooltip>
+  ) : button
+}
+
+const ModeButton = ({ icon: Icon, label, onClick, isActive, title, desc }) => {
+  const button = (
+    <button
+      onClick={onClick}
+      onMouseDown={(e) => e.preventDefault()}
+      className={`
+        flex items-center gap-1.5
+        px-2.5 py-1.5 rounded-md
+        text-[12px] font-medium
+        transition-all duration-200 ease-out
+        cursor-pointer outline-none
+      `}
+      style={{
+        background: isActive ? 'var(--color-notion-text)' : 'transparent',
+        color: isActive ? 'var(--color-notion-bg)' : 'var(--color-notion-text-dim)'
+      }}
+      onMouseEnter={(e) => {
+        if (!isActive) {
+          e.currentTarget.style.backgroundColor = 'var(--color-notion-hover)'
+          e.currentTarget.style.color = 'var(--color-notion-text)'
+        }
+      }}
+      onMouseLeave={(e) => {
+        if (!isActive) {
+          e.currentTarget.style.backgroundColor = 'transparent'
+          e.currentTarget.style.color = 'var(--color-notion-text-dim)'
+        }
+      }}
+    >
+      <Icon size={14} strokeWidth={1.8} />
+      <span>{label}</span>
+    </button>
+  )
+
+  return title ? (
+    <Tooltip title={title} description={desc}>{button}</Tooltip>
+  ) : button
+}
+
+/* ── Layout helpers ── */
+
+const InlineDivider = () => (
+  <div
+    className="w-px h-4 mx-[3px] flex-shrink-0 self-center"
+    style={{ background: 'color-mix(in srgb, var(--color-notion-border) 60%, transparent)' }}
+  />
+)
+
+const GroupDivider = () => (
+  <div
+    className="w-px h-6 mx-1 flex-shrink-0 self-center"
+    style={{ background: 'color-mix(in srgb, var(--color-notion-border) 35%, transparent)' }}
+  />
+)
+
+const ToolGroup = ({ children }) => (
+  <div
+    className="
+      flex items-center gap-[1px]
+      p-[3px] rounded-lg
+      border
+    "
+    style={{
+      background: 'color-mix(in srgb, var(--color-notion-sidebar) 70%, transparent)',
+      borderColor: 'color-mix(in srgb, var(--color-notion-border) 50%, transparent)'
+    }}
+  >
+    {children}
+  </div>
+)
+
+const RibbonSection = ({ label, children }) => (
+  <div className="flex flex-col items-center gap-0">
+    <div
+      className="
+        flex items-center gap-[1px]
+        px-[3px] pt-[3px] pb-[1px]
+        rounded-t-lg
+        border border-b-0
+      "
+      style={{
+        background: 'color-mix(in srgb, var(--color-notion-sidebar) 70%, transparent)',
+        borderColor: 'color-mix(in srgb, var(--color-notion-border) 45%, transparent)'
+      }}
+    >
+      {children}
+    </div>
+    <div
+      className="
+        w-full text-center
+        text-[9px] font-semibold uppercase tracking-[0.06em]
+        py-[2px] px-2
+        rounded-b-lg
+        border border-t-0
+        select-none
+      "
+      style={{
+        color: 'var(--color-notion-text-dim)',
+        opacity: 0.45,
+        background: 'color-mix(in srgb, var(--color-notion-sidebar) 50%, transparent)',
+        borderColor: 'color-mix(in srgb, var(--color-notion-border) 45%, transparent)'
+      }}
+    >
+      {label}
+    </div>
+  </div>
+)
+
+/* ─── Main Toolbar ─────────────────────────────────────────────── */
 const UnifiedToolbar = ({ editor }) => {
   const [activeTab, setActiveTab] = useState('editor')
   const [showLinkModal, setShowLinkModal] = useState(false)
   const [isStatsModalOpen, setIsStatsModalOpen] = useState(false)
+
   const {
-    isFocusMode,
-    toggleFocusMode,
-    isTypewriterMode,
-    toggleTypewriterMode,
-    setCreationState,
-    addItem,
+    isFocusMode, toggleFocusMode,
+    isTypewriterMode, toggleTypewriterMode,
+    setCreationState, addItem,
     fontSize: globalFontSize,
     fontFamily: globalFontFamily,
-    selectedItemId,
-    items,
-    toggleSnapshotSidebar,
-    isSnapshotSidebarOpen,
-    activeSnapshot,
-    closeSnapshotView,
-    toggleSpellCheckSidebar,
-    isSpellCheckSidebarOpen,
-    toggleGrammarSidebar,
-    isGrammarSidebarOpen,
-    toggleSearchSidebar,
-    isSearchSidebarOpen,
-
-    openFileSearch,
-    toggleShortcutsModal,
-    openExportModal,
-
-    openImportModal,
-    openThemeModal,
-    toggleWorldMap
+    selectedItemId, items,
+    toggleSnapshotSidebar, isSnapshotSidebarOpen,
+    activeSnapshot, closeSnapshotView,
+    toggleSpellCheckSidebar, isSpellCheckSidebarOpen,
+    toggleGrammarSidebar, isGrammarSidebarOpen,
+    toggleSearchSidebar, isSearchSidebarOpen,
+    openFileSearch, toggleShortcutsModal,
+    openExportModal, openImportModal,
+    openThemeModal, toggleWorldMap
   } = useStore()
 
-  // Project store for project management
   const {
     createProject: createNewProject,
     openProjectWithDialog,
@@ -212,78 +303,50 @@ const UnifiedToolbar = ({ editor }) => {
     currentProject
   } = useProjectStore()
 
-  // Throttled update to prevent excessive re-renders during rapid typing
+  /* Throttled editor state sync */
   const [, forceUpdate] = useState({})
   const lastUpdateRef = useRef(0)
   const animationFrameRef = useRef(null)
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (!editor) return
-
     const handleUpdate = () => {
-      // Cancel any pending frame
-      if (animationFrameRef.current) {
-        cancelAnimationFrame(animationFrameRef.current)
-      }
-
-      // Schedule update
+      if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current)
       animationFrameRef.current = requestAnimationFrame(() => {
         const now = Date.now()
-        // Limit to ~6-7fps (150ms) - human reaction time is enough for toolbar state
-        // This drastically reduces main thread load during rapid typing
         if (now - lastUpdateRef.current > 150) {
           forceUpdate({})
           lastUpdateRef.current = now
         }
       })
     }
-
-    // 'transaction' fires on typing, cursor move, etc.
     editor.on('transaction', handleUpdate)
     editor.on('selectionUpdate', handleUpdate)
-
     return () => {
       editor.off('transaction', handleUpdate)
       editor.off('selectionUpdate', handleUpdate)
-      if (animationFrameRef.current) {
-        cancelAnimationFrame(animationFrameRef.current)
-      }
+      if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current)
     }
   }, [editor])
 
-  // Helper to determine accurate font/size value
+  /* Font helpers */
   const getEditorValue = (markName, attr, fallback) => {
     if (!editor) return fallback
     const { from, to, empty } = editor.state.selection
-
-    // 1. Get Tiptap's reported attribute (handles cursor or consistent selection)
     const activeVal = editor.getAttributes(markName)?.[attr]
     if (activeVal) return activeVal
-
-    // 2. If no active value, it's either Unstyled (Default) or Mixed (Empty)
-
-    // If empty selection (cursor) and no active value -> Unstyled -> Return Default
     if (empty) return fallback
-
-    // If range selection: Check if ANY part of range has the mark
     let hasMark = false
     const markType = editor.schema.marks[markName]
-    if (!markType) return fallback // Should not happen if extension installed
-
+    if (!markType) return fallback
     try {
       editor.state.doc.nodesBetween(from, to, (node) => {
-        if (hasMark) return false // Stop if found
+        if (hasMark) return false
         if (node.marks && node.marks.some((m) => m.type === markType && (!attr || m.attrs[attr]))) {
           hasMark = true
         }
       })
-    } catch (e) {
-      // console.warn('Error checking marks', e)
-      return fallback
-    }
-
-    // If has mark but getAttributes returned null -> Mixed -> Return Empty
-    // If no mark -> Unstyled -> Return Default
+    } catch { return fallback }
     return hasMark ? '' : fallback
   }
 
@@ -291,47 +354,29 @@ const UnifiedToolbar = ({ editor }) => {
   const rawSize = getEditorValue('textStyle', 'fontSize', String(globalFontSize))
   const fontSize = rawSize ? parseInt(String(rawSize).replace('pt', ''), 10) : ''
 
-  // Apply font family to selection ONLY (not global store)
-  const applyFontFamily = useCallback(
-    (family) => {
-      if (editor) {
-        editor.chain().focus().setFontFamily(family).run()
-      }
-    },
-    [editor]
-  )
+  const applyFontFamily = useCallback((family) => {
+    if (editor) editor.chain().focus().setFontFamily(family).run()
+  }, [editor])
 
-  // Apply font size to selection ONLY
-  const applyFontSize = useCallback(
-    (size) => {
-      if (editor) {
-        editor.chain().focus().setFontSize(size).run()
-      }
-    },
-    [editor]
-  )
+  const applyFontSize = useCallback((size) => {
+    if (editor) editor.chain().focus().setFontSize(size).run()
+  }, [editor])
 
-  // Image Insertion - File Picker
+  /* Image upload */
   const fileInputRef = useRef(null)
-
   const handleImageUpload = (e) => {
     const file = e.target.files[0]
     if (file && editor) {
       const reader = new FileReader()
       reader.onload = (event) => {
-        const base64 = event.target.result
-        editor.chain().focus().setImage({ src: base64 }).run()
+        editor.chain().focus().setImage({ src: event.target.result }).run()
       }
       reader.readAsDataURL(file)
     }
-    // Reset input so same file can be selected again if needed
     e.target.value = ''
   }
 
-  const insertImage = useCallback(() => {
-    fileInputRef.current?.click()
-  }, [])
-
+  /* Link */
   const handleLinkClick = useCallback(() => {
     if (!editor) return
     if (editor.isActive('link')) {
@@ -341,35 +386,21 @@ const UnifiedToolbar = ({ editor }) => {
     }
   }, [editor])
 
-  const submitLink = useCallback(
-    (url) => {
-      if (url && editor) editor.chain().focus().setLink({ href: url }).run()
-      setShowLinkModal(false)
-    },
-    [editor]
-  )
+  const submitLink = useCallback((url) => {
+    if (url && editor) editor.chain().focus().setLink({ href: url }).run()
+    setShowLinkModal(false)
+  }, [editor])
 
-
-  // Cloud Sync Logic
+  /* Cloud Sync */
   const { syncStatus, isAuth, setSyncStatus, setIsAuth, addNotification } = useStore()
 
-  // Initial Auth Check & Listener
   useEffect(() => {
-    // Check status
     window.api.auth.status().then(setIsAuth)
-
-    // Listen for auth success from main process
-    // NOTE: Do NOT auto-sync here — initializeKeys() hasn't finished yet
-    // in the main process when this event fires. The sync is handled
-    // by handleCloudSync after the auth:google IPC call resolves.
     const removeListener = window.electron.ipcRenderer.on('auth:success', (event, profile) => {
       setIsAuth(true)
-      addNotification('success', `Successfully authenticated as ${profile.email || 'User'}`)
+      addNotification('success', `Authenticated as ${profile.email || 'User'}`)
     })
-
-    return () => {
-      removeListener()
-    }
+    return () => removeListener()
   }, [])
 
   const handleCloudSync = async () => {
@@ -377,19 +408,15 @@ const UnifiedToolbar = ({ editor }) => {
       addNotification('error', 'No internet connection')
       return
     }
-
     if (!isAuth) {
       const result = await window.api.auth.google()
       if (result.success) {
         setIsAuth(true)
-        // Auth succeeded and initializeKeys() completed in main process.
-        // Directly sync here instead of recursively calling handleCloudSync,
-        // which would see stale isAuth=false and re-trigger authentication.
         setSyncStatus('syncing')
         const syncResult = await window.api.sync.now()
         if (syncResult.status === 'success') {
           setSyncStatus('success')
-          addNotification('success', 'Project synced to Google Drive')
+          addNotification('success', 'Synced to Google Drive')
         } else {
           setSyncStatus('error')
           addNotification('error', `Sync failed: ${syncResult.message}`)
@@ -397,13 +424,11 @@ const UnifiedToolbar = ({ editor }) => {
         setTimeout(() => setSyncStatus('idle'), 3000)
       }
     } else {
-
-      // Sync Now
       setSyncStatus('syncing')
       const result = await window.api.sync.now()
       if (result.status === 'success') {
         setSyncStatus('success')
-        addNotification('success', 'Project synced to Google Drive')
+        addNotification('success', 'Synced to Google Drive')
       } else {
         setSyncStatus('error')
         addNotification('error', `Sync failed: ${result.message}`)
@@ -419,200 +444,113 @@ const UnifiedToolbar = ({ editor }) => {
     addNotification('info', 'Disconnected from Google Drive')
   }
 
-  // PROJECT TAB - Project management + file creation
+  /* ─── Tab: Project ───────────────────────────────────────────── */
   const renderProjectTab = () => (
-    <div className="flex items-center gap-2 flex-wrap w-full px-1">
-      {/* Project Group */}
-      <div className="flex items-center gap-0.5 p-1 rounded-lg border shadow-sm" style={{ background: 'var(--color-notion-sidebar)', borderColor: 'var(--color-notion-border)' }}>
-        <IconButton
-          icon={FolderInput}
-          onClick={useStore.getState().openCreateProjectModal}
-          title="New Project"
-          desc="Create a new project (Ctrl+Shift+N)"
-          size={16}
-        />
-        <IconButton
-          icon={FolderOpen}
-          onClick={openProjectWithDialog}
-          title="Open Project"
-          desc="Load existing work"
-          size={16}
-        />
+    <div className="flex items-center gap-2 flex-wrap">
+      <ToolGroup>
+        <IconButton icon={FolderInput} onClick={useStore.getState().openCreateProjectModal} title="New Project" desc="Ctrl+Shift+N" />
+        <IconButton icon={FolderOpen} onClick={openProjectWithDialog} title="Open Project" />
         <IconButton
           icon={Save}
           onClick={async () => {
             if (isProjectLoaded) {
               const result = await window.api.project.save()
               if (result && !result.success) {
-                useStore.getState().addNotification('error', `Save failed: ${result.error}. Please check if files are open externally.`)
+                useStore.getState().addNotification('error', `Save failed: ${result.error}`)
               } else {
-                useStore.getState().addNotification('success', 'Project saved successfully')
+                useStore.getState().addNotification('success', 'Saved')
               }
             }
           }}
-          title="Save Project"
-          desc="Save current progress"
-          size={16}
+          title="Save"
         />
-      </div>
+      </ToolGroup>
 
-      {/* Utilities Group */}
-      <div className="flex items-center gap-0.5 p-1 rounded-lg border shadow-sm" style={{ background: 'var(--color-notion-sidebar)', borderColor: 'var(--color-notion-border)' }}>
-        <IconButton
-          icon={Search}
-          onClick={toggleSearchSidebar}
-          title="Project Search"
-          desc="Find in all files (Ctrl+Shift+F)"
-          size={16}
-        />
-        <IconButton
-          icon={FileText}
-          onClick={openFileSearch}
-          title="Quick Open"
-          desc="Search all files (Ctrl+P)"
-          size={16}
-        />
-        <div className="w-px h-4 mx-1" style={{ background: 'var(--color-notion-border)' }} />
-        <IconButton
-          icon={Palette}
-          onClick={openThemeModal}
-          title="Change Theme"
-          desc="Switch light/dark mode"
-          size={16}
-        />
-        <IconButton
-          icon={Settings}
-          onClick={() => { }}
-          title="Settings"
-          desc="App configuration"
-          size={16}
-        />
-      </div>
+      <ToolGroup>
+        <IconButton icon={Search} onClick={toggleSearchSidebar} isActive={isSearchSidebarOpen} title="Project Search" desc="Ctrl+Shift+F" />
+        <IconButton icon={FileText} onClick={openFileSearch} title="Quick Open" desc="Ctrl+P" />
+        <InlineDivider />
+        <IconButton icon={Palette} onClick={openThemeModal} title="Theme" />
+        <IconButton icon={Settings} onClick={() => { }} title="Settings" />
+      </ToolGroup>
 
-      <Divider />
+      <GroupDivider />
 
-      {/* Import / Export Group */}
-      <div className="flex items-center gap-0.5 p-1 rounded-lg border shadow-sm" style={{ background: 'var(--color-notion-sidebar)', borderColor: 'var(--color-notion-border)' }}>
-        <LabeledButton
-          icon={Download}
-          label="Import"
-          onClick={openImportModal}
-          title="Import"
-          desc="Import from Drive"
-        />
-        <LabeledButton
-          icon={Upload}
-          label="Export"
-          onClick={openExportModal}
-          title="Export"
-          desc="Convert to PDF/Word"
-        />
-      </div>
+      <ToolGroup>
+        <LabeledButton icon={Download} label="Import" onClick={openImportModal} title="Import" />
+        <InlineDivider />
+        <LabeledButton icon={Upload} label="Export" onClick={openExportModal} title="Export" desc="PDF, Word" />
+      </ToolGroup>
 
-      {/* Cloud Sync Group */}
-      <div className="flex items-center gap-1 p-1 rounded-lg border shadow-sm" style={{ background: 'var(--color-notion-sidebar)', borderColor: 'var(--color-notion-border)' }}>
+      <ToolGroup>
         <LabeledButton
           icon={isAuth ? (syncStatus === 'syncing' ? RefreshCw : Cloud) : CloudOff}
-          label={isAuth ? (syncStatus === 'syncing' ? "Syncing..." : "Cloud Sync") : "Connect Drive"}
+          label={isAuth ? (syncStatus === 'syncing' ? 'Syncing…' : 'Sync') : 'Connect'}
           onClick={handleCloudSync}
-          className={syncStatus === 'syncing' ? "animate-spin-slow" : ""}
-          title={isAuth ? "Sync Now" : "Connect Google Drive"}
-          desc={isAuth ? "Push changes to Drive" : "Enable Cloud Sync"}
+          spinning={syncStatus === 'syncing'}
+          title={isAuth ? 'Sync Now' : 'Connect Google Drive'}
         />
-
         {isAuth && (
           <>
-            <div className="w-px h-4 mx-1" style={{ background: 'var(--color-notion-border)' }} />
-            <IconButton
-              icon={LogOut}
-              onClick={handleLogout}
-              title="Disconnect Drive"
-              desc="Log out of Google Drive"
-              size={16}
-            />
+            <InlineDivider />
+            <div className="px-1 flex items-center">
+              <span className={`
+                w-[6px] h-[6px] rounded-full flex-shrink-0
+                ${syncStatus === 'success'
+                  ? 'bg-emerald-400 dark:bg-emerald-500'
+                  : syncStatus === 'error'
+                    ? 'bg-red-400 dark:bg-red-500'
+                    : syncStatus === 'syncing'
+                      ? 'bg-blue-400 dark:bg-blue-500 animate-pulse'
+                      : 'bg-stone-300 dark:bg-stone-600'
+                }
+              `} />
+            </div>
+            <IconButton icon={LogOut} onClick={handleLogout} title="Disconnect" />
           </>
         )}
-      </div>
+      </ToolGroup>
     </div>
   )
 
-
-
-  // TOOLS TAB - Typewriter mode and other tools
+  /* ─── Tab: Tools ─────────────────────────────────────────────── */
   const renderToolsTab = () => (
     <div className="flex items-center gap-2 flex-wrap">
-      <ModeButton
-        icon={PenLine}
-        label="Typewriter"
-        onClick={toggleTypewriterMode}
-        isActive={isTypewriterMode}
-        title="Typewriter Mode"
-        desc="Keeps cursor centered"
-      />
-      <ModeButton
-        icon={SpellCheck}
-        label="Spelling"
-        onClick={toggleSpellCheckSidebar}
-        isActive={isSpellCheckSidebarOpen}
-        title="Spell Check"
-        desc="Check for spelling errors"
-      />
-      <ModeButton
-        icon={BookOpen}
-        label="Grammar"
-        onClick={toggleGrammarSidebar}
-        isActive={isGrammarSidebarOpen}
-        title="Grammar & Style"
-        desc="Check grammar and style"
-      />
-      <Divider />
-      <LabeledButton
-        icon={Eye}
-        label="Statistics"
-        onClick={() => setIsStatsModalOpen(true)}
-        title="Statistics"
-        desc="Word count & more"
-      />
-      <LabeledButton
-        icon={Keyboard}
-        label="Shortcuts"
-        onClick={toggleShortcutsModal}
-        title="Shortcuts"
-        desc="Keyboard cheatsheet"
-      />
-      <Divider />
-      {/* <LabeledButton
-        icon={Map}
-        label="World Map"
-        onClick={toggleWorldMap}
-        title="World Map Generator"
-        desc="Build your fantasy world"
-      /> */}
+      {/* Writing Modes */}
+      <ToolGroup>
+        <ModeButton icon={Crosshair} label="Focus" onClick={toggleFocusMode} isActive={isFocusMode} title="Focus Mode" desc="Dim surrounding text" />
+        <InlineDivider />
+        <ModeButton icon={PenLine} label="Typewriter" onClick={toggleTypewriterMode} isActive={isTypewriterMode} title="Typewriter Mode" desc="Keeps cursor centered" />
+      </ToolGroup>
 
+      <GroupDivider />
+
+      {/* Proofing */}
+      <ToolGroup>
+        <ModeButton icon={SpellCheck} label="Spelling" onClick={toggleSpellCheckSidebar} isActive={isSpellCheckSidebarOpen} title="Spell Check" />
+        <ModeButton icon={BookOpen} label="Grammar" onClick={toggleGrammarSidebar} isActive={isGrammarSidebarOpen} title="Grammar & Style" />
+      </ToolGroup>
+
+      <GroupDivider />
+
+      {/* Info & Help */}
+      <ToolGroup>
+        <LabeledButton icon={Eye} label="Statistics" onClick={() => setIsStatsModalOpen(true)} title="Writing Statistics" desc="Word count & trends" />
+        <InlineDivider />
+        <LabeledButton icon={Keyboard} label="Shortcuts" onClick={toggleShortcutsModal} title="Keyboard Shortcuts" />
+      </ToolGroup>
     </div>
   )
 
-  // EDITOR TAB - Formatting with organized layout
+  /* ─── Tab: Editor (ribbon layout) ────────────────────────────── */
   const renderEditorTab = () => (
-    <div className="flex items-center gap-2 flex-wrap w-full px-1">
-      {/* History */}
-      {/* History */}
-      <div className="flex items-center gap-0.5 p-1 rounded-lg border shadow-sm" style={{ background: 'var(--color-notion-sidebar)', borderColor: 'var(--color-notion-border)' }}>
-        <IconButton
-          icon={Undo}
-          onClick={() => editor?.chain().focus().undo().run()}
-          isDisabled={!editor?.can().undo()}
-          title="Undo"
-          size={16}
-        />
-        <IconButton
-          icon={Redo}
-          onClick={() => editor?.chain().focus().redo().run()}
-          isDisabled={!editor?.can().redo()}
-          title="Redo"
-          size={16}
-        />
-        <div className="w-px h-4 mx-1" style={{ background: 'var(--color-notion-border)' }} />
+    <div className="flex items-start gap-2 flex-wrap">
+
+      {/* ── History ── */}
+      <RibbonSection label="History">
+        <IconButton icon={Undo} onClick={() => editor?.chain().focus().undo().run()} isDisabled={!editor?.can().undo()} title="Undo" desc="Ctrl+Z" />
+        <IconButton icon={Redo} onClick={() => editor?.chain().focus().redo().run()} isDisabled={!editor?.can().redo()} title="Redo" desc="Ctrl+Y" />
+        <InlineDivider />
         <IconButton
           icon={Clock}
           onClick={() => {
@@ -620,250 +558,139 @@ const UnifiedToolbar = ({ editor }) => {
             toggleSnapshotSidebar()
           }}
           isActive={isSnapshotSidebarOpen || !!activeSnapshot}
-          title="Version History"
-          size={16}
+          title="Versions"
         />
         <IconButton
           icon={Search}
           onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', altKey: true }))}
-          title="Find in Document (Alt+F)"
-          size={16}
+          title="Find"
+          desc="Alt+F"
         />
-      </div>
+      </RibbonSection>
 
-      {/* Typography Group */}
-      <div className="flex items-center gap-1 p-1 rounded-lg border shadow-sm" style={{ background: 'var(--color-notion-sidebar)', borderColor: 'var(--color-notion-border)' }}>
-        <SearchableDropdown
-          value={fontFamily}
-          options={FONT_FAMILIES}
-          onChange={applyFontFamily}
-          width="w-32"
-          placeholder="Font..."
-          renderOption={(opt) => <span style={{ fontFamily: opt.value }}>{opt.label}</span>}
-          renderValue={(opt) => <span style={{ fontFamily: opt?.value }}>{opt?.label}</span>}
-        />
-        <SearchableDropdown
-          value={fontSize}
-          options={FONT_SIZES}
-          onChange={applyFontSize}
-          width="w-16"
-          placeholder="Size"
-          allowCustom
-        />
-        <div className="w-px h-4 mx-1" style={{ background: 'var(--color-notion-border)' }} />
-        <IconButton
-          icon={Heading1}
-          onClick={() => editor?.chain().focus().toggleHeading({ level: 1 }).run()}
-          isActive={editor?.isActive('heading', { level: 1 })}
-          title="H1"
-          size={16}
-        />
-        <IconButton
-          icon={Heading2}
-          onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
-          isActive={editor?.isActive('heading', { level: 2 })}
-          title="H2"
-          size={16}
-        />
-        <IconButton
-          icon={Heading3}
-          onClick={() => editor?.chain().focus().toggleHeading({ level: 3 }).run()}
-          isActive={editor?.isActive('heading', { level: 3 })}
-          title="H3"
-          size={16}
-        />
-      </div>
+      {/* ── Font ── */}
+      <RibbonSection label="Font">
+        <div className="px-0.5 flex items-center">
+          <SearchableDropdown
+            value={fontFamily}
+            options={FONT_FAMILIES}
+            onChange={applyFontFamily}
+            width="w-[124px]"
+            placeholder="Font…"
+            renderOption={(opt) => (
+              <span style={{ fontFamily: opt.value }} className="text-[12px]">{opt.label}</span>
+            )}
+            renderValue={(opt) => (
+              <span style={{ fontFamily: opt?.value }} className="text-[12px] truncate">{opt?.label}</span>
+            )}
+          />
+        </div>
+        <div className="px-0.5 flex items-center">
+          <SearchableDropdown
+            value={fontSize}
+            options={FONT_SIZES}
+            onChange={applyFontSize}
+            width="w-[54px]"
+            placeholder="—"
+            allowCustom
+          />
+        </div>
+        <InlineDivider />
+        <IconButton icon={Heading1} onClick={() => editor?.chain().focus().toggleHeading({ level: 1 }).run()} isActive={editor?.isActive('heading', { level: 1 })} title="Heading 1" />
+        <IconButton icon={Heading2} onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()} isActive={editor?.isActive('heading', { level: 2 })} title="Heading 2" />
+        <IconButton icon={Heading3} onClick={() => editor?.chain().focus().toggleHeading({ level: 3 }).run()} isActive={editor?.isActive('heading', { level: 3 })} title="Heading 3" />
+      </RibbonSection>
 
-      {/* Formatting Group */}
-      <div className="flex items-center gap-0.5 p-1 rounded-lg border shadow-sm" style={{ background: 'var(--color-notion-sidebar)', borderColor: 'var(--color-notion-border)' }}>
-        <IconButton
-          icon={Bold}
-          onClick={() => editor?.chain().focus().toggleBold().run()}
-          isActive={editor?.isActive('bold')}
-          title="Bold"
-          size={16}
-        />
-        <IconButton
-          icon={Italic}
-          onClick={() => editor?.chain().focus().toggleItalic().run()}
-          isActive={editor?.isActive('italic')}
-          title="Italic"
-          size={16}
-        />
-        <IconButton
-          icon={Underline}
-          onClick={() => editor?.chain().focus().toggleUnderline().run()}
-          isActive={editor?.isActive('underline')}
-          title="Underline"
-          size={16}
-        />
-        <IconButton
-          icon={Strikethrough}
-          onClick={() => editor?.chain().focus().toggleStrike().run()}
-          isActive={editor?.isActive('strike')}
-          title="Strike"
-          size={16}
-        />
-      </div>
+      {/* ── Format ── */}
+      <RibbonSection label="Format">
+        <IconButton icon={Bold} onClick={() => editor?.chain().focus().toggleBold().run()} isActive={editor?.isActive('bold')} title="Bold" desc="Ctrl+B" />
+        <IconButton icon={Italic} onClick={() => editor?.chain().focus().toggleItalic().run()} isActive={editor?.isActive('italic')} title="Italic" desc="Ctrl+I" />
+        <IconButton icon={Underline} onClick={() => editor?.chain().focus().toggleUnderline().run()} isActive={editor?.isActive('underline')} title="Underline" desc="Ctrl+U" />
+        <IconButton icon={Strikethrough} onClick={() => editor?.chain().focus().toggleStrike().run()} isActive={editor?.isActive('strike')} title="Strikethrough" />
+      </RibbonSection>
 
-      {/* Paragraph Group */}
-      <div className="flex items-center gap-0.5 p-1 rounded-lg border shadow-sm" style={{ background: 'var(--color-notion-sidebar)', borderColor: 'var(--color-notion-border)' }}>
-        <IconButton
-          icon={AlignLeft}
-          onClick={() => editor?.chain().focus().setTextAlign('left').run()}
-          isActive={editor?.isActive({ textAlign: 'left' })}
-          title="Left"
-          size={16}
-        />
-        <IconButton
-          icon={AlignCenter}
-          onClick={() => editor?.chain().focus().setTextAlign('center').run()}
-          isActive={editor?.isActive({ textAlign: 'center' })}
-          title="Center"
-          size={16}
-        />
-        <IconButton
-          icon={AlignRight}
-          onClick={() => editor?.chain().focus().setTextAlign('right').run()}
-          isActive={editor?.isActive({ textAlign: 'right' })}
-          title="Right"
-          size={16}
-        />
-        <div className="w-px h-4 mx-1" style={{ background: 'var(--color-notion-border)' }} />
-        <IconButton
-          icon={List}
-          onClick={() => editor?.chain().focus().toggleBulletList().run()}
-          isActive={editor?.isActive('bulletList')}
-          title="Bullet List"
-          size={16}
-        />
-        <IconButton
-          icon={ListOrdered}
-          onClick={() => editor?.chain().focus().toggleOrderedList().run()}
-          isActive={editor?.isActive('orderedList')}
-          title="Ordered List"
-          size={16}
-        />
-        <IconButton
-          icon={TextQuote}
-          onClick={() => editor?.chain().focus().toggleBlockquote().run()}
-          isActive={editor?.isActive('blockquote')}
-          title="Block Quote" // Now using TextQuote icon
-          size={16}
-        />
+      {/* ── Paragraph ── */}
+      <RibbonSection label="Paragraph">
+        <IconButton icon={AlignLeft} onClick={() => editor?.chain().focus().setTextAlign('left').run()} isActive={editor?.isActive({ textAlign: 'left' })} title="Align Left" />
+        <IconButton icon={AlignCenter} onClick={() => editor?.chain().focus().setTextAlign('center').run()} isActive={editor?.isActive({ textAlign: 'center' })} title="Center" />
+        <IconButton icon={AlignRight} onClick={() => editor?.chain().focus().setTextAlign('right').run()} isActive={editor?.isActive({ textAlign: 'right' })} title="Align Right" />
+        <InlineDivider />
+        <IconButton icon={List} onClick={() => editor?.chain().focus().toggleBulletList().run()} isActive={editor?.isActive('bulletList')} title="Bullet List" />
+        <IconButton icon={ListOrdered} onClick={() => editor?.chain().focus().toggleOrderedList().run()} isActive={editor?.isActive('orderedList')} title="Numbered List" />
+        <InlineDivider />
+        <IconButton icon={TextQuote} onClick={() => editor?.chain().focus().toggleBlockquote().run()} isActive={editor?.isActive('blockquote')} title="Block Quote" />
         <IconButton
           icon={Quote}
           onClick={() => {
             const { from, to } = editor.state.selection
             const text = editor.state.doc.textBetween(from, to)
-            editor.chain().focus().insertContent(`“${text}”`).run()
+            editor.chain().focus().insertContent(`\u201C${text}\u201D`).run()
           }}
-          title="Simple Quote" // Now using Quote icon
-          size={16}
+          title="Smart Quotes"
         />
-      </div>
+      </RibbonSection>
 
-      {/* Inserts Group */}
-      <div className="flex items-center gap-0.5 p-1 rounded-lg border shadow-sm" style={{ background: 'var(--color-notion-sidebar)', borderColor: 'var(--color-notion-border)' }}>
-        <IconButton
-          icon={LinkIcon}
-          onClick={() => setShowLinkModal(true)}
-          isActive={editor?.isActive('link')}
-          title="Link"
-          size={16}
-        />
-        <IconButton
-          icon={ImageIcon}
-          onClick={() => fileInputRef.current?.click()}
-          title="Image"
-          size={16}
-        />
+      {/* ── Insert ── */}
+      <RibbonSection label="Insert">
+        <IconButton icon={LinkIcon} onClick={() => setShowLinkModal(true)} isActive={editor?.isActive('link')} title="Link" desc="Ctrl+K" />
+        <IconButton icon={ImageIcon} onClick={() => fileInputRef.current?.click()} title="Image" />
         <IconButton
           icon={Table}
-          onClick={() =>
-            editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
-          }
+          onClick={() => editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
           title="Table"
-          size={16}
         />
-        <IconButton
-          icon={Minus}
-          onClick={() => editor?.chain().focus().setHorizontalRule().run()}
-          title="Divider"
-          size={16}
-        />
-      </div>
+        <IconButton icon={Minus} onClick={() => editor?.chain().focus().setHorizontalRule().run()} title="Divider" />
+      </RibbonSection>
 
-      {/* Focus Mode */}
-      <ModeButton
-        icon={Crosshair}
-        label="Focus"
-        onClick={toggleFocusMode}
-        isActive={isFocusMode}
-        title="Focus Mode"
-      />
-
-      {/* Conditional: Advanced Table Tools (Appears when table selected) */}
+      {/* ── Contextual: Table editing ── */}
       {editor && editor.isActive('table') && (
-        <div className="flex items-center gap-1 p-1 bg-blue-50 dark:bg-blue-900/20 rounded-lg border border-blue-200 dark:border-blue-800 animate-in fade-in slide-in-from-top-2 ml-2">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400 px-1">
+        <div
+          className="flex flex-col items-center gap-0"
+          style={{ animation: 'tableToolsIn 150ms ease-out' }}
+        >
+          <div
+            className="
+              flex items-center gap-[1px]
+              px-[3px] pt-[3px] pb-[1px]
+              rounded-t-lg border border-b-0
+            "
+            style={{
+              background: 'color-mix(in srgb, var(--color-notion-sidebar) 70%, transparent)',
+              borderColor: 'color-mix(in srgb, var(--color-notion-border) 45%, transparent)'
+            }}
+          >
+            <IconButton icon={ArrowUp} onClick={() => editor.chain().focus().addRowBefore().run()} title="Row Above" />
+            <IconButton icon={ArrowDown} onClick={() => editor.chain().focus().addRowAfter().run()} title="Row Below" />
+            <IconButton icon={Trash2} onClick={() => editor.chain().focus().deleteRow().run()} title="Delete Row" danger />
+            <InlineDivider />
+            <IconButton icon={ArrowLeft} onClick={() => editor.chain().focus().addColumnBefore().run()} title="Col Left" />
+            <IconButton icon={ArrowRight} onClick={() => editor.chain().focus().addColumnAfter().run()} title="Col Right" />
+            <IconButton icon={Trash2} onClick={() => editor.chain().focus().deleteColumn().run()} title="Delete Col" danger />
+            <InlineDivider />
+            <IconButton icon={X} onClick={() => editor.chain().focus().deleteTable().run()} title="Remove Table" danger />
+          </div>
+          <div
+            className="
+              w-full text-center text-[9px] font-semibold uppercase tracking-[0.06em]
+              py-[2px] px-2 rounded-b-lg border border-t-0 select-none
+            "
+            style={{
+              color: 'var(--color-notion-text-dim)',
+              opacity: 0.45,
+              background: 'color-mix(in srgb, var(--color-notion-sidebar) 50%, transparent)',
+              borderColor: 'color-mix(in srgb, var(--color-notion-border) 45%, transparent)'
+            }}
+          >
             Table
-          </span>
-          <IconButton
-            icon={ArrowUp}
-            onClick={() => editor.chain().focus().addRowBefore().run()}
-            title="Add Row Above"
-            size={14}
-          />
-          <IconButton
-            icon={ArrowDown}
-            onClick={() => editor.chain().focus().addRowAfter().run()}
-            title="Add Row Below"
-            size={14}
-          />
-          <IconButton
-            icon={Trash2}
-            onClick={() => editor.chain().focus().deleteRow().run()}
-            title="Delete Row"
-            size={14}
-            className="text-red-500 hover:bg-red-50 dark:hover:bg-red-900/50"
-          />
-          <div className="w-px h-4 bg-blue-200 dark:bg-blue-700 mx-0.5" />
-          <IconButton
-            icon={ArrowLeft}
-            onClick={() => editor.chain().focus().addColumnBefore().run()}
-            title="Add Col Left"
-            size={14}
-          />
-          <IconButton
-            icon={ArrowRight}
-            onClick={() => editor.chain().focus().addColumnAfter().run()}
-            title="Add Col Right"
-            size={14}
-          />
-          <IconButton
-            icon={Trash2}
-            onClick={() => editor.chain().focus().deleteColumn().run()}
-            title="Delete Col"
-            size={14}
-            className="text-red-500 hover:bg-red-50 dark:hover:bg-red-900/50"
-          />
-          <div className="w-px h-4 bg-blue-200 dark:bg-blue-700 mx-0.5" />
-          <IconButton
-            icon={Trash2}
-            onClick={() => editor.chain().focus().deleteTable().run()}
-            title="Delete Table"
-            size={14}
-            className="text-red-600 hover:bg-red-100 dark:hover:bg-red-900/50"
-          />
+          </div>
         </div>
       )}
     </div>
   )
 
+  /* ─── Render ─────────────────────────────────────────────────── */
   return (
     <>
-      {/* Hidden File Input for Images */}
       <input
         type="file"
         ref={fileInputRef}
@@ -872,33 +699,59 @@ const UnifiedToolbar = ({ editor }) => {
         accept="image/*"
       />
 
-      <div className="sticky top-0 z-50 border-b"
+      <div
+        className="sticky top-0 z-50 flex-shrink-0"
         style={{
           background: 'var(--color-notion-bg)',
-          borderColor: 'var(--color-notion-border)'
+          borderBottom: '1px solid var(--color-notion-border)'
         }}
       >
-        {/* Tab Bar */}
-        <div className="flex items-center px-4 py-2 border-b gap-1" style={{ borderColor: 'var(--color-notion-border)' }}>
-          {TABS.map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors cursor-pointer`}
-              style={{
-                background: activeTab === tab.id ? 'var(--color-notion-hover)' : 'transparent',
-                color: activeTab === tab.id ? 'var(--color-notion-text)' : 'var(--color-notion-text-dim)'
-              }}
-              onMouseEnter={(e) => { if (activeTab !== tab.id) { e.currentTarget.style.color = 'var(--color-notion-text)'; e.currentTarget.style.background = 'var(--color-notion-hover)'; } }}
-              onMouseLeave={(e) => { if (activeTab !== tab.id) { e.currentTarget.style.color = 'var(--color-notion-text-dim)'; e.currentTarget.style.background = 'transparent'; } }}
-            >
-              {tab.label}
-            </button>
-          ))}
+        {/* Tab bar */}
+        <div
+          className="flex items-center px-4 py-1.5 gap-1"
+          style={{ borderBottom: '1px solid var(--color-notion-border)' }}
+        >
+          <div className="
+            inline-flex items-center gap-[2px]
+            p-[3px] rounded-lg
+            bg-stone-50 dark:bg-stone-800/40
+            border border-stone-100/80 dark:border-stone-800/60
+          ">
+            {TABS.map((tab) => {
+              const isActive = activeTab === tab.id
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`
+                    px-3 py-1 rounded-md
+                    text-[11px] font-semibold
+                    cursor-pointer
+                    transition-all duration-200 ease-out
+                    outline-none
+                    ${isActive ? 'shadow-sm' : ''}
+                  `}
+                  style={{
+                    background: isActive ? 'var(--color-notion-bg)' : 'transparent',
+                    color: isActive ? 'var(--color-notion-text)' : 'var(--color-notion-text-dim)',
+                    ...(isActive ? { boxShadow: '0 1px 3px rgba(0,0,0,0.06)' } : {})
+                  }}
+                  onMouseEnter={(e) => {
+                    if (!isActive) e.currentTarget.style.color = 'var(--color-notion-text)'
+                  }}
+                  onMouseLeave={(e) => {
+                    if (!isActive) e.currentTarget.style.color = 'var(--color-notion-text-dim)'
+                  }}
+                >
+                  {tab.label}
+                </button>
+              )
+            })}
+          </div>
         </div>
 
-        {/* Active Tab Content - overflow-visible to allow dropdowns to show */}
-        <div className="px-4 py-2 overflow-visible">
+        {/* Tab content */}
+        <div className="px-3 py-1.5 overflow-visible flex items-start">
           {activeTab === 'project' && renderProjectTab()}
           {activeTab === 'tools' && renderToolsTab()}
           {activeTab === 'editor' && renderEditorTab()}
@@ -912,6 +765,13 @@ const UnifiedToolbar = ({ editor }) => {
       />
       <ImportProjectModal />
       <WritingStatsModal isOpen={isStatsModalOpen} onClose={() => setIsStatsModalOpen(false)} />
+
+      <style>{`
+        @keyframes tableToolsIn {
+          from { opacity: 0; transform: translateY(-2px) scale(0.98); }
+          to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+      `}</style>
     </>
   )
 }

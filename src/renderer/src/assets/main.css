@@ -363,3 +363,13 @@ button {
   text-decoration-color: #f87171;
   /* red-400 */
 }
+
+/* --- Editor Typography Refinement --- */
+.ProseMirror p {
+  line-height: 1.5 !important;
+  margin-bottom: 1.25em !important;
+}
+
+.ProseMirror p:last-child {
+  margin-bottom: 0 !important;
+}

@@ -272,13 +272,53 @@ const GrammarRow = memo(({
 
 /* ─── Grammar Sidebar ──────────────────────────────────────────── */
 const GrammarSidebar = () => {
-    const isGrammarSidebarOpen = useStore(useCallback((s) => s.isGrammarSidebarOpen, []))
-    const closeGrammarSidebar = useStore(useCallback((s) => s.closeGrammarSidebar, []))
-    const activeTabId = useStore(useCallback((s) => s.activeTabId, []))
+    const {
+        isGrammarSidebarOpen,
+        closeGrammarSidebar,
+        activeTabId,
+        rightSidebarWidth,
+        setRightSidebarWidth,
+        windowWidth
+    } = useStore()
 
     const [fullText, setFullText] = useState('')
     const [issues, setIssues] = useState([])
     const [isLoading, setIsLoading] = useState(true)
+
+    const [isResizing, setIsResizing] = useState(false)
+    const sidebarRef = useRef(null)
+    const isOverlayMode = windowWidth < 900
+
+    // --- Resizing ---
+    const startResizing = useCallback((e) => {
+        e.preventDefault()
+        setIsResizing(true)
+    }, [])
+
+    const stopResizing = useCallback(() => {
+        setIsResizing(false)
+    }, [])
+
+    const resize = useCallback(
+        (e) => {
+            if (isResizing && sidebarRef.current) {
+                const newWidth = window.innerWidth - e.clientX
+                if (newWidth >= 280 && newWidth <= 600) setRightSidebarWidth(newWidth)
+            }
+        },
+        [isResizing, setRightSidebarWidth]
+    )
+
+    useEffect(() => {
+        if (isResizing) {
+            window.addEventListener('mousemove', resize)
+            window.addEventListener('mouseup', stopResizing)
+        }
+        return () => {
+            window.removeEventListener('mousemove', resize)
+            window.removeEventListener('mouseup', stopResizing)
+        }
+    }, [isResizing, resize, stopResizing])
 
     useEffect(() => {
         const handleResults = (e) => {
@@ -338,8 +378,8 @@ const GrammarSidebar = () => {
 
     useEffect(() => {
         const updateHeight = () => {
-            if (containerRef.current) {
-                const container = containerRef.current
+            if (sidebarRef.current) {
+                const container = sidebarRef.current
                 const header = container.querySelector('[data-grammar-header]')
                 const footer = container.querySelector('[data-grammar-footer]')
                 const headerH = header?.offsetHeight || 0
@@ -350,9 +390,10 @@ const GrammarSidebar = () => {
         }
         updateHeight()
         const ro = new ResizeObserver(updateHeight)
-        if (containerRef.current) ro.observe(containerRef.current)
+        if (sidebarRef.current) ro.observe(sidebarRef.current)
         return () => ro.disconnect()
     }, [issueCount, issues.length])
+
 
     const getRowHeight = useCallback(
         (index) => {
@@ -393,13 +434,37 @@ const GrammarSidebar = () => {
 
     return (
         <div
-            ref={containerRef}
-            className="w-80 h-full flex flex-col border-l"
+            ref={sidebarRef}
+            className="h-full flex flex-col border-l relative"
             style={{
+                width: isOverlayMode ? 320 : rightSidebarWidth,
+                ...(isOverlayMode ? { position: 'fixed', right: 0, top: '32px', height: 'calc(100vh - 32px)', zIndex: 50 } : {}),
                 background: 'var(--color-notion-sidebar)',
                 borderLeftColor: 'var(--color-notion-border)'
             }}
         >
+            {/* Resize Handle */}
+            {!isOverlayMode && (
+                <div
+                    onMouseDown={startResizing}
+                    className={`
+                        absolute top-0 left-0 w-[5px] h-full cursor-col-resize z-10
+                        flex items-center justify-center
+                        group/resize transition-colors duration-150
+                        ${isResizing ? 'bg-blue-500/40' : 'hover:bg-blue-500/20'}
+                    `}
+                >
+                    <div
+                        className={`
+                            w-[3px] h-8 rounded-full transition-all duration-200
+                            ${isResizing
+                                ? 'bg-blue-500/60 scale-y-100'
+                                : 'bg-transparent group-hover/resize:bg-blue-400/40 scale-y-75 group-hover/resize:scale-y-100'
+                            }
+                        `}
+                    />
+                </div>
+            )}
             {/* ── Header ── */}
             <div data-grammar-header className="shrink-0">
                 <div

@@ -139,8 +139,13 @@ const SpellCheckRow = memo(({
 })
 
 const SpellCheckSidebar = () => {
-    const isSpellCheckSidebarOpen = useStore(useCallback((s) => s.isSpellCheckSidebarOpen, []))
-    const closeSpellCheckSidebar = useStore(useCallback((s) => s.closeSpellCheckSidebar, []))
+    const {
+        isSpellCheckSidebarOpen,
+        closeSpellCheckSidebar,
+        rightSidebarWidth,
+        setRightSidebarWidth,
+        windowWidth
+    } = useStore()
 
     // Subscribe to SpellCheckService (read-only)
     const [errors, setErrors] = useState([])
@@ -150,6 +155,41 @@ const SpellCheckSidebar = () => {
     const [selectedKey, setSelectedKey] = useState(null)
     const [suggestions, setSuggestions] = useState([])
     const [loadingSuggestions, setLoadingSuggestions] = useState(false)
+
+    const [isResizing, setIsResizing] = useState(false)
+    const sidebarRef = useRef(null)
+    const isOverlayMode = windowWidth < 900
+
+    // --- Resizing ---
+    const startResizing = useCallback((e) => {
+        e.preventDefault()
+        setIsResizing(true)
+    }, [])
+
+    const stopResizing = useCallback(() => {
+        setIsResizing(false)
+    }, [])
+
+    const resize = useCallback(
+        (e) => {
+            if (isResizing && sidebarRef.current) {
+                const newWidth = window.innerWidth - e.clientX
+                if (newWidth >= 280 && newWidth <= 600) setRightSidebarWidth(newWidth)
+            }
+        },
+        [isResizing, setRightSidebarWidth]
+    )
+
+    useEffect(() => {
+        if (isResizing) {
+            window.addEventListener('mousemove', resize)
+            window.addEventListener('mouseup', stopResizing)
+        }
+        return () => {
+            window.removeEventListener('mousemove', resize)
+            window.removeEventListener('mouseup', stopResizing)
+        }
+    }, [isResizing, resize, stopResizing])
 
     // Subscribe to service updates
     useEffect(() => {
@@ -254,8 +294,8 @@ const SpellCheckSidebar = () => {
 
     useEffect(() => {
         const updateHeight = () => {
-            if (containerRef.current) {
-                const height = containerRef.current.clientHeight - 92
+            if (sidebarRef.current) {
+                const height = sidebarRef.current.clientHeight - 92
                 setListHeight(Math.max(height, 200))
             }
         }
@@ -317,13 +357,37 @@ const SpellCheckSidebar = () => {
 
     return (
         <div
-            ref={containerRef}
-            className="w-80 h-full flex flex-col border-l shadow-xl shadow-gray-200/50 dark:shadow-black/30"
+            ref={sidebarRef}
+            className="w-80 h-full flex flex-col border-l shadow-xl shadow-gray-200/50 dark:shadow-black/30 relative"
             style={{
+                width: isOverlayMode ? 320 : rightSidebarWidth,
+                ...(isOverlayMode ? { position: 'fixed', right: 0, top: '32px', height: 'calc(100vh - 32px)', zIndex: 50 } : {}),
                 background: 'var(--color-notion-sidebar)',
                 borderLeftColor: 'var(--color-notion-border)'
             }}
         >
+            {/* Resize Handle */}
+            {!isOverlayMode && (
+                <div
+                    onMouseDown={startResizing}
+                    className={`
+                        absolute top-0 left-0 w-[5px] h-full cursor-col-resize z-10
+                        flex items-center justify-center
+                        group/resize transition-colors duration-150
+                        ${isResizing ? 'bg-blue-500/40' : 'hover:bg-blue-500/20'}
+                    `}
+                >
+                    <div
+                        className={`
+                            w-[3px] h-8 rounded-full transition-all duration-200
+                            ${isResizing
+                                ? 'bg-blue-500/60 scale-y-100'
+                                : 'bg-transparent group-hover/resize:bg-blue-400/40 scale-y-75 group-hover/resize:scale-y-100'
+                            }
+                        `}
+                    />
+                </div>
+            )}
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-3 border-b shrink-0" style={{ background: 'var(--color-notion-sidebar)', borderBottomColor: 'var(--color-notion-border)' }}>
                 <div className="flex items-center gap-2">

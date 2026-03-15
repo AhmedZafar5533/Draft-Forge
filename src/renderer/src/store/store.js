@@ -46,6 +46,7 @@ export const useStore = create(
       isSnapshotSidebarOpen: false, // Explicitly false default
       isSpellCheckSidebarOpen: false, // Spell check sidebar
       isGrammarSidebarOpen: false, // Grammar & style sidebar
+      isOutlineSidebarOpen: false, // NEW: Document outline sidebar
 
       lastSidebarState: { isBinderOpen: true, isBibleOpen: true }, // For restoring state
       isPrivacyActive: true,
@@ -75,9 +76,7 @@ export const useStore = create(
 
       // Sidebar widths
       binderWidth: 256,
-      bibleWidth: 320,
-
-      versionHistorySidebarWidth: 320,
+      rightSidebarWidth: 320,
 
       // Cloud Sync State
       syncStatus: 'idle', // idle, syncing, success, error, offline
@@ -172,8 +171,20 @@ export const useStore = create(
           // Mutually exclusive with spell check and grammar
           isSpellCheckSidebarOpen: !state.isSnapshotSidebarOpen ? false : state.isSpellCheckSidebarOpen,
           isGrammarSidebarOpen: !state.isSnapshotSidebarOpen ? false : state.isGrammarSidebarOpen,
-          isSearchSidebarOpen: !state.isSnapshotSidebarOpen ? false : state.isSearchSidebarOpen
+          isSearchSidebarOpen: !state.isSnapshotSidebarOpen ? false : state.isSearchSidebarOpen,
+          isOutlineSidebarOpen: !state.isSnapshotSidebarOpen ? false : state.isOutlineSidebarOpen
         })),
+
+      // Outline Sidebar Actions
+      toggleOutlineSidebar: () =>
+        set((state) => ({
+          isOutlineSidebarOpen: !state.isOutlineSidebarOpen,
+          isSnapshotSidebarOpen: !state.isOutlineSidebarOpen ? false : state.isSnapshotSidebarOpen,
+          isSpellCheckSidebarOpen: !state.isOutlineSidebarOpen ? false : state.isSpellCheckSidebarOpen,
+          isGrammarSidebarOpen: !state.isOutlineSidebarOpen ? false : state.isGrammarSidebarOpen,
+          isSearchSidebarOpen: !state.isOutlineSidebarOpen ? false : state.isSearchSidebarOpen
+        })),
+      closeOutlineSidebar: () => set({ isOutlineSidebarOpen: false }),
 
       // Spell Check Sidebar Actions
       toggleSpellCheckSidebar: () =>
@@ -182,14 +193,16 @@ export const useStore = create(
           // Mutually exclusive with snapshot and grammar sidebars
           isSnapshotSidebarOpen: !state.isSpellCheckSidebarOpen ? false : state.isSnapshotSidebarOpen,
           isGrammarSidebarOpen: !state.isSpellCheckSidebarOpen ? false : state.isGrammarSidebarOpen,
-          isSearchSidebarOpen: !state.isSpellCheckSidebarOpen ? false : state.isSearchSidebarOpen
+          isSearchSidebarOpen: !state.isSpellCheckSidebarOpen ? false : state.isSearchSidebarOpen,
+          isOutlineSidebarOpen: !state.isSpellCheckSidebarOpen ? false : state.isOutlineSidebarOpen
         })),
       openSpellCheckSidebar: () =>
         set({
           isSpellCheckSidebarOpen: true,
           isSnapshotSidebarOpen: false,
           isGrammarSidebarOpen: false,
-          isSearchSidebarOpen: false
+          isSearchSidebarOpen: false,
+          isOutlineSidebarOpen: false
         }),
       closeSpellCheckSidebar: () =>
         set({ isSpellCheckSidebarOpen: false }),
@@ -201,7 +214,8 @@ export const useStore = create(
           // Mutually exclusive with spell check and snapshot
           isSpellCheckSidebarOpen: !state.isGrammarSidebarOpen ? false : state.isSpellCheckSidebarOpen,
           isSnapshotSidebarOpen: !state.isGrammarSidebarOpen ? false : state.isSnapshotSidebarOpen,
-          isSearchSidebarOpen: !state.isGrammarSidebarOpen ? false : state.isSearchSidebarOpen
+          isSearchSidebarOpen: !state.isGrammarSidebarOpen ? false : state.isSearchSidebarOpen,
+          isOutlineSidebarOpen: !state.isGrammarSidebarOpen ? false : state.isOutlineSidebarOpen
         })),
       closeGrammarSidebar: () =>
         set({ isGrammarSidebarOpen: false }),
@@ -217,7 +231,8 @@ export const useStore = create(
           // Mutually exclusive
           isSpellCheckSidebarOpen: !state.isSearchSidebarOpen ? false : state.isSpellCheckSidebarOpen,
           isSnapshotSidebarOpen: !state.isSearchSidebarOpen ? false : state.isSnapshotSidebarOpen,
-          isGrammarSidebarOpen: !state.isSearchSidebarOpen ? false : state.isGrammarSidebarOpen
+          isGrammarSidebarOpen: !state.isSearchSidebarOpen ? false : state.isGrammarSidebarOpen,
+          isOutlineSidebarOpen: !state.isSearchSidebarOpen ? false : state.isOutlineSidebarOpen
         })),
 
       closeSearchSidebar: () => set({ isSearchSidebarOpen: false }),
@@ -267,9 +282,7 @@ export const useStore = create(
       setFontSize: (size) => set({ fontSize: size }),
       setFontFamily: (family) => set({ fontFamily: family }),
       setBinderWidth: (width) => set({ binderWidth: width }),
-      setBibleWidth: (width) => set({ bibleWidth: width }),
-
-      setVersionHistorySidebarWidth: (width) => set({ versionHistorySidebarWidth: width }),
+      setRightSidebarWidth: (width) => set({ rightSidebarWidth: width }),
 
       // Modal Actions
       openCreateModal: (parentId = 'root') =>
@@ -505,9 +518,7 @@ export const useStore = create(
 
       // Sidebar widths
       binderWidth: 256,
-      bibleWidth: 320,
-
-      versionHistorySidebarWidth: 320,
+      rightSidebarWidth: 320,
 
       // Editor States
       wordCount: 0,
@@ -636,9 +647,7 @@ export const useStore = create(
       setFontSize: (size) => set({ fontSize: size }),
       setFontFamily: (family) => set({ fontFamily: family }),
       setBinderWidth: (width) => set({ binderWidth: width }),
-      setBibleWidth: (width) => set({ bibleWidth: width }),
-
-      setVersionHistorySidebarWidth: (width) => set({ versionHistorySidebarWidth: width }),
+      setRightSidebarWidth: (width) => set({ rightSidebarWidth: width }),
 
       // Modal Actions
       openCreateModal: (parentId = 'root') =>

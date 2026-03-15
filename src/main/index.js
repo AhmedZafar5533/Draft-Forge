@@ -282,6 +282,12 @@ function registerIPCHandlers() {
     return await incrementSessionCount(currentProjectPath)
   })
 
+  safeHandle('stats:clear', async () => {
+    if (!currentProjectPath) return
+    const { clearWritingStats } = await import('./writingStatsStore.js')
+    return await clearWritingStats(currentProjectPath)
+  })
+
   // Create new project
   safeHandle('project:create', async (event, { path, name }) => {
     const result = fileManager.createProject(path, name)
