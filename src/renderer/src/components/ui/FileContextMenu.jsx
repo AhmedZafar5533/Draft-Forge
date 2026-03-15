@@ -8,6 +8,7 @@ const FileContextMenu = ({ position, itemId, onClose }) => {
 
   const item = items[itemId]
   const isFolder = item?.type === 'folder'
+  const isFile = item?.type === 'file'
 
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -49,6 +50,22 @@ const FileContextMenu = ({ position, itemId, onClose }) => {
           >
             <FolderPlus size={14} />
             New Folder
+          </button>
+          <div className="h-px bg-gray-100 dark:bg-neutral-700 my-1" />
+        </>
+      )}
+
+      {isFile && (
+        <>
+          <button
+            onClick={() => {
+              setCreationState(itemId, 'note')
+              onClose()
+            }}
+            className="w-full text-left px-3 py-2 text-sm text-gray-600 dark:text-neutral-300 hover:bg-gray-100 dark:hover:bg-neutral-700 flex items-center gap-2"
+          >
+            <Pencil size={14} />
+            Add Note
           </button>
           <div className="h-px bg-gray-100 dark:bg-neutral-700 my-1" />
         </>

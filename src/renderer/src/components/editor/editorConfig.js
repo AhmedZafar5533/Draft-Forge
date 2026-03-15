@@ -16,9 +16,12 @@ import FocusContext from '../../extensions/FocusContext'
 import ResizableImage from '../../extensions/ResizableImage'
 import { Search } from '../../extensions/Search'
 import { SpellHighlight } from '../../extensions/SpellHighlight'
+import { GrammarHighlight } from '../../extensions/GrammarHighlight'
+import { AutoCapitalize } from '../../extensions/AutoCapitalize'
 
 export const getEditorExtensions = () => [
   StarterKit,
+  AutoCapitalize,
   Typography,
   Underline,
   ResizableImage.configure({ inline: false, allowBase64: true }),
@@ -28,6 +31,7 @@ export const getEditorExtensions = () => [
   FocusContext,
   Search,
   SpellHighlight,
+  GrammarHighlight,
   Link.configure({
     openOnClick: false,
     autolink: true,

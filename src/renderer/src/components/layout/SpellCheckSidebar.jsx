@@ -200,6 +200,12 @@ const SpellCheckSidebar = () => {
             return
         }
         setSelectedKey(key)
+
+        // Navigate editor to this error
+        window.dispatchEvent(new CustomEvent('spellcheck:scrollTo', {
+            detail: { globalStart: error.globalStart, globalEnd: error.globalEnd, word: error.word }
+        }))
+
         setLoadingSuggestions(true)
         setSuggestions([])
         try {

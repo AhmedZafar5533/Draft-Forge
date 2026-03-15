@@ -42,6 +42,7 @@ import {
   Clock,
   SpellCheck,
   BookOpen,
+  Map,
 
   TextQuote, // For Block Quote
   Cloud,
@@ -58,7 +59,7 @@ import ImportProjectModal from '../modals/ImportProjectModal'
 import SearchableDropdown from '../ui/SearchableDropdown'
 import { useStore } from '../../store/store'
 import Tooltip from '../ui/Tooltip'
-
+import WritingStatsModal from '../modals/WritingStatsModal'
 
 import { useProjectStore } from '../../store/projectStore'
 
@@ -171,6 +172,7 @@ const TABS = [
 const UnifiedToolbar = ({ editor }) => {
   const [activeTab, setActiveTab] = useState('editor')
   const [showLinkModal, setShowLinkModal] = useState(false)
+  const [isStatsModalOpen, setIsStatsModalOpen] = useState(false)
   const {
     isFocusMode,
     toggleFocusMode,
@@ -198,7 +200,8 @@ const UnifiedToolbar = ({ editor }) => {
     openExportModal,
 
     openImportModal,
-    openThemeModal
+    openThemeModal,
+    toggleWorldMap
   } = useStore()
 
   // Project store for project management
@@ -356,10 +359,12 @@ const UnifiedToolbar = ({ editor }) => {
     window.api.auth.status().then(setIsAuth)
 
     // Listen for auth success from main process
+    // NOTE: Do NOT auto-sync here — initializeKeys() hasn't finished yet
+    // in the main process when this event fires. The sync is handled
+    // by handleCloudSync after the auth:google IPC call resolves.
     const removeListener = window.electron.ipcRenderer.on('auth:success', (event, profile) => {
       setIsAuth(true)
       addNotification('success', `Successfully authenticated as ${profile.email || 'User'}`)
-      handleCloudSync() // Auto-sync on success
     })
 
     return () => {
@@ -377,8 +382,19 @@ const UnifiedToolbar = ({ editor }) => {
       const result = await window.api.auth.google()
       if (result.success) {
         setIsAuth(true)
-        // Auto-sync after auth?
-        handleCloudSync()
+        // Auth succeeded and initializeKeys() completed in main process.
+        // Directly sync here instead of recursively calling handleCloudSync,
+        // which would see stale isAuth=false and re-trigger authentication.
+        setSyncStatus('syncing')
+        const syncResult = await window.api.sync.now()
+        if (syncResult.status === 'success') {
+          setSyncStatus('success')
+          addNotification('success', 'Project synced to Google Drive')
+        } else {
+          setSyncStatus('error')
+          addNotification('error', `Sync failed: ${syncResult.message}`)
+        }
+        setTimeout(() => setSyncStatus('idle'), 3000)
       }
     } else {
 
@@ -405,166 +421,119 @@ const UnifiedToolbar = ({ editor }) => {
 
   // PROJECT TAB - Project management + file creation
   const renderProjectTab = () => (
-    <div className="flex items-center gap-1 flex-wrap">
-      {/* Project Actions */}
-      <LabeledButton
-        icon={FolderInput}
-        label="New Project"
-        onClick={useStore.getState().openCreateProjectModal}
-        title="New Project"
-        desc="Create a new project (Ctrl+Shift+N)"
-      />
-
-      <LabeledButton
-        icon={FolderOpen}
-        label="Open"
-        onClick={openProjectWithDialog}
-        title="Open Project"
-        desc="Load existing work"
-      />
-      <LabeledButton
-        icon={Save}
-        label="Save"
-        onClick={async () => {
-          if (isProjectLoaded) {
-            const result = await window.api.project.save()
-            if (result && !result.success) {
-              useStore.getState().addNotification('error', `Save failed: ${result.error}. Please check if files are open externally.`)
-            } else {
-              useStore.getState().addNotification('success', 'Project saved successfully')
+    <div className="flex items-center gap-2 flex-wrap w-full px-1">
+      {/* Project Group */}
+      <div className="flex items-center gap-0.5 p-1 rounded-lg border shadow-sm" style={{ background: 'var(--color-notion-sidebar)', borderColor: 'var(--color-notion-border)' }}>
+        <IconButton
+          icon={FolderInput}
+          onClick={useStore.getState().openCreateProjectModal}
+          title="New Project"
+          desc="Create a new project (Ctrl+Shift+N)"
+          size={16}
+        />
+        <IconButton
+          icon={FolderOpen}
+          onClick={openProjectWithDialog}
+          title="Open Project"
+          desc="Load existing work"
+          size={16}
+        />
+        <IconButton
+          icon={Save}
+          onClick={async () => {
+            if (isProjectLoaded) {
+              const result = await window.api.project.save()
+              if (result && !result.success) {
+                useStore.getState().addNotification('error', `Save failed: ${result.error}. Please check if files are open externally.`)
+              } else {
+                useStore.getState().addNotification('success', 'Project saved successfully')
+              }
             }
-          }
-        }}
-        title="Save"
-        desc="Save current progress"
-      />
-      <Divider />
+          }}
+          title="Save Project"
+          desc="Save current progress"
+          size={16}
+        />
+      </div>
 
-      {/* File Creation - conditional based on selected item type */}
-      {(() => {
-        // Context-aware creation logic
-        const selectedItem = selectedItemId ? items[selectedItemId] : null
-        const selectedType = selectedItem?.type
-        let targetParentId = selectedItemId || 'root'
-
-        // If a file is selected, we want to create:
-        // - Files/Folders as siblings (same parent)
-        // - Notes as children (attached to file)
-        if (selectedType === 'file' && selectedItem?.parent) {
-          targetParentId = selectedItem.parent
-        }
-
-        // Always allow creating items if we are in a valid context
-        return (
-          <>
-            <LabeledButton
-              icon={FilePlus}
-              label="File"
-              onClick={() => setCreationState(targetParentId, 'file')}
-              title="New File"
-              desc="Create a new document"
-            />
-            <LabeledButton
-              icon={FolderPlus}
-              label="Folder"
-              onClick={() => setCreationState(targetParentId, 'folder')}
-              title="New Folder"
-              desc="Create a new folder"
-            />
-            <LabeledButton
-              icon={StickyNote}
-              label="Note"
-              onClick={() => {
-                // For Note: If File Selected -> Attach to File. Otherwise -> Attach to current target (Folder/Root)
-                const noteParent = (selectedType === 'file') ? selectedItemId : targetParentId
-                setCreationState(noteParent, 'note')
-              }}
-              title="New Note"
-              desc="Create a quick note"
-            />
-          </>
-        )
-      })()}
-      <Divider />
-
-      {/* Utilities */}
-
-      <LabeledButton
-        icon={Search}
-        label="Search All"
-        onClick={toggleSearchSidebar}
-        title="Project Search"
-        desc="Find in all files (Ctrl+Shift+F)"
-      />
-      <LabeledButton
-        icon={FileText}
-        label="Go to File"
-        onClick={openFileSearch}
-        title="Quick Open"
-        desc="Search all files (Ctrl+P)"
-      />
-      <LabeledButton
-        icon={Settings}
-        label="Settings"
-        onClick={() => { }}
-        title="Settings"
-        desc="App configuration"
-      />
-      <LabeledButton
-        icon={Upload}
-        label="Export"
-        onClick={openExportModal}
-        title="Export"
-        desc="Convert to PDF/Word"
-      />
-      <div className="w-px h-6 mx-1 self-center" style={{ background: 'var(--color-notion-border)' }} />
-
-      <LabeledButton
-        icon={isAuth ? (syncStatus === 'syncing' ? RefreshCw : Cloud) : CloudOff}
-        label={isAuth ? (syncStatus === 'syncing' ? "Syncing..." : "Cloud Sync") : "Connect Drive"}
-        onClick={handleCloudSync}
-        className={syncStatus === 'syncing' ? "animate-spin-slow" : ""}
-        title={isAuth ? "Sync Now" : "Connect Google Drive"}
-        desc={isAuth ? "Push changes to Drive" : "Enable Cloud Sync"}
-      />
-
-      {/* Disconnect Button */}
-      {
-        isAuth && (
-          <LabeledButton
-            icon={LogOut}
-            label="Disconnect"
-            onClick={handleLogout}
-            title="Disconnect Drive"
-            desc="Log out of Google Drive"
-          />
-        )
-      }
-
-      {/* Import from Drive */}
-      {
-        isAuth && (
-          <LabeledButton
-            icon={Download}
-            label="Import"
-            onClick={openImportModal}
-            title="Import from Drive"
-            desc="Download a project from Google Drive"
-          />
-        )
-      }
-
-      <Divider />
-      <div className="flex items-center gap-1">
-        <LabeledButton
+      {/* Utilities Group */}
+      <div className="flex items-center gap-0.5 p-1 rounded-lg border shadow-sm" style={{ background: 'var(--color-notion-sidebar)', borderColor: 'var(--color-notion-border)' }}>
+        <IconButton
+          icon={Search}
+          onClick={toggleSearchSidebar}
+          title="Project Search"
+          desc="Find in all files (Ctrl+Shift+F)"
+          size={16}
+        />
+        <IconButton
+          icon={FileText}
+          onClick={openFileSearch}
+          title="Quick Open"
+          desc="Search all files (Ctrl+P)"
+          size={16}
+        />
+        <div className="w-px h-4 mx-1" style={{ background: 'var(--color-notion-border)' }} />
+        <IconButton
           icon={Palette}
-          label="Theme"
           onClick={openThemeModal}
           title="Change Theme"
           desc="Switch light/dark mode"
+          size={16}
+        />
+        <IconButton
+          icon={Settings}
+          onClick={() => { }}
+          title="Settings"
+          desc="App configuration"
+          size={16}
         />
       </div>
-    </div >
+
+      <Divider />
+
+      {/* Import / Export Group */}
+      <div className="flex items-center gap-0.5 p-1 rounded-lg border shadow-sm" style={{ background: 'var(--color-notion-sidebar)', borderColor: 'var(--color-notion-border)' }}>
+        <LabeledButton
+          icon={Download}
+          label="Import"
+          onClick={openImportModal}
+          title="Import"
+          desc="Import from Drive"
+        />
+        <LabeledButton
+          icon={Upload}
+          label="Export"
+          onClick={openExportModal}
+          title="Export"
+          desc="Convert to PDF/Word"
+        />
+      </div>
+
+      {/* Cloud Sync Group */}
+      <div className="flex items-center gap-1 p-1 rounded-lg border shadow-sm" style={{ background: 'var(--color-notion-sidebar)', borderColor: 'var(--color-notion-border)' }}>
+        <LabeledButton
+          icon={isAuth ? (syncStatus === 'syncing' ? RefreshCw : Cloud) : CloudOff}
+          label={isAuth ? (syncStatus === 'syncing' ? "Syncing..." : "Cloud Sync") : "Connect Drive"}
+          onClick={handleCloudSync}
+          className={syncStatus === 'syncing' ? "animate-spin-slow" : ""}
+          title={isAuth ? "Sync Now" : "Connect Google Drive"}
+          desc={isAuth ? "Push changes to Drive" : "Enable Cloud Sync"}
+        />
+
+        {isAuth && (
+          <>
+            <div className="w-px h-4 mx-1" style={{ background: 'var(--color-notion-border)' }} />
+            <IconButton
+              icon={LogOut}
+              onClick={handleLogout}
+              title="Disconnect Drive"
+              desc="Log out of Google Drive"
+              size={16}
+            />
+          </>
+        )}
+      </div>
+    </div>
   )
 
 
@@ -600,7 +569,7 @@ const UnifiedToolbar = ({ editor }) => {
       <LabeledButton
         icon={Eye}
         label="Statistics"
-        onClick={() => { }}
+        onClick={() => setIsStatsModalOpen(true)}
         title="Statistics"
         desc="Word count & more"
       />
@@ -611,6 +580,14 @@ const UnifiedToolbar = ({ editor }) => {
         title="Shortcuts"
         desc="Keyboard cheatsheet"
       />
+      <Divider />
+      {/* <LabeledButton
+        icon={Map}
+        label="World Map"
+        onClick={toggleWorldMap}
+        title="World Map Generator"
+        desc="Build your fantasy world"
+      /> */}
 
     </div>
   )
@@ -934,6 +911,7 @@ const UnifiedToolbar = ({ editor }) => {
         onSubmit={submitLink}
       />
       <ImportProjectModal />
+      <WritingStatsModal isOpen={isStatsModalOpen} onClose={() => setIsStatsModalOpen(false)} />
     </>
   )
 }

@@ -32,6 +32,9 @@ export default defineConfig(({ mode }) => {
           '@renderer': resolve('src/renderer/src')
         }
       },
+      worker: {
+        format: 'es'
+      },
       build: {
         sourcemap: false, // <--- ADD THIS LINE
         minify: 'esbuild' // Ensures code is minified

@@ -38,7 +38,7 @@ import CreateItemModal from '../ui/CreateItemModal'
 import FileContextMenu from '../ui/FileContextMenu'
 import Tooltip from '../ui/Tooltip'
 
-// Icon mapping
+/* ─── Icon mapping ─────────────────────────────────────────────── */
 const ICON_MAP = {
   folder: Folder,
   'folder-open': FolderOpen,
@@ -52,6 +52,38 @@ const ICON_MAP = {
   'sticky-note': StickyNote
 }
 
+/* ─── Priority color mapping for note icons ────────────────────── */
+const NOTE_PRIORITY_COLORS = {
+  low: {
+    icon: 'text-emerald-400 dark:text-emerald-500',
+    dot: 'bg-emerald-400 dark:bg-emerald-500',
+    bg: 'bg-emerald-50 dark:bg-emerald-900/20',
+    dragIcon: 'text-emerald-400'
+  },
+  medium: {
+    icon: 'text-amber-400 dark:text-amber-500',
+    dot: 'bg-amber-400 dark:bg-amber-500',
+    bg: 'bg-amber-50 dark:bg-amber-900/20',
+    dragIcon: 'text-amber-400'
+  },
+  high: {
+    icon: 'text-rose-400 dark:text-rose-500',
+    dot: 'bg-rose-400 dark:bg-rose-500',
+    bg: 'bg-rose-50 dark:bg-rose-900/20',
+    dragIcon: 'text-rose-400'
+  },
+  critical: {
+    icon: 'text-violet-400 dark:text-violet-500',
+    dot: 'bg-violet-400 dark:bg-violet-500',
+    bg: 'bg-violet-50 dark:bg-violet-900/20',
+    dragIcon: 'text-violet-400'
+  }
+}
+
+const getNotePriorityColors = (priority) =>
+  NOTE_PRIORITY_COLORS[priority] || NOTE_PRIORITY_COLORS.low
+
+/* ─── Inline Creation Input ────────────────────────────────────── */
 const CreationInput = ({ type, onSubmit, onCancel, initialValue = '' }) => {
   const [value, setValue] = useState(initialValue)
   const inputRef = useRef(null)
@@ -72,21 +104,26 @@ const CreationInput = ({ type, onSubmit, onCancel, initialValue = '' }) => {
     }
   }
 
-  const getIcon = () => {
-    if (type === 'folder') return <Folder size={14} className="opacity-50" />
-    if (type === 'note') return <StickyNote size={14} className="opacity-50 text-purple-500" />
-    return <FileText size={14} className="opacity-50" />
+  const iconMap = {
+    folder: <Folder size={13} className="text-stone-400 dark:text-stone-500" />,
+    note: <StickyNote size={13} className="text-violet-400 dark:text-violet-500" />,
+    file: <FileText size={13} className="text-stone-400 dark:text-stone-500" />
   }
 
-  const getPlaceholder = () => {
-    if (type === 'folder') return 'Folder Name'
-    if (type === 'note') return 'Note Name'
-    return 'File Name'
+  const placeholderMap = {
+    folder: 'Folder name…',
+    note: 'Note name…',
+    file: 'File name…'
   }
 
   return (
-    <div className="flex items-center gap-2 py-0.5" onClick={(e) => e.stopPropagation()}>
-      {getIcon()}
+    <div
+      className="flex items-center gap-2 py-[3px]"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <span className="flex-shrink-0 flex items-center justify-center w-[18px] h-[18px]">
+        {iconMap[type] || iconMap.file}
+      </span>
       <input
         ref={inputRef}
         type="text"
@@ -94,19 +131,46 @@ const CreationInput = ({ type, onSubmit, onCancel, initialValue = '' }) => {
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={handleKeyDown}
         onBlur={() => onSubmit(value || initialValue || 'Untitled')}
-        className="border rounded px-1 py-0 text-sm w-32 outline-none leading-none"
+        className="
+          flex-1 min-w-0
+          border rounded-md px-2 py-1
+          text-[13px] leading-tight
+          outline-none
+          transition-colors duration-150
+          focus:ring-1 focus:ring-blue-400/40 dark:focus:ring-blue-500/30
+        "
         style={{
           background: 'var(--color-notion-bg)',
           color: 'var(--color-notion-text)',
           borderColor: 'var(--color-notion-border)'
         }}
-        placeholder={getPlaceholder()}
+        placeholder={placeholderMap[type] || 'Name…'}
       />
     </div>
   )
 }
 
-// Pure presentation component for File Item
+/* ─── Hover action button ──────────────────────────────────────── */
+const ActionButton = ({ onClick, onMouseDown, tooltip, icon: Icon, size = 12, colorClass = '' }) => (
+  <Tooltip content={tooltip} side="top">
+    <button
+      onClick={onClick}
+      onMouseDown={onMouseDown}
+      className={`
+        p-[3px] rounded-md cursor-pointer
+        transition-all duration-150
+        text-stone-300 dark:text-stone-600
+        hover:text-stone-500 dark:hover:text-stone-400
+        hover:bg-stone-100 dark:hover:bg-stone-800
+        ${colorClass}
+      `}
+    >
+      <Icon size={size} strokeWidth={2} />
+    </button>
+  </Tooltip>
+)
+
+/* ─── File Item (presentation only) ────────────────────────────── */
 const FileItemContent = React.memo(
   ({
     item,
@@ -137,86 +201,155 @@ const FileItemContent = React.memo(
       onClick && onClick(item.id)
     }
 
-    const handleAddFolder = (e) => {
-      e.stopPropagation()
-      onAddFolder && onAddFolder(item.id)
+    /* Priority-aware icon color for notes */
+    const getIconColor = () => {
+      if (isNote) {
+        const pColors = getNotePriorityColors(item.priority)
+        return pColors.icon
+      }
+      if (isFile) return 'text-stone-400 dark:text-stone-500'
+      if (isFolder && isOpen) return 'text-amber-400 dark:text-amber-500'
+      return 'text-stone-400 dark:text-stone-500'
     }
-    const handleAddFile = (e) => {
-      e.stopPropagation()
-      onAddFile && onAddFile(item.id)
-    }
-    const handleAddNote = (e) => {
-      e.stopPropagation()
-      onAddNote && onAddNote(item.id)
-    }
+
+    const iconColor = getIconColor()
+
+    /* Priority dot for notes */
+    const notePriorityDot = isNote ? getNotePriorityColors(item.priority) : null
 
     return (
       <div
         onClick={handleClick}
         onDoubleClick={handleToggleClick}
-        style={{
-          ...style,
-          color: isSelected ? 'var(--color-notion-item-selected-text)' : undefined
-        }}
+        style={style}
         className={`
-          flex items-center py-1.5 pr-2 my-0.5 cursor-pointer text-sm transition-all duration-150 rounded-r-lg group relative select-none
+          relative flex items-center
+          py-[5px] pr-2 mx-1.5 my-[1px]
+          cursor-pointer text-[13px]
+          transition-all duration-150 ease-out
+          rounded-md group/item select-none
           ${isSelected
-            ? 'bg-blue-50 dark:bg-blue-900/30 font-medium border-l-[3px] border-blue-500'
-            : 'border-l-[3px] border-transparent text-[var(--color-notion-text-dim)] hover:bg-[var(--color-notion-hover)] hover:text-[var(--color-notion-text)]'
+            ? 'bg-blue-50/80 dark:bg-blue-900/20 font-medium'
+            : 'hover:bg-stone-50 dark:hover:bg-stone-800/40'
           }
           ${className || ''}
         `}
       >
+        {/* Selection indicator */}
+        {isSelected && (
+          <div className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-[60%] rounded-r-full bg-blue-500 dark:bg-blue-400" />
+        )}
+
+        {/* Chevron */}
         <span
-          className="mr-2 flex-shrink-0 w-3 flex justify-center opacity-60 hover:opacity-100 cursor-pointer"
+          className="
+            mr-1 flex-shrink-0 w-[18px] h-[18px]
+            flex items-center justify-center rounded
+            cursor-pointer
+            text-stone-300 dark:text-stone-600
+            hover:text-stone-500 dark:hover:text-stone-400
+            hover:bg-stone-100 dark:hover:bg-stone-800
+            transition-colors duration-100
+          "
           onMouseDown={(e) => e.stopPropagation()}
           onClick={handleToggleClick}
         >
-          {canHaveChildren &&
-            (hasChildren || !isFile) &&
-            (isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />)}
+          {canHaveChildren && (hasChildren || !isFile) && (
+            <ChevronRight
+              size={12}
+              strokeWidth={2}
+              className="transition-transform duration-150 ease-out"
+              style={{ transform: isOpen ? 'rotate(90deg)' : 'rotate(0deg)' }}
+            />
+          )}
         </span>
 
-        <Icon
-          size={14}
-          className={`mr-2.5 flex-shrink-0 ${isSelected ? 'opacity-100' : 'opacity-60'}`}
-        />
-        <span className="truncate flex-1">{item.name}</span>
+        {/* Icon with priority indicator */}
+        <span className="relative mr-2 flex-shrink-0">
+          <Icon
+            size={14}
+            strokeWidth={isSelected ? 2 : 1.5}
+            className={`transition-colors duration-150 ${iconColor}`}
+          />
+          {/* Priority dot for notes */}
+          {isNote && notePriorityDot && (
+            <span
+              className={`
+                absolute -top-[2px] -right-[2px]
+                w-[6px] h-[6px] rounded-full
+                ${notePriorityDot.dot}
+                ring-[1.5px]
+                ring-[var(--color-notion-sidebar)]
+                transition-colors duration-200
+              `}
+            />
+          )}
+        </span>
 
-        <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 transition-all">
-          {(isFolder || isFile) && (
+        {/* Name */}
+        <span
+          className="truncate flex-1"
+          style={{
+            color: isSelected
+              ? 'var(--color-notion-text)'
+              : 'var(--color-notion-text-dim)'
+          }}
+        >
+          {item.name}
+        </span>
+
+        {/* Note priority mini-label (visible on hover or selection) */}
+        {isNote && item.priority && (
+          <span
+            className={`
+              text-[9px] font-bold uppercase tracking-wider
+              px-1.5 py-[1px] rounded-md mr-1
+              transition-opacity duration-150
+              ${isSelected
+                ? 'opacity-60'
+                : 'opacity-0 group-hover/item:opacity-40'
+              }
+              ${getNotePriorityColors(item.priority).icon}
+            `}
+          >
+            {item.priority === 'critical' ? 'crit' : item.priority}
+          </span>
+        )}
+
+        {/* Hover actions */}
+        <div className="
+          flex items-center gap-0
+          opacity-0 group-hover/item:opacity-100
+          transition-opacity duration-100
+          ml-1
+        ">
+          {isFolder && (
             <>
-              <Tooltip content="New Folder" side="top">
-                <button
-                  onClick={handleAddFolder}
-                  onMouseDown={(e) => e.stopPropagation()}
-                  className="p-1 rounded hover:bg-amber-100 dark:hover:bg-amber-900/50 text-gray-400 hover:text-amber-600 dark:hover:text-amber-400 transition-all"
-                >
-                  <FolderPlus size={12} />
-                </button>
-              </Tooltip>
-              <Tooltip content="New File" side="top">
-                <button
-                  onClick={handleAddFile}
-                  onMouseDown={(e) => e.stopPropagation()}
-                  className="p-1 rounded hover:bg-green-100 dark:hover:bg-green-900/50 text-gray-400 hover:text-green-600 dark:hover:text-green-400 transition-all"
-                >
-                  <FilePlus size={12} />
-                </button>
-              </Tooltip>
+              <ActionButton
+                onClick={(e) => { e.stopPropagation(); onAddFolder?.(item.id) }}
+                onMouseDown={(e) => e.stopPropagation()}
+                tooltip="New Folder"
+                icon={FolderPlus}
+                colorClass="hover:!text-amber-500 dark:hover:!text-amber-400 hover:!bg-amber-50 dark:hover:!bg-amber-900/30"
+              />
+              <ActionButton
+                onClick={(e) => { e.stopPropagation(); onAddFile?.(item.id) }}
+                onMouseDown={(e) => e.stopPropagation()}
+                tooltip="New File"
+                icon={FilePlus}
+                colorClass="hover:!text-emerald-500 dark:hover:!text-emerald-400 hover:!bg-emerald-50 dark:hover:!bg-emerald-900/30"
+              />
             </>
           )}
 
-          {(isFolder || isFile) && (
-            <Tooltip content="Add Note" side="top">
-              <button
-                onClick={handleAddNote}
-                onMouseDown={(e) => e.stopPropagation()}
-                className="p-1 rounded hover:bg-purple-100 dark:hover:bg-purple-900/50 text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 transition-all"
-              >
-                <StickyNote size={12} />
-              </button>
-            </Tooltip>
+          {isFile && (
+            <ActionButton
+              onClick={(e) => { e.stopPropagation(); onAddNote?.(item.id) }}
+              onMouseDown={(e) => e.stopPropagation()}
+              tooltip="Add Note"
+              icon={StickyNote}
+              colorClass="hover:!text-violet-500 dark:hover:!text-violet-400 hover:!bg-violet-50 dark:hover:!bg-violet-900/30"
+            />
           )}
         </div>
       </div>
@@ -224,7 +357,7 @@ const FileItemContent = React.memo(
   }
 )
 
-// Connected Item Component
+/* ─── Connected Binder Item ────────────────────────────────────── */
 const ConnectedBinderItem = ({
   id,
   level,
@@ -241,8 +374,6 @@ const ConnectedBinderItem = ({
   addItem,
   cancelCreation
 }) => {
-  // Use useShallow hook for V5 to prevent infinite loop.
-  // Note: We need a stable selector function first.
   const item = useStore(
     useShallow((state) => {
       const i = state.items[id]
@@ -253,14 +384,14 @@ const ConnectedBinderItem = ({
         type: i.type,
         parent: i.parent,
         children: i.children,
-        icon: i.icon
+        icon: i.icon,
+        priority: i.priority
       }
     })
   )
 
   const selectedItemId = useStore((state) => state.selectedItemId)
 
-  // If item doesn't exist (deleted), return null
   if (!item) return null
 
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
@@ -277,7 +408,6 @@ const ConnectedBinderItem = ({
   const isSelected = selectedItemId === id
   const isOpen = openFolders[id]
   const hasChildren = item.children && item.children.length > 0
-  const isFile = item.type === 'file'
   const isRenaming = renamingId === id
   const isCreatingChild = creationState.parentId === id
 
@@ -287,19 +417,19 @@ const ConnectedBinderItem = ({
   }
 
   const style = {
-    paddingLeft: `${level * 16 + 20}px`,
-    opacity: isDragging ? 0.3 : 1
+    paddingLeft: `${level * 12 + 6}px`,
+    opacity: isDragging ? 0.25 : 1,
+    transition: isDragging ? 'opacity 200ms ease' : undefined
   }
 
-  // Actions wrapper
   const onAddFolder = () => handleCreateClick(item.type === 'file' ? item.parent : id, 'folder')
   const onAddFile = () => handleCreateClick(item.type === 'file' ? item.parent : id, 'file')
-  const onAddNote = () => handleCreateClick(id, 'note') // Note always attaches to the item itself (for files) or child (for folders)
+  const onAddNote = () => handleCreateClick(id, 'note')
 
   return (
     <div ref={setRef}>
       {isRenaming ? (
-        <div style={{ paddingLeft: `${level * 16 + 23}px` }} className="pr-4 py-1.5 my-0.5">
+        <div style={{ paddingLeft: `${level * 12 + 12}px` }} className="pr-3 py-[2px]">
           <CreationInput
             type={item.type}
             initialValue={item.name}
@@ -308,7 +438,11 @@ const ConnectedBinderItem = ({
           />
         </div>
       ) : (
-        <div {...listeners} {...attributes} onContextMenu={(e) => handleContextMenu(e, id)}>
+        <div
+          {...listeners}
+          {...attributes}
+          onContextMenu={(e) => handleContextMenu(e, id)}
+        >
           <FileItemContent
             item={item}
             isSelected={isSelected}
@@ -320,14 +454,21 @@ const ConnectedBinderItem = ({
             onAddFile={onAddFile}
             onAddFolder={onAddFolder}
             style={style}
-            className={isOver ? 'bg-blue-100 dark:bg-blue-900/50 ring-1 ring-blue-400 z-10' : ''}
+            className={
+              isOver
+                ? '!bg-blue-50 dark:!bg-blue-900/30 ring-1 ring-inset ring-blue-400/40 dark:ring-blue-500/30'
+                : ''
+            }
           />
         </div>
       )}
 
-      <div className="border-l border-gray-100 dark:border-neutral-800 ml-[23px]">
+      <div>
         {isCreatingChild && (
-          <div style={{ paddingLeft: `${(level + 1) * 16}px` }} className="py-1">
+          <div
+            style={{ paddingLeft: `${(level + 1) * 12 + 12}px` }}
+            className="pr-3 py-[2px]"
+          >
             <CreationInput
               type={creationState.type}
               onSubmit={(name) => addItem(id, creationState.type, name)}
@@ -361,7 +502,7 @@ const ConnectedBinderItem = ({
   )
 }
 
-// Root Item Wrapper
+/* ─── Project Root Section ─────────────────────────────────────── */
 const ConnectedProjectRoot = ({
   id,
   openFolders,
@@ -370,10 +511,8 @@ const ConnectedProjectRoot = ({
   creationState,
   addItem,
   cancelCreation,
-  // Pass specific props to recurse
   ...recurseProps
 }) => {
-  // Atomic select for root
   const item = useStore(
     useShallow((state) => {
       const i = state.items[id]
@@ -382,7 +521,6 @@ const ConnectedProjectRoot = ({
     })
   )
 
-  // If root doesn't exist, we probably shouldn't render, but better safe
   if (!item) return null
 
   const { setNodeRef, isOver } = useDroppable({
@@ -396,100 +534,183 @@ const ConnectedProjectRoot = ({
 
   return (
     <div ref={setNodeRef} className="select-none">
+      {/* Section header */}
       <div
         onClick={() => handleToggle(id)}
-        className={`flex items-center py-2 px-3 cursor-pointer text-sm font-medium transition-colors group ${isOver
-          ? 'bg-blue-100 dark:bg-blue-900/50 text-blue-900 dark:text-blue-100 ring-1 ring-blue-400 z-10'
-          : 'hover:bg-[var(--color-notion-hover)]'
-          }`}
-        style={!isOver ? { color: 'var(--color-notion-text)' } : {}}
+        className={`
+          flex items-center py-[7px] px-3 mx-1.5 my-[1px]
+          cursor-pointer rounded-md
+          transition-all duration-150
+          group/root
+          ${isOver
+            ? 'bg-blue-50 dark:bg-blue-900/30 ring-1 ring-inset ring-blue-400/40'
+            : 'hover:bg-stone-50 dark:hover:bg-stone-800/40'
+          }
+        `}
       >
-        <span className="mr-2 flex-shrink-0 w-4 flex justify-center opacity-70">
-          {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+        <ChevronRight
+          size={12}
+          strokeWidth={2}
+          className="
+            mr-1.5 flex-shrink-0
+            text-stone-300 dark:text-stone-600
+            transition-transform duration-150 ease-out
+          "
+          style={{ transform: isOpen ? 'rotate(90deg)' : 'rotate(0deg)' }}
+        />
+
+        <Icon
+          size={14}
+          strokeWidth={1.5}
+          className="mr-2 flex-shrink-0 text-stone-400 dark:text-stone-500"
+        />
+
+        <span
+          className="
+            truncate flex-1
+            text-[11px] font-semibold uppercase tracking-[0.06em]
+          "
+          style={{ color: 'var(--color-notion-text-dim)' }}
+        >
+          {item.name}
         </span>
 
-        <Icon size={16} className="mr-2 flex-shrink-0" style={{ color: 'var(--color-notion-text-dim)' }} />
-        <span className="truncate flex-1 uppercase tracking-wide text-xs">{item.name}</span>
-
-        <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 transition-all">
-          <Tooltip content="New Folder" side="top">
-            <button
-              onClick={(e) => {
-                e.stopPropagation()
-                handleCreateClick(id, 'folder')
-              }}
-              className="p-1 rounded hover:bg-amber-100 dark:hover:bg-amber-900/50 text-gray-400 hover:text-amber-600 dark:hover:text-amber-400 transition-all"
-            >
-              <FolderPlus size={13} />
-            </button>
-          </Tooltip>
-          <Tooltip content="New File" side="top">
-            <button
-              onClick={(e) => {
-                e.stopPropagation()
-                handleCreateClick(id, 'file')
-              }}
-              className="p-1 rounded hover:bg-green-100 dark:hover:bg-green-900/50 text-gray-400 hover:text-green-600 dark:hover:text-green-400 transition-all"
-            >
-              <FilePlus size={13} />
-            </button>
-          </Tooltip>
-          <Tooltip content="Add Note" side="top">
-            <button
-              onClick={(e) => {
-                e.stopPropagation()
-                handleCreateClick(id, 'note')
-              }}
-              className="p-1 rounded hover:bg-purple-100 dark:hover:bg-purple-900/50 text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 transition-all"
-            >
-              <StickyNote size={13} />
-            </button>
-          </Tooltip>
+        <div className="
+          flex items-center gap-0
+          opacity-0 group-hover/root:opacity-100
+          transition-opacity duration-100
+        ">
+          <ActionButton
+            onClick={(e) => { e.stopPropagation(); handleCreateClick(id, 'folder') }}
+            tooltip="New Folder"
+            icon={FolderPlus}
+            size={13}
+            colorClass="hover:!text-amber-500 dark:hover:!text-amber-400 hover:!bg-amber-50 dark:hover:!bg-amber-900/30"
+          />
+          <ActionButton
+            onClick={(e) => { e.stopPropagation(); handleCreateClick(id, 'file') }}
+            tooltip="New File"
+            icon={FilePlus}
+            size={13}
+            colorClass="hover:!text-emerald-500 dark:hover:!text-emerald-400 hover:!bg-emerald-50 dark:hover:!bg-emerald-900/30"
+          />
         </div>
       </div>
 
-      {isOpen && (
-        <div className="border-l border-gray-200 dark:border-neutral-700 ml-4">
-          {isCreatingChild && (
-            <div className="py-1 px-2">
-              <CreationInput
-                type={creationState.type}
-                onSubmit={(name) => addItem(id, creationState.type, name)}
-                onCancel={cancelCreation}
-              />
-            </div>
-          )}
-          {item.children &&
-            item.children.map((childId) => (
-              <ConnectedBinderItem
-                key={childId}
-                id={childId}
-                level={0}
-                openFolders={openFolders}
-                handleToggle={handleToggle}
-                handleCreateClick={handleCreateClick}
-                creationState={creationState}
-                addItem={addItem}
-                cancelCreation={cancelCreation}
-                {...recurseProps}
-              />
-            ))}
-        </div>
+      {/* Children */}
+      <div
+        className="overflow-hidden transition-all duration-200 ease-out"
+        style={{
+          maxHeight: isOpen ? '9999px' : '0px',
+          opacity: isOpen ? 1 : 0
+        }}
+      >
+        {isCreatingChild && (
+          <div className="py-[2px] px-3 ml-3">
+            <CreationInput
+              type={creationState.type}
+              onSubmit={(name) => addItem(id, creationState.type, name)}
+              onCancel={cancelCreation}
+            />
+          </div>
+        )}
+        {item.children &&
+          item.children.map((childId) => (
+            <ConnectedBinderItem
+              key={childId}
+              id={childId}
+              level={0}
+              openFolders={openFolders}
+              handleToggle={handleToggle}
+              handleCreateClick={handleCreateClick}
+              creationState={creationState}
+              addItem={addItem}
+              cancelCreation={cancelCreation}
+              {...recurseProps}
+            />
+          ))}
+      </div>
+    </div>
+  )
+}
+
+/* ─── Drag Preview ─────────────────────────────────────────────── */
+const DragPreview = ({ id }) => {
+  const item = useStore((state) => state.items[id])
+  if (!item) return null
+  const Icon = ICON_MAP[item.icon] || FileText
+  const isNote = item.type === 'note'
+
+  /* Use priority color in drag preview for notes */
+  const iconColorClass = isNote
+    ? getNotePriorityColors(item.priority).dragIcon
+    : 'text-stone-400'
+
+  const noteDot = isNote ? getNotePriorityColors(item.priority) : null
+
+  return (
+    <div
+      className="
+        inline-flex items-center gap-2
+        px-2.5 py-1.5
+        rounded-lg
+        text-[12px] font-medium
+        shadow-xl shadow-black/10 dark:shadow-black/30
+        border
+        pointer-events-none
+        origin-left scale-[0.92]
+        translate-x-4
+      "
+      style={{
+        background: 'var(--color-notion-bg)',
+        color: 'var(--color-notion-text)',
+        borderColor: 'var(--color-notion-border)'
+      }}
+    >
+      <span className="relative flex-shrink-0">
+        <Icon
+          size={13}
+          strokeWidth={2}
+          className={iconColorClass}
+        />
+        {isNote && noteDot && (
+          <span
+            className={`
+              absolute -top-[2px] -right-[2px]
+              w-[5px] h-[5px] rounded-full
+              ${noteDot.dot}
+              ring-[1.5px] ring-white dark:ring-stone-800
+            `}
+          />
+        )}
+      </span>
+      <span className="truncate max-w-[140px]">{item.name}</span>
+
+      {/* Priority badge in drag preview */}
+      {isNote && item.priority && (
+        <span
+          className={`
+            text-[8px] font-bold uppercase tracking-wider
+            px-1 py-[1px] rounded
+            ${getNotePriorityColors(item.priority).bg}
+            ${getNotePriorityColors(item.priority).icon}
+          `}
+        >
+          {item.priority === 'critical' ? 'crit' : item.priority}
+        </span>
       )}
     </div>
   )
 }
 
+/* ─── Binder Sidebar ───────────────────────────────────────────── */
 const Binder = () => {
-  // Select specific actions and global UI state
-  // Do NOT select 'items' here to avoid full tree re-render on leaf content change
   const isBinderOpen = useStore((state) => state.isBinderOpen)
   const toggleBinder = useStore((state) => state.toggleBinder)
   const binderWidth = useStore((state) => state.binderWidth)
   const setBinderWidth = useStore((state) => state.setBinderWidth)
   const windowWidth = useStore((state) => state.windowWidth)
 
-  // Actions
   const openTab = useStore((state) => state.openTab)
   const openCreateModal = useStore((state) => state.openCreateModal)
   const creationState = useStore((state) => state.creationState)
@@ -506,10 +727,8 @@ const Binder = () => {
   const setItemToDelete = useStore((state) => state.setItemToDelete)
   const selectedItemId = useStore((state) => state.selectedItemId)
 
-  // We only need ROOT item existence to start rendering
   const hasRoot = useStore((state) => !!state.items['root'])
 
-  // Ref pattern for callbacks: Access current items without subscribing
   const itemsRef = useRef({})
   React.useEffect(() => {
     const unsub = useStore.subscribe((state) => {
@@ -520,14 +739,8 @@ const Binder = () => {
 
   const [isResizing, setIsResizing] = useState(false)
 
-  // USE STORE STATE
   const openFolders = useStore((state) => state.expandedFolders || { root: true })
   const toggleFolder = useStore((state) => state.toggleFolder)
-  const setOpenFolders = (newState) => {
-    // Compatibility shim if needed, but we should use toggleFolder
-    // Since this is used in handleToggle just for ID
-    // We'll update handlers
-  }
 
   const [contextMenu, setContextMenu] = useState(null)
   const [activeDragId, setActiveDragId] = useState(null)
@@ -535,13 +748,10 @@ const Binder = () => {
   const sidebarRef = useRef(null)
   const isCompactView = windowWidth < 900
 
-  // External Updates Listener
   React.useEffect(() => {
     const handleProjectUpdate = (event, tree) => {
-      // console.log('[Binder] External update received', tree)
       loadItemsFromManifest({ tree })
     }
-
     if (window.electron && window.electron.ipcRenderer) {
       const removeListener = window.electron.ipcRenderer.on('project:updated', handleProjectUpdate)
       return () => {
@@ -550,54 +760,31 @@ const Binder = () => {
     }
   }, [loadItemsFromManifest])
 
-  // Auto-Expand Logic: Subscribe to activeTabId changes
-  // Auto-Expand Logic: Subscribe to activeTabId changes
   React.useEffect(() => {
-    // We subscribe to store changes directly since subscribeWithSelector middleware might not be present
     const unsub = useStore.subscribe((state, prevState) => {
       const activeId = state.activeTabId
       const prevActiveId = prevState ? prevState.activeTabId : null
-
       if (!activeId || activeId === prevActiveId) return
-
       const items = state.items
-
-      // Find path to root
       let currentId = activeId
-      const parentsToOpen = {}
-      let hasChanges = false
-
-      // Safety: max depth 100 to prevent infinite loops if tree corrupt
       let depth = 0
       while (currentId && items[currentId] && depth < 100) {
-        // Find parent of currentId
         const parentId = Object.keys(items).find((key) =>
           items[key].children && items[key].children.includes(currentId)
         )
-
         if (parentId) {
-          // Use ref to check current state without closure staleness
-          if (!state.expandedFolders[parentId]) { // Use state.expandedFolders directly
-            state.toggleFolder(parentId) // Directly toggle via store action
-            hasChanges = true // Indicate a change occurred
+          if (!state.expandedFolders[parentId]) {
+            state.toggleFolder(parentId)
           }
           currentId = parentId
         } else {
-          break // Reached root or detached
+          break
         }
         depth++
       }
     })
     return unsub
-  }, []) // Stable subscription 
-  // Actually, standard ref pattern is better to avoid effect re-running.
-  // But wait, accessing `openFolders` inside subscribe callback via closure 
-  // might be stale if we don't include it. 
-  // Better approach: use functional state update for `setOpenFolders` which doesn't need read access.
-  // But we want to avoid calling setOpenFolders if already open.
-  // Let's use a ref for openFolders too? Or just blindly update (React handles no-op state updates efficiently-ish).
-  // Optimization: use a ref for openFolders so we can check inside the subscriber without re-subscribing.
-
+  }, [])
 
   const { setNodeRef: setRootRef, isOver: isRootOver } = useDroppable({
     id: 'root',
@@ -619,16 +806,10 @@ const Binder = () => {
 
   const handleCreateClick = useCallback(
     (parentId, type) => {
-      // Ensure folder is open when creating inside it
-      // if (!openFolders[parentId]) toggleFolder(parentId) -> better: setExpanded
-      // But toggleFolder is fine if we check first?
-      // Use useStore.getState() to check? Or just assume we want it open.
-
       const state = useStore.getState()
       if (!state.expandedFolders[parentId]) {
         state.toggleFolder(parentId)
       }
-
       if (type === 'file' || type === 'note') {
         setCreationState(parentId, type)
       } else {
@@ -640,7 +821,7 @@ const Binder = () => {
 
   const handleSelect = useCallback(
     (id) => {
-      const items = itemsRef.current // Use ref to avoid dependency
+      const items = itemsRef.current
       const item = items[id]
       if (item?.type === 'note') {
         addOpenNote(id)
@@ -661,18 +842,13 @@ const Binder = () => {
   }
   const closeContextMenu = () => setContextMenu(null)
 
-  // Keyboard shortcuts: Delete and F2 for selected binder items
   React.useEffect(() => {
     const handleKeyDown = (e) => {
       if (!isBinderOpen) return
-      // Don't handle if user is typing in an input/textarea
       const tag = document.activeElement?.tagName?.toLowerCase()
       if (tag === 'input' || tag === 'textarea' || document.activeElement?.isContentEditable) return
-      // Don't handle if renaming or creating
       if (renamingId || creationState.parentId) return
-      // Need a selected item that isn't root
       if (!selectedItemId || selectedItemId === 'root') return
-
       if (e.key === 'Delete') {
         e.preventDefault()
         setItemToDelete(selectedItemId)
@@ -681,7 +857,6 @@ const Binder = () => {
         setRenamingId(selectedItemId)
       }
     }
-
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [isBinderOpen, selectedItemId, renamingId, creationState.parentId, setItemToDelete, setRenamingId])
@@ -694,30 +869,23 @@ const Binder = () => {
     const { active, over } = event
     setActiveDragId(null)
     if (!over || active.id === over.id) return
-
-    const items = itemsRef.current // Use ref
+    const items = itemsRef.current
     const draggedItem = items[active.id]
     const targetId = over.id === 'root' || over.id === 'root-header' ? 'root' : over.id
     const targetItem = items[targetId]
-
     if (!draggedItem || !targetItem) return
-
-    // Constraints
     if (targetItem.type === 'file' && draggedItem.type !== 'note') return
     if (targetItem.type === 'note') return
-
+    if (draggedItem.type === 'note' && targetItem.type !== 'file') return
     moveItem(active.id, targetId)
-
     if (['folder', 'file', 'project-root'].includes(targetItem.type)) {
       const state = useStore.getState()
-      // Open folder on drag hover drop
       if (!state.expandedFolders[targetId]) {
         state.setFolderExpanded(targetId, true)
       }
     }
   }
 
-  // Resizing logic
   const startResizing = useCallback((e) => {
     e.preventDefault()
     setIsResizing(true)
@@ -749,22 +917,6 @@ const Binder = () => {
   const isSplitView = useStore((state) => state.isSplitView)
   const isOverlayMode = isCompactView || !isBinderOpen || isSplitView
 
-  // Drag Image
-  const DragPreview = ({ id }) => {
-    const item = useStore((state) => state.items[id])
-    if (!item) return null
-    return (
-      <div className="opacity-80 shadow-md rounded-md px-1.5 py-0.5 border border-blue-500/30 inline-flex items-center pointer-events-none transform scale-80 translate-x-6 origin-left" style={{ background: 'var(--color-notion-bg)', color: 'var(--color-notion-text)' }}>
-        <FileItemContent
-          item={item}
-          isSelected={false}
-          isOpen={false}
-          className="bg-transparent border-0 p-0 text-[10px]"
-        />
-      </div>
-    )
-  }
-
   return (
     <DndContext
       sensors={sensors}
@@ -780,88 +932,185 @@ const Binder = () => {
         />
       )}
 
+      {/* ── Toggle (closed state) ── */}
       {!isBinderOpen && (
         <button
           onClick={toggleBinder}
-          className="fixed left-0 top-1/2 -translate-y-1/2 z-50 border p-2.5 rounded-r-xl shadow-lg transition-all"
-          style={{ background: 'var(--color-notion-sidebar)', borderColor: 'var(--color-notion-border)', color: 'var(--color-notion-text-dim)' }}
+          className={`
+            fixed left-0 top-1/2 -translate-y-1/2 z-50
+            flex items-center gap-1
+            pr-2 pl-1.5 py-2.5
+            rounded-r-lg
+            border border-l-0
+            shadow-sm
+            hover:pr-3 hover:shadow-md
+            transition-all duration-200 ease-out
+          `}
+          style={{
+            background: 'var(--color-notion-bg)',
+            borderColor: 'var(--color-notion-border)',
+            color: 'var(--color-notion-text-dim)'
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.color = 'var(--color-notion-text)'
+            e.currentTarget.style.background = 'var(--color-notion-hover)'
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.color = 'var(--color-notion-text-dim)'
+            e.currentTarget.style.background = 'var(--color-notion-bg)'
+          }}
+          aria-label="Open Binder"
         >
-          <PanelLeft size={20} />
+          <PanelLeft size={15} />
         </button>
       )}
 
+      {/* ── Overlay backdrop ── */}
+      {isBinderOpen && isOverlayMode && isCompactView && (
+        <div
+          onClick={toggleBinder}
+          className="fixed inset-0 z-30 bg-black/20 dark:bg-black/40 backdrop-blur-[2px] transition-opacity duration-300"
+        />
+      )}
+
+      {/* ── Sidebar ── */}
       <aside
         ref={sidebarRef}
         style={{
           width: isBinderOpen ? (isCompactView ? 280 : binderWidth) : 0,
-          ...(isOverlayMode ? { position: 'fixed', zIndex: 40, height: '100vh' } : {}),
+          ...(isOverlayMode && isCompactView
+            ? { position: 'fixed', zIndex: 40, height: '100vh', left: 0 }
+            : {}),
           background: 'var(--color-notion-sidebar)',
-          borderColor: 'var(--color-notion-border)'
+          borderRightColor: 'var(--color-notion-border)'
         }}
-        className={`flex-shrink-0 flex flex-col relative border-r pt-8 pb-4 transition-all duration-300 ease-out select-none ${!isBinderOpen ? 'opacity-0 overflow-hidden px-0' : ''}`}
+        className={`
+          flex-shrink-0 flex flex-col relative border-r
+          transition-all duration-300 ease-[cubic-bezier(0.25,0.46,0.45,0.94)]
+          ${!isBinderOpen ? 'opacity-0 overflow-hidden' : ''}
+          ${isCompactView ? 'shadow-2xl' : ''}
+          select-none
+        `}
       >
+        {/* ── Resize handle ── */}
+        {!isCompactView && (
+          <div
+            onMouseDown={startResizing}
+            className={`
+              absolute top-0 right-0 w-[5px] h-full cursor-col-resize z-10
+              flex items-center justify-center
+              group/resize transition-colors duration-150
+              ${isResizing ? 'bg-blue-500/40' : 'hover:bg-blue-500/20'}
+            `}
+            role="separator"
+            aria-orientation="vertical"
+          >
+            <div
+              className={`
+                w-[3px] h-8 rounded-full transition-all duration-200
+                ${isResizing
+                  ? 'bg-blue-500/60 scale-y-100'
+                  : 'bg-transparent group-hover/resize:bg-blue-400/40 scale-y-75 group-hover/resize:scale-y-100'
+                }
+              `}
+            />
+          </div>
+        )}
+
+        {/* ── Header ── */}
         <div
           ref={setHeaderRef}
-          className={`mb-4 px-3 py-2 transition-colors rounded-lg mx-2 ${isHeaderOver ? 'bg-blue-50 dark:bg-blue-900/40 ring-1 ring-blue-400' : ''}`}
+          className={`
+            shrink-0
+            flex items-center justify-between
+            px-4 pt-5 pb-3
+            transition-colors duration-150
+            ${isHeaderOver ? 'bg-blue-50/50 dark:bg-blue-900/20' : ''}
+          `}
+          style={{ borderBottom: '1px solid var(--color-notion-border)' }}
         >
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2.5">
+            <div className="
+              w-6 h-6 rounded-md flex items-center justify-center
+              bg-stone-100 dark:bg-stone-800
+            ">
+              <FolderOpen
+                size={13}
+                className="text-stone-500 dark:text-stone-400"
+              />
+            </div>
             <h2
-              className={`text-xs font-bold tracking-widest uppercase ${isHeaderOver ? 'text-blue-600 dark:text-blue-400' : ''}`}
-              style={!isHeaderOver ? { color: 'var(--color-notion-text-dim)' } : {}}
+              className="text-[13px] font-semibold leading-tight"
+              style={{ color: isHeaderOver ? 'var(--color-notion-accent, #3b82f6)' : 'var(--color-notion-text)' }}
             >
-              {isHeaderOver ? 'Move to Root' : 'Binder'}
+              {isHeaderOver ? 'Drop to root' : 'Binder'}
             </h2>
-
-            <Tooltip content="Collapse Sidebar" side="right">
-              <button
-                onClick={toggleBinder}
-                className="p-1 rounded transition-colors hover:bg-[var(--color-notion-hover)]"
-                style={{ color: 'var(--color-notion-text-dim)' }}
-              >
-                <PanelLeftClose size={16} />
-              </button>
-            </Tooltip>
           </div>
-          <div className="flex items-center gap-1 flex-wrap">
-            <Tooltip content="New File" side="bottom">
-              <button
-                onClick={() => handleCreateClick('root', 'file')}
-                className="flex items-center gap-1.5 px-2 py-1.5 text-xs rounded transition-colors hover:bg-[var(--color-notion-hover)]"
-                style={{ color: 'var(--color-notion-text-dim)' }}
-              >
-                <FilePlus size={14} />
-              </button>
-            </Tooltip>
-            <Tooltip content="New Folder" side="bottom">
-              <button
-                onClick={() => handleCreateClick('root', 'folder')}
-                className="flex items-center gap-1.5 px-2 py-1.5 text-xs rounded transition-colors hover:bg-[var(--color-notion-hover)]"
-                style={{ color: 'var(--color-notion-text-dim)' }}
-              >
-                <FolderPlus size={14} />
-              </button>
-            </Tooltip>
-            <Tooltip content="New Note" side="bottom">
-              <button
-                onClick={() => handleCreateClick('root', 'note')}
-                className="flex items-center gap-1.5 px-2 py-1.5 text-xs rounded transition-colors hover:bg-[var(--color-notion-hover)]"
-                style={{ color: 'var(--color-notion-text-dim)' }}
-              >
-                <StickyNote size={14} />
-              </button>
-            </Tooltip>
+
+          <div className="flex items-center gap-0.5">
+            <ActionButton
+              onClick={() => handleCreateClick('root', 'file')}
+              tooltip="New File"
+              icon={FilePlus}
+              size={14}
+              colorClass="hover:!text-emerald-500 dark:hover:!text-emerald-400 hover:!bg-emerald-50 dark:hover:!bg-emerald-900/30"
+            />
+            <ActionButton
+              onClick={() => handleCreateClick('root', 'folder')}
+              tooltip="New Folder"
+              icon={FolderPlus}
+              size={14}
+              colorClass="hover:!text-amber-500 dark:hover:!text-amber-400 hover:!bg-amber-50 dark:hover:!bg-amber-900/30"
+            />
+
+            <div
+              className="w-px h-3.5 mx-1"
+              style={{ background: 'var(--color-notion-border)' }}
+            />
+
+            <button
+              onClick={toggleBinder}
+              className="
+                p-1.5 rounded-md cursor-pointer
+                text-stone-400 hover:text-stone-600
+                dark:text-stone-500 dark:hover:text-stone-300
+                hover:bg-stone-100 dark:hover:bg-stone-800
+                transition-colors duration-150
+              "
+              aria-label="Close Binder"
+            >
+              <PanelLeftClose size={15} />
+            </button>
           </div>
         </div>
 
+        {/* ── Tree content ── */}
         <div
           ref={setRootRef}
-          className={`flex-1 overflow-y-auto custom-scrollbar transition-colors relative h-full ${isRootOver ? 'bg-blue-50/30 dark:bg-blue-900/20' : ''}`}
+          className={`
+            flex-1 overflow-y-auto overflow-x-hidden
+            py-2
+            transition-colors duration-150 relative
+          `}
+          style={{
+            scrollbarWidth: 'thin',
+            scrollbarColor:
+              'color-mix(in srgb, var(--color-notion-text-dim) 15%, transparent) transparent'
+          }}
         >
           {isRootOver && (
-            <div className="absolute inset-0 pointer-events-none border-2 border-dashed border-blue-400/30 rounded-lg m-2 z-0" />
+            <div className="
+              absolute inset-x-2 inset-y-1
+              pointer-events-none
+              border-2 border-dashed rounded-lg
+              border-blue-300/40 dark:border-blue-500/25
+              bg-blue-50/20 dark:bg-blue-900/10
+              z-0
+            " />
           )}
+
           <div className="relative z-10 min-h-[50px] pb-8">
-            {hasRoot && (
+            {hasRoot ? (
               <ConnectedProjectRoot
                 id="root"
                 openFolders={openFolders}
@@ -870,7 +1119,6 @@ const Binder = () => {
                 creationState={creationState}
                 addItem={addItem}
                 cancelCreation={cancelCreation}
-                // Pass specific props to recurse
                 handleSelect={handleSelect}
                 handleContextMenu={handleContextMenu}
                 renamingId={renamingId}
@@ -878,21 +1126,37 @@ const Binder = () => {
                 setRenamingId={setRenamingId}
                 moveItem={moveItem}
               />
+            ) : (
+              <div className="flex flex-col items-center justify-center h-full pt-16 pb-8 opacity-50">
+                <div className="
+                  w-12 h-12 rounded-xl mb-3
+                  flex items-center justify-center
+                  bg-stone-100/80 dark:bg-stone-800/50
+                  border border-stone-200/50 dark:border-stone-700/30
+                ">
+                  <FolderOpen
+                    size={20}
+                    strokeWidth={1.5}
+                    className="text-stone-300 dark:text-stone-600"
+                  />
+                </div>
+                <p
+                  className="text-[12px] font-medium"
+                  style={{ color: 'var(--color-notion-text-dim)' }}
+                >
+                  No project loaded
+                </p>
+              </div>
             )}
           </div>
         </div>
-        {!isCompactView && (
-          <div
-            onMouseDown={startResizing}
-            className={`absolute top-0 right-0 w-1 h-full cursor-col-resize hover:bg-blue-500/50 transition-colors ${isResizing ? 'bg-blue-500' : 'bg-transparent'}`}
-          />
-        )}
       </aside>
 
+      {/* ── Drag overlay ── */}
       <DragOverlay dropAnimation={null}>
         {activeDragId ? <DragPreview id={activeDragId} /> : null}
       </DragOverlay>
-    </DndContext >
+    </DndContext>
   )
 }
 

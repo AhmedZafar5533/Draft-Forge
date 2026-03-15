@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import {
   FolderOpen,
   Plus,
@@ -8,7 +8,9 @@ import {
   BookOpen,
   Sparkles,
   Cloud,
-  Download
+  Download,
+  FileText,
+  Loader2
 } from 'lucide-react'
 import { useProjectStore } from '../store/projectStore'
 import { useStore } from '../store/store'
@@ -32,6 +34,9 @@ const WelcomeScreen = () => {
 
   const [newProjectName, setNewProjectName] = useState('')
   const [showNewProjectInput, setShowNewProjectInput] = useState(false)
+  const [scrivImporting, setScrivImporting] = useState(false)
+  const [scrivProgress, setScrivProgress] = useState(null)
+  const progressHandlerRef = useRef(null)
 
   useEffect(() => {
     loadRecentProjects()
@@ -57,6 +62,40 @@ const WelcomeScreen = () => {
 
   const handleOpenRecent = async (path) => {
     await openProject(path)
+  }
+
+  // Scrivener import handler
+  const handleScrivenerImport = async () => {
+    if (scrivImporting) return
+    setScrivImporting(true)
+    setScrivProgress(null)
+
+    // Listen for progress
+    const handler = window.api.import.onScrivenerProgress((data) => {
+      setScrivProgress(data)
+    })
+    progressHandlerRef.current = handler
+
+    try {
+      const result = await window.api.import.scrivener()
+      if (result.success) {
+        // The project is already opened by the main process
+        // Reload manifest to update UI
+        loadRecentProjects()
+      } else if (result.error) {
+        console.error('Scrivener import error:', result.error)
+      }
+    } catch (err) {
+      console.error('Scrivener import failed:', err)
+    } finally {
+      // Cleanup listener
+      if (progressHandlerRef.current) {
+        window.api.import.offScrivenerProgress(progressHandlerRef.current)
+        progressHandlerRef.current = null
+      }
+      setScrivImporting(false)
+      setScrivProgress(null)
+    }
   }
 
   const handleRemoveRecent = async (e, path) => {
@@ -128,7 +167,7 @@ const WelcomeScreen = () => {
         )}
 
         {/* Actions */}
-        <div className="grid grid-cols-3 gap-3 mb-6">
+        <div className="grid grid-cols-4 gap-3 mb-6">
           {/* New Project */}
           <button
             onClick={() => setShowNewProjectInput(true)}
@@ -176,6 +215,43 @@ const WelcomeScreen = () => {
                 <div className="text-[11px] text-gray-500 mt-0.5">From Google Drive</div>
               </div>
             </div>
+          </button>
+
+          {/* Import from Scrivener */}
+          <button
+            onClick={handleScrivenerImport}
+            disabled={scrivImporting}
+            className="group p-4 bg-white dark:bg-[#12162180] rounded-xl border border-gray-200 dark:border-[#1e2535] hover:border-purple-300 dark:hover:border-purple-500/40 hover:shadow-md dark:hover:bg-[#141a28] transition-all duration-200 backdrop-blur-sm disabled:opacity-70 relative overflow-hidden"
+          >
+            <div className="flex flex-col items-center gap-3 text-center">
+              <div className="w-10 h-10 bg-purple-50 dark:bg-purple-600/15 rounded-lg flex items-center justify-center group-hover:bg-purple-100 dark:group-hover:bg-purple-600/25 transition-colors">
+                {scrivImporting ? (
+                  <Loader2 size={20} className="text-purple-500 dark:text-purple-400 animate-spin" />
+                ) : (
+                  <FileText size={20} className="text-purple-500 dark:text-purple-400" />
+                )}
+              </div>
+              <div>
+                <div className="font-medium text-gray-900 dark:text-white text-sm">
+                  {scrivImporting ? 'Importing...' : 'Scrivener'}
+                </div>
+                <div className="text-[11px] text-gray-500 mt-0.5">
+                  {scrivImporting && scrivProgress
+                    ? `${scrivProgress.current}/${scrivProgress.total}`
+                    : 'Import .scriv'
+                  }
+                </div>
+              </div>
+            </div>
+            {/* Progress bar */}
+            {scrivImporting && scrivProgress && scrivProgress.total > 0 && (
+              <div className="absolute bottom-0 left-0 right-0 h-1 bg-purple-100 dark:bg-purple-900/30">
+                <div
+                  className="h-full bg-purple-500 transition-all duration-300 ease-out"
+                  style={{ width: `${Math.round((scrivProgress.current / scrivProgress.total) * 100)}%` }}
+                />
+              </div>
+            )}
           </button>
         </div>
 

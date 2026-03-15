@@ -96,6 +96,19 @@ const api = {
     addWord: (word) => ipcRenderer.invoke('spell:addWord', { word })
   },
 
+  // Session Re-entry
+  session: {
+    save: (data) => ipcRenderer.invoke('session:save', { data }),
+    get: () => ipcRenderer.invoke('session:get')
+  },
+
+  // Writing Stats
+  stats: {
+    record: (data) => ipcRenderer.invoke('stats:record', data),
+    get: () => ipcRenderer.invoke('stats:get'),
+    incrementSession: () => ipcRenderer.invoke('stats:incrementSession')
+  },
+
   // Cloud Sync
   auth: {
     google: () => ipcRenderer.invoke('auth:google'),
@@ -114,6 +127,18 @@ const api = {
     },
     offImportProgress: (handler) => {
       ipcRenderer.removeListener('import:progress', handler)
+    }
+  },
+  // Scrivener Import
+  import: {
+    scrivener: () => ipcRenderer.invoke('import:scrivener'),
+    onScrivenerProgress: (callback) => {
+      const handler = (_event, data) => callback(data)
+      ipcRenderer.on('import:scrivener:progress', handler)
+      return handler
+    },
+    offScrivenerProgress: (handler) => {
+      ipcRenderer.removeListener('import:scrivener:progress', handler)
     }
   },
   window: {

@@ -6,6 +6,7 @@ const DeleteConfirmationModal = lazy(() => import('./components/ui/DeleteConfirm
 const ExportModal = lazy(() => import('./components/modals/ExportModal'))
 const ThemeModal = lazy(() => import('./components/modals/ThemeModal'))
 const WelcomeScreen = lazy(() => import('./components/WelcomeScreen'))
+const WorldMapModal = lazy(() => import('./components/worldmap/WorldMapModal'))
 
 
 import Binder from './components/layout/Binder'
@@ -64,7 +65,8 @@ const App = () => {
     toggleBinder,
     openCreateProjectModal,
     closeCreateProjectModal,
-    isCreateProjectModalOpen
+    isCreateProjectModalOpen,
+    isWorldMapOpen
   } = useStore()
 
   const { isProjectLoaded, currentProject, openProjectWithDialog, createProject } = useProjectStore()
@@ -216,6 +218,7 @@ const App = () => {
           />
           <DeleteConfirmationModal />
           <ThemeModal />
+          {isWorldMapOpen && <WorldMapModal />}
         </Suspense>
 
         {/* Overlay for sidebars in compact/split view */}

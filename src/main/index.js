@@ -1,6 +1,6 @@
 // Force Rebuild 3
 import 'dotenv/config'
-import { app, shell, BrowserWindow, ipcMain, dialog, protocol, net } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, dialog, protocol, net, session } from 'electron'
 import { join, basename } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
@@ -20,6 +20,9 @@ import { exportFilesToDocx } from './services/docxService.js'
 import { writeFileSync } from 'fs'
 import SpellChecker from 'simple-spellchecker'
 import SyncManager from './services/SyncManager.js'
+import { importScrivenerProject } from './services/scrivenerImporter.js'
+import { saveSessionState, getSessionState } from './sessionStore.js'
+import { recordDailyStats, incrementSessionCount, getWritingStats } from './writingStatsStore.js'
 
 // Store current project path in memory
 let currentProjectPath = null
@@ -30,6 +33,17 @@ console.log('[Main] Requesting single instance lock...')
 const gotTheLock = app.requestSingleInstanceLock()
 console.log('[Main] Lock obtained:', gotTheLock)
 
+
+
+app.whenReady().then(async () => {
+  try {
+    await session.defaultSession.clearCache();
+    console.log("Cache cleared");
+  } catch (e) {
+    console.error("Cache clear failed", e);
+  }
+});
+app.commandLine.appendSwitch("disable-http-cache");
 if (!gotTheLock) {
   console.log('[Main] Quitting because lock was not obtained.')
   app.quit()
@@ -41,6 +55,10 @@ if (!gotTheLock) {
     const windows = BrowserWindow.getAllWindows()
     if (windows.length > 0) {
       const mainWindow = windows[0]
+      mainWindow.webContents.on("render-process-gone", () => {
+        console.log("Renderer crashed — reloading");
+        mainWindow.reload();
+      });
       if (mainWindow.isMinimized()) mainWindow.restore()
       mainWindow.focus()
     }
@@ -235,6 +253,33 @@ function registerIPCHandlers() {
   // Get recent projects
   safeHandle('project:getRecent', async () => {
     return getRecentProjects()
+  })
+
+  // Session Handlers
+  safeHandle('session:save', async (event, { data }) => {
+    if (!currentProjectPath) return false
+    return await saveSessionState(currentProjectPath, data)
+  })
+
+  safeHandle('session:get', async () => {
+    if (!currentProjectPath) return null
+    return await getSessionState(currentProjectPath)
+  })
+
+  // Writing Stats Handlers
+  safeHandle('stats:record', async (event, { wordsDelta, minutesDelta, fileId, fileName }) => {
+    if (!currentProjectPath) return false
+    return await recordDailyStats(currentProjectPath, wordsDelta, minutesDelta, fileId, fileName)
+  })
+
+  safeHandle('stats:get', async () => {
+    if (!currentProjectPath) return null
+    return await getWritingStats(currentProjectPath)
+  })
+
+  safeHandle('stats:incrementSession', async () => {
+    if (!currentProjectPath) return
+    return await incrementSessionCount(currentProjectPath)
   })
 
   // Create new project
@@ -852,6 +897,74 @@ function registerIPCHandlers() {
   })
 
 
+  // ============================================
+  // SCRIVENER IMPORT HANDLER
+  // ============================================
+  safeHandle('import:scrivener', async (event) => {
+    try {
+      // 1. Pick the .scriv folder
+      const scrivResult = await dialog.showOpenDialog({
+        title: 'Select Scrivener Project (.scriv folder)',
+        properties: ['openDirectory'],
+        filters: []
+      })
+
+      if (scrivResult.canceled || !scrivResult.filePaths[0]) {
+        return { success: false, canceled: true }
+      }
+
+      const scrivPath = scrivResult.filePaths[0]
+
+      // Validate it looks like a .scriv folder
+      const folderName = basename(scrivPath)
+      if (!folderName.endsWith('.scriv')) {
+        return { success: false, error: 'Selected folder does not appear to be a Scrivener project (.scriv)' }
+      }
+
+      // 2. Pick destination folder
+      const projectName = folderName.replace(/\.scriv$/i, '')
+      const destResult = await dialog.showSaveDialog({
+        title: 'Choose where to save the imported project',
+        defaultPath: projectName,
+        properties: ['createDirectory']
+      })
+
+      if (destResult.canceled || !destResult.filePath) {
+        return { success: false, canceled: true }
+      }
+
+      const destPath = destResult.filePath
+
+      // 3. Run import with progress
+      const win = BrowserWindow.fromWebContents(event.sender)
+      const onProgress = (data) => {
+        if (win && !win.isDestroyed()) {
+          win.webContents.send('import:scrivener:progress', data)
+        }
+      }
+
+      const result = await importScrivenerProject(scrivPath, destPath, onProgress)
+
+      if (result.success) {
+        // 4. Open the imported project
+        const openResult = fileManager.openProject(destPath)
+        if (openResult.success) {
+          currentProjectPath = destPath
+          currentManifest = openResult.manifest
+          addRecentProject(openResult.manifest.name, destPath)
+          startWatcher(destPath, onWatcherUpdate)
+          await loadCustomWords()
+          SyncManager.setCurrentProject(destPath)
+        }
+        return { ...result, manifest: openResult.manifest }
+      }
+
+      return result
+    } catch (error) {
+      console.error('[IPC] Scrivener import error:', error)
+      return { success: false, error: error.message }
+    }
+  })
 
   // console.log('[IPC] All handlers registered')
 }

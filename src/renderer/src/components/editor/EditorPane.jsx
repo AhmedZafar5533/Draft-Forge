@@ -193,6 +193,7 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
 
         <Suspense fallback={null}>
           <TiptapEditor
+            key={fileId}
             fileId={fileId}
             isActive={isActive}
             onEditorReady={onEditorReady}

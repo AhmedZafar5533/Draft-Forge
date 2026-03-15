@@ -14,6 +14,8 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 export function useGrammarCheck(fullText) {
     const [issues, setIssues] = useState([])
     const [isLoading, setIsLoading] = useState(false)
+    const lastProcessedTextRef = useRef('')
+
 
     const workerRef = useRef(null)
     const versionRef = useRef(0)
@@ -27,12 +29,13 @@ export function useGrammarCheck(fullText) {
         )
 
         workerRef.current.onmessage = (e) => {
-            const { issues: resultIssues, requestId } = e.data
+            const { issues: resultIssues, requestId, text: completedText } = e.data
 
             // Stale request protection: discard if text changed since request
             if (requestId !== versionRef.current) return
 
             setIssues(resultIssues || [])
+            lastProcessedTextRef.current = completedText || ''
             setIsLoading(false)
         }
 
@@ -64,6 +67,7 @@ export function useGrammarCheck(fullText) {
 
         if (!fullText || !fullText.trim()) {
             setIssues([])
+            lastProcessedTextRef.current = ''
             setIsLoading(false)
             return
         }
@@ -89,9 +93,15 @@ export function useGrammarCheck(fullText) {
         }
     }, [fullText])
 
+    // Derived loading state: true if internal state says so OR if the text has changed
+    // since we last received results. This prevents the 1-frame blink where isLoading
+    // is false while the text is already different.
+    const isStale = fullText !== lastProcessedTextRef.current
+    const effectiveLoading = isLoading || (fullText && isStale)
+
     return {
         issues,
-        isLoading,
+        isLoading: effectiveLoading,
         issueCount: issues.length
     }
 }

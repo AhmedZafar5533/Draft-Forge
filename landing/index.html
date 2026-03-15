@@ -1,0 +1,1143 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Zen Writer — Distraction-Free Writing</title>
+    <meta name="description"
+        content="A minimal, beautiful writing app for authors who value focus. Cloud sync, version history, and a calm interface designed for deep work.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Instrument+Serif&display=swap"
+        rel="stylesheet">
+    <style>
+        /* ── Reset ── */
+        *,
+        *::before,
+        *::after {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html {
+            scroll-behavior: smooth;
+        }
+
+        :root {
+            --bg: #fafaf9;
+            --surface: #ffffff;
+            --text: #1a1a1a;
+            --text-secondary: #737373;
+            --text-tertiary: #a3a3a3;
+            --border: #e8e8e6;
+            --border-subtle: #f0f0ee;
+            --sans: 'Inter', -apple-system, system-ui, sans-serif;
+            --serif: 'Instrument Serif', Georgia, serif;
+        }
+
+        body {
+            font-family: var(--sans);
+            background: var(--bg);
+            color: var(--text);
+            -webkit-font-smoothing: antialiased;
+            overflow-x: hidden;
+        }
+
+        ::selection {
+            background: rgba(26, 26, 26, 0.08);
+        }
+
+        /* ── Reveal System ── */
+        [data-reveal] {
+            opacity: 0;
+            transform: translateY(16px);
+            transition: opacity 0.7s cubic-bezier(0.16, 1, 0.3, 1),
+                transform 0.7s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        [data-reveal].in {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        [data-reveal="1"] {
+            transition-delay: 0.06s;
+        }
+
+        [data-reveal="2"] {
+            transition-delay: 0.12s;
+        }
+
+        [data-reveal="3"] {
+            transition-delay: 0.18s;
+        }
+
+        [data-reveal="4"] {
+            transition-delay: 0.24s;
+        }
+
+        [data-reveal="5"] {
+            transition-delay: 0.30s;
+        }
+
+        /* ── Nav ── */
+        nav {
+            position: fixed;
+            inset: 0 0 auto 0;
+            z-index: 100;
+            padding: 0 clamp(1.5rem, 4vw, 3rem);
+        }
+
+        nav::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: rgba(250, 250, 249, 0.8);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border-bottom: 1px solid transparent;
+            transition: border-color 0.4s ease;
+            z-index: -1;
+            opacity: 0;
+            transition: opacity 0.4s ease;
+        }
+
+        nav.scrolled::after {
+            opacity: 1;
+            border-bottom-color: var(--border);
+        }
+
+        .nav-inner {
+            max-width: 1000px;
+            margin: 0 auto;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            height: 56px;
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            text-decoration: none;
+            color: var(--text);
+            font-size: 0.85rem;
+            font-weight: 500;
+            letter-spacing: -0.01em;
+        }
+
+        .logo svg {
+            width: 22px;
+            height: 22px;
+        }
+
+        .nav-right {
+            display: flex;
+            align-items: center;
+            gap: 1.75rem;
+        }
+
+        .nav-link {
+            font-size: 0.775rem;
+            color: var(--text-secondary);
+            text-decoration: none;
+            transition: color 0.2s ease;
+        }
+
+        .nav-link:hover {
+            color: var(--text);
+        }
+
+        .nav-download {
+            font-size: 0.75rem;
+            font-weight: 500;
+            color: var(--bg);
+            background: var(--text);
+            padding: 6px 16px;
+            border-radius: 6px;
+            text-decoration: none;
+            transition: opacity 0.2s ease;
+        }
+
+        .nav-download:hover {
+            opacity: 0.8;
+        }
+
+        /* ── Hero ── */
+        .hero {
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 10rem clamp(1.5rem, 4vw, 3rem) 6rem;
+            text-align: center;
+        }
+
+        .hero-eyebrow {
+            font-size: 0.7rem;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            color: var(--text-tertiary);
+            margin-bottom: 1.5rem;
+        }
+
+        .hero h1 {
+            font-family: var(--serif);
+            font-size: clamp(2.75rem, 7vw, 4.5rem);
+            font-weight: 400;
+            line-height: 1.05;
+            letter-spacing: -0.02em;
+            margin-bottom: 1.5rem;
+        }
+
+        .hero h1 em {
+            font-style: italic;
+        }
+
+        .hero-desc {
+            font-size: 1rem;
+            line-height: 1.7;
+            color: var(--text-secondary);
+            max-width: 400px;
+            margin: 0 auto 2.5rem;
+        }
+
+        .hero-cta {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 24px;
+            background: var(--text);
+            color: var(--bg);
+            border-radius: 8px;
+            text-decoration: none;
+            font-size: 0.825rem;
+            font-weight: 500;
+            transition: opacity 0.2s ease;
+        }
+
+        .hero-cta:hover {
+            opacity: 0.8;
+        }
+
+        .hero-cta svg {
+            width: 15px;
+            height: 15px;
+            stroke: currentColor;
+            stroke-width: 2;
+            fill: none;
+        }
+
+        .hero-platforms {
+            margin-top: 0.75rem;
+            font-size: 0.675rem;
+            color: var(--text-tertiary);
+        }
+
+        /* ── Mockup ── */
+        .mockup-section {
+            max-width: 880px;
+            margin: 0 auto;
+            padding: 0 clamp(1.5rem, 4vw, 3rem) 6rem;
+        }
+
+        .mockup {
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            overflow: hidden;
+            background: var(--surface);
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 8px 32px rgba(0, 0, 0, 0.04);
+        }
+
+        .mockup-bar {
+            display: flex;
+            align-items: center;
+            height: 36px;
+            padding: 0 14px;
+            background: var(--bg);
+            border-bottom: 1px solid var(--border);
+        }
+
+        .mockup-dots {
+            display: flex;
+            gap: 6px;
+        }
+
+        .mockup-dots i {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--border);
+        }
+
+        .mockup-body {
+            display: flex;
+            min-height: 340px;
+        }
+
+        .mock-sidebar {
+            width: 180px;
+            border-right: 1px solid var(--border-subtle);
+            padding: 16px 10px;
+            background: var(--bg);
+            flex-shrink: 0;
+        }
+
+        .mock-sidebar-label {
+            font-size: 0.55rem;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--text-tertiary);
+            padding: 0 8px;
+            margin-bottom: 6px;
+        }
+
+        .mock-sidebar-item {
+            font-size: 0.72rem;
+            padding: 5px 8px;
+            border-radius: 4px;
+            color: var(--text-secondary);
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            margin-bottom: 1px;
+        }
+
+        .mock-sidebar-item.active {
+            background: rgba(0, 0, 0, 0.04);
+            color: var(--text);
+            font-weight: 500;
+        }
+
+        .mock-sidebar-item svg {
+            width: 13px;
+            height: 13px;
+            stroke: currentColor;
+            stroke-width: 1.5;
+            fill: none;
+            flex-shrink: 0;
+            opacity: 0.5;
+        }
+
+        .mock-editor {
+            flex: 1;
+            padding: 2.5rem 3rem;
+        }
+
+        .mock-title {
+            font-family: var(--serif);
+            font-size: 1.55rem;
+            margin-bottom: 1.25rem;
+            color: var(--text);
+        }
+
+        .mock-prose {
+            font-size: 0.88rem;
+            line-height: 1.85;
+            color: var(--text-secondary);
+        }
+
+        .mock-cursor {
+            display: inline-block;
+            width: 1.5px;
+            height: 1em;
+            background: var(--text);
+            vertical-align: text-bottom;
+            margin-left: 1px;
+            animation: blink 1s step-end infinite;
+        }
+
+        @keyframes blink {
+            50% {
+                opacity: 0;
+            }
+        }
+
+        /* ── Divider ── */
+        .divider {
+            width: 32px;
+            height: 1px;
+            background: var(--border);
+            margin: 5rem auto;
+        }
+
+        /* ── Features ── */
+        .section-wrap {
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 0 clamp(1.5rem, 4vw, 3rem);
+        }
+
+        .section-header {
+            text-align: center;
+            margin-bottom: 3.5rem;
+        }
+
+        .section-eyebrow {
+            font-size: 0.65rem;
+            text-transform: uppercase;
+            letter-spacing: 0.12em;
+            color: var(--text-tertiary);
+            margin-bottom: 0.75rem;
+        }
+
+        .section-heading {
+            font-family: var(--serif);
+            font-size: clamp(1.75rem, 4vw, 2.5rem);
+            font-weight: 400;
+            letter-spacing: -0.01em;
+            line-height: 1.15;
+        }
+
+        .features-list {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 0;
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        .feature {
+            padding: 2rem 1.75rem;
+            border-bottom: 1px solid var(--border);
+            background: var(--surface);
+            transition: background 0.3s ease;
+        }
+
+        .feature:nth-child(1),
+        .feature:nth-child(2) {
+            border-right: 1px solid var(--border);
+        }
+
+        .feature:nth-child(4),
+        .feature:nth-child(5) {
+            border-right: 1px solid var(--border);
+        }
+
+        .feature:nth-child(4),
+        .feature:nth-child(5),
+        .feature:nth-child(6) {
+            border-bottom: none;
+        }
+
+        .feature:hover {
+            background: var(--bg);
+        }
+
+        .feature-icon {
+            width: 32px;
+            height: 32px;
+            border-radius: 7px;
+            border: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 1rem;
+            transition: border-color 0.3s ease;
+        }
+
+        .feature:hover .feature-icon {
+            border-color: var(--text-tertiary);
+        }
+
+        .feature-icon svg {
+            width: 15px;
+            height: 15px;
+            stroke: var(--text);
+            stroke-width: 1.6;
+            fill: none;
+        }
+
+        .feature h3 {
+            font-size: 0.825rem;
+            font-weight: 600;
+            letter-spacing: -0.01em;
+            margin-bottom: 0.35rem;
+        }
+
+        .feature p {
+            font-size: 0.76rem;
+            line-height: 1.55;
+            color: var(--text-secondary);
+        }
+
+        /* ── Quote ── */
+        .quote-section {
+            text-align: center;
+            padding: 5rem clamp(1.5rem, 4vw, 3rem);
+        }
+
+        .quote-section blockquote {
+            font-family: var(--serif);
+            font-size: clamp(1.2rem, 2.5vw, 1.5rem);
+            font-style: italic;
+            color: var(--text-secondary);
+            max-width: 520px;
+            margin: 0 auto;
+            line-height: 1.5;
+        }
+
+        .quote-section cite {
+            display: block;
+            font-family: var(--sans);
+            font-style: normal;
+            font-size: 0.7rem;
+            color: var(--text-tertiary);
+            margin-top: 1rem;
+            letter-spacing: 0.05em;
+        }
+
+        /* ── Themes ── */
+        .themes-wrap {
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 5rem clamp(1.5rem, 4vw, 3rem);
+        }
+
+        .themes-chips {
+            display: flex;
+            gap: 8px;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+
+        .theme-pill {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 14px 8px 10px;
+            border: 1px solid var(--border);
+            border-radius: 100px;
+            background: var(--surface);
+            cursor: pointer;
+            transition: all 0.25s ease;
+            font-size: 0;
+        }
+
+        .theme-pill:hover {
+            border-color: var(--text-tertiary);
+        }
+
+        .theme-pill.active {
+            border-color: var(--text);
+            box-shadow: 0 0 0 1px var(--text);
+        }
+
+        .theme-swatch {
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            border: 1px solid rgba(0, 0, 0, 0.08);
+            flex-shrink: 0;
+        }
+
+        .theme-name {
+            font-size: 0.7rem;
+            font-weight: 500;
+            color: var(--text);
+        }
+
+        /* ── Bento Detail Cards ── */
+        .bento-section {
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 0 clamp(1.5rem, 4vw, 3rem) 5rem;
+        }
+
+        .bento {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        .bento-item {
+            padding: 2.5rem 2rem;
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+        }
+
+        .bento-item:nth-child(odd) {
+            border-right: 1px solid var(--border);
+        }
+
+        .bento-item:nth-child(3),
+        .bento-item:nth-child(4) {
+            border-bottom: none;
+        }
+
+        .bento-item h3 {
+            font-size: 0.875rem;
+            font-weight: 600;
+            margin-bottom: 0.4rem;
+            letter-spacing: -0.01em;
+        }
+
+        .bento-item p {
+            font-size: 0.78rem;
+            line-height: 1.6;
+            color: var(--text-secondary);
+        }
+
+        .bento-mini {
+            margin-top: 1.5rem;
+            padding: 1rem;
+            background: var(--bg);
+            border: 1px solid var(--border-subtle);
+            border-radius: 6px;
+            font-size: 0.78rem;
+            line-height: 1.55;
+            color: var(--text-secondary);
+        }
+
+        .bento-mini strong {
+            color: var(--text);
+            font-weight: 500;
+        }
+
+        .bento-mini .hl {
+            background: rgba(37, 99, 235, 0.07);
+            padding: 0 3px;
+            border-radius: 2px;
+        }
+
+        .version-pills {
+            display: flex;
+            gap: 6px;
+            margin-top: 1.5rem;
+        }
+
+        .vpill {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            padding: 4px 10px;
+            border: 1px solid var(--border);
+            border-radius: 100px;
+            font-size: 0.625rem;
+            color: var(--text-secondary);
+            background: var(--bg);
+        }
+
+        .vpill i {
+            width: 4px;
+            height: 4px;
+            border-radius: 50%;
+            background: var(--border);
+        }
+
+        .vpill.current i {
+            background: #22c55e;
+        }
+
+        /* ── CTA ── */
+        .cta {
+            text-align: center;
+            padding: 5rem clamp(1.5rem, 4vw, 3rem) 6rem;
+        }
+
+        .cta h2 {
+            font-family: var(--serif);
+            font-size: clamp(1.75rem, 4vw, 2.5rem);
+            font-weight: 400;
+            margin-bottom: 0.75rem;
+        }
+
+        .cta p {
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+            margin-bottom: 2rem;
+        }
+
+        .cta-btns {
+            display: flex;
+            gap: 8px;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+
+        .cta-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            padding: 10px 20px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            text-decoration: none;
+            font-size: 0.8rem;
+            font-weight: 500;
+            color: var(--text);
+            background: var(--surface);
+            transition: all 0.2s ease;
+        }
+
+        .cta-btn:hover {
+            border-color: var(--text-tertiary);
+            background: var(--bg);
+        }
+
+        .cta-btn svg {
+            width: 16px;
+            height: 16px;
+            fill: currentColor;
+        }
+
+        .cta-sub {
+            margin-top: 1rem;
+            font-size: 0.65rem;
+            color: var(--text-tertiary);
+        }
+
+        /* ── Footer ── */
+        footer {
+            border-top: 1px solid var(--border);
+            padding: 2rem clamp(1.5rem, 4vw, 3rem);
+        }
+
+        .footer-inner {
+            max-width: 1000px;
+            margin: 0 auto;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .footer-left {
+            font-size: 0.7rem;
+            color: var(--text-tertiary);
+        }
+
+        .footer-links {
+            display: flex;
+            gap: 1.5rem;
+            list-style: none;
+        }
+
+        .footer-links a {
+            font-size: 0.7rem;
+            color: var(--text-tertiary);
+            text-decoration: none;
+            transition: color 0.2s ease;
+        }
+
+        .footer-links a:hover {
+            color: var(--text-secondary);
+        }
+
+        /* ── Responsive ── */
+        @media (max-width: 768px) {
+            .nav-links-group {
+                display: none;
+            }
+
+            .features-list {
+                grid-template-columns: 1fr;
+            }
+
+            .feature {
+                border-right: none !important;
+            }
+
+            .feature:last-child {
+                border-bottom: none;
+            }
+
+            .bento {
+                grid-template-columns: 1fr;
+            }
+
+            .bento-item {
+                border-right: none !important;
+            }
+
+            .bento-item:nth-child(3) {
+                border-bottom: 1px solid var(--border);
+            }
+
+            .mock-sidebar {
+                display: none;
+            }
+
+            .mock-editor {
+                padding: 1.75rem;
+            }
+
+            .cta-btns {
+                flex-direction: column;
+                align-items: center;
+            }
+
+            .footer-inner {
+                flex-direction: column;
+                gap: 1rem;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- ── Nav ── -->
+    <nav id="nav">
+        <div class="nav-inner">
+            <a href="#" class="logo">
+                <svg viewBox="0 0 512 512" fill="none">
+                    <g transform="translate(106,106) scale(0.6)" stroke="currentColor" stroke-width="44"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M100 100L400 100L100 400L400 400" />
+                    </g>
+                </svg>
+                Zen Writer
+            </a>
+            <div class="nav-right">
+                <span class="nav-links-group">
+                    <a href="#features" class="nav-link">Features</a>
+                    <a href="#themes" class="nav-link">Themes</a>
+                </span>
+                <a href="#download" class="nav-download">Download</a>
+            </div>
+        </div>
+    </nav>
+
+    <!-- ── Hero ── -->
+    <section class="hero">
+        <p class="hero-eyebrow" data-reveal>For writers who value focus</p>
+        <h1 data-reveal="1">Write with<br>nothing <em>in the way</em></h1>
+        <p class="hero-desc" data-reveal="2">
+            A calm, minimal environment for your next novel, screenplay, or essay. Just your words — nothing else.
+        </p>
+        <a href="#download" class="hero-cta" data-reveal="3">
+            <svg viewBox="0 0 24 24">
+                <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" />
+            </svg>
+            Download Free
+        </a>
+        <p class="hero-platforms" data-reveal="4">Windows · macOS · Linux</p>
+    </section>
+
+    <!-- ── Mockup ── -->
+    <div class="mockup-section" data-reveal="5">
+        <div class="mockup">
+            <div class="mockup-bar">
+                <div class="mockup-dots"><i></i><i></i><i></i></div>
+            </div>
+            <div class="mockup-body">
+                <div class="mock-sidebar">
+                    <div class="mock-sidebar-label">Chapters</div>
+                    <div class="mock-sidebar-item">
+                        <svg viewBox="0 0 24 24">
+                            <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
+                            <polyline points="14 2 14 8 20 8" />
+                        </svg>
+                        Prologue
+                    </div>
+                    <div class="mock-sidebar-item active">
+                        <svg viewBox="0 0 24 24">
+                            <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
+                            <polyline points="14 2 14 8 20 8" />
+                        </svg>
+                        Chapter 1
+                    </div>
+                    <div class="mock-sidebar-item">
+                        <svg viewBox="0 0 24 24">
+                            <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
+                            <polyline points="14 2 14 8 20 8" />
+                        </svg>
+                        Chapter 2
+                    </div>
+                    <div style="margin-top: 14px;">
+                        <div class="mock-sidebar-label">Notes</div>
+                        <div class="mock-sidebar-item">
+                            <svg viewBox="0 0 24 24">
+                                <path d="M12 20h9M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4z" />
+                            </svg>
+                            Characters
+                        </div>
+                    </div>
+                </div>
+                <div class="mock-editor">
+                    <div class="mock-title">The Weight of Crowns</div>
+                    <div class="mock-prose" id="typewriter"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <!-- ── Features ── -->
+    <section id="features" class="section-wrap">
+        <div class="section-header">
+            <p class="section-eyebrow" data-reveal>Features</p>
+            <h2 class="section-heading" data-reveal="1">Everything you need,<br>nothing you don't</h2>
+        </div>
+        <div class="features-list">
+            <div class="feature" data-reveal>
+                <div class="feature-icon">
+                    <svg viewBox="0 0 24 24">
+                        <circle cx="12" cy="12" r="10" />
+                        <path d="M12 8v8M8 12h8" />
+                    </svg>
+                </div>
+                <h3>Focus Mode</h3>
+                <p>Dims everything except your current paragraph. A blank canvas for deep work.</p>
+            </div>
+            <div class="feature" data-reveal="1">
+                <div class="feature-icon">
+                    <svg viewBox="0 0 24 24">
+                        <path d="M4 7h16M4 12h16M4 17h10" />
+                    </svg>
+                </div>
+                <h3>Typewriter Mode</h3>
+                <p>Your cursor stays centered on screen. No scrolling — just steady, smooth flow.</p>
+            </div>
+            <div class="feature" data-reveal="2">
+                <div class="feature-icon">
+                    <svg viewBox="0 0 24 24">
+                        <path d="M12 20h9M16.5 3.5a2.12 2.12 0 013 3L7 19l-4 1 1-4z" />
+                    </svg>
+                </div>
+                <h3>Spell & Grammar</h3>
+                <p>Built-in checker that catches errors without interrupting your writing rhythm.</p>
+            </div>
+            <div class="feature" data-reveal>
+                <div class="feature-icon">
+                    <svg viewBox="0 0 24 24">
+                        <circle cx="12" cy="12" r="10" />
+                        <polyline points="12 6 12 12 16 14" />
+                    </svg>
+                </div>
+                <h3>Version History</h3>
+                <p>Automatic snapshots on every save. Rewind to any earlier version instantly.</p>
+            </div>
+            <div class="feature" data-reveal="1">
+                <div class="feature-icon">
+                    <svg viewBox="0 0 24 24">
+                        <path d="M18 10h-1.26A8 8 0 109 20h9a5 5 0 000-10z" />
+                    </svg>
+                </div>
+                <h3>Cloud Sync</h3>
+                <p>Encrypted Google Drive sync. Your manuscripts stay private and available everywhere.</p>
+            </div>
+            <div class="feature" data-reveal="2">
+                <div class="feature-icon">
+                    <svg viewBox="0 0 24 24">
+                        <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
+                        <path d="M14 2v6h6" />
+                    </svg>
+                </div>
+                <h3>Export</h3>
+                <p>One-click PDF and Word export with proper formatting and page breaks.</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- ── Quote ── -->
+    <section class="quote-section">
+        <blockquote data-reveal>"The scariest moment is always just before you start."</blockquote>
+        <cite data-reveal="1">Stephen King</cite>
+    </section>
+
+    <!-- ── Themes ── -->
+    <section id="themes" class="themes-wrap">
+        <div class="section-header">
+            <p class="section-eyebrow" data-reveal>Personalize</p>
+            <h2 class="section-heading" data-reveal="1">Eight themes, one that's yours</h2>
+        </div>
+        <div class="themes-chips" data-reveal="2">
+            <button class="theme-pill active" data-bg="#fbfbfb" data-text="#37352f" data-side="#f4f4f2">
+                <span class="theme-swatch" style="background:#fbfbfb"></span>
+                <span class="theme-name">Default</span>
+            </button>
+            <button class="theme-pill" data-bg="#F9F5EB" data-text="#4A4A4A" data-side="#F2EEE2">
+                <span class="theme-swatch" style="background:#F9F5EB"></span>
+                <span class="theme-name">Paper</span>
+            </button>
+            <button class="theme-pill" data-bg="#121212" data-text="#E0E0E0" data-side="#0D0D0D">
+                <span class="theme-swatch" style="background:#121212"></span>
+                <span class="theme-name">Midnight</span>
+            </button>
+            <button class="theme-pill" data-bg="#F1F5F2" data-text="#2C3E33" data-side="#E6EBE7">
+                <span class="theme-swatch" style="background:#F1F5F2"></span>
+                <span class="theme-name">Sage</span>
+            </button>
+            <button class="theme-pill" data-bg="#F0F4F8" data-text="#334E68" data-side="#E1E8F0">
+                <span class="theme-swatch" style="background:#F0F4F8"></span>
+                <span class="theme-name">Nordic</span>
+            </button>
+            <button class="theme-pill" data-bg="#FFF5F5" data-text="#5E4B56" data-side="#FAEEEE">
+                <span class="theme-swatch" style="background:#FFF5F5"></span>
+                <span class="theme-name">Sakura</span>
+            </button>
+            <button class="theme-pill" data-bg="#F5F5F5" data-text="#1A1A1A" data-side="#EEEEEE">
+                <span class="theme-swatch" style="background:#F5F5F5"></span>
+                <span class="theme-name">Carbon</span>
+            </button>
+            <button class="theme-pill" data-bg="#1a1a1a" data-text="#e8e6e3" data-side="#141414">
+                <span class="theme-swatch" style="background:#1a1a1a"></span>
+                <span class="theme-name">Zenith</span>
+            </button>
+        </div>
+    </section>
+
+    <div class="divider"></div>
+
+    <!-- ── Bento ── -->
+    <section class="bento-section">
+        <div class="section-header">
+            <p class="section-eyebrow" data-reveal>Details</p>
+            <h2 class="section-heading" data-reveal="1">The small things<br>that matter most</h2>
+        </div>
+        <div class="bento">
+            <div class="bento-item" data-reveal>
+                <h3>Story Bible</h3>
+                <p>Character profiles, world-building notes, and plot arcs — right beside your manuscript.</p>
+                <div class="bento-mini">
+                    <strong>Elena Ashworth</strong><br>
+                    Age: 32 · Role: Protagonist<br>
+                    <span class="hl">Motivation: Reclaim her family's lost kingdom</span>
+                </div>
+            </div>
+            <div class="bento-item" data-reveal="1">
+                <h3>Version Snapshots</h3>
+                <p>Browse your writing timeline and restore any previous version in one click.</p>
+                <div class="version-pills">
+                    <span class="vpill"><i></i> v1 · 2d ago</span>
+                    <span class="vpill"><i></i> v2 · Yesterday</span>
+                    <span class="vpill current"><i></i> v3 · Now</span>
+                </div>
+            </div>
+            <div class="bento-item" data-reveal>
+                <h3>Encrypted Sync</h3>
+                <p>AES-256-GCM encryption with a key derived from your identity. Your manuscripts are encrypted before
+                    they leave your machine.</p>
+            </div>
+            <div class="bento-item" data-reveal="1">
+                <h3>Works Offline</h3>
+                <p>Everything runs locally. No internet needed to write, organize, or export. Sync happens when you
+                    reconnect.</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- ── CTA ── -->
+    <section class="cta" id="download">
+        <h2 data-reveal>Start writing today</h2>
+        <p data-reveal="1">Free, open-source, and always will be.</p>
+        <div class="cta-btns" data-reveal="2">
+            <a href="#" class="cta-btn">
+                <svg viewBox="0 0 24 24">
+                    <path
+                        d="M3 5.548l7.502-.98v7.236H3V5.548zm0 13.063l7.502.98v-7.216H3v6.236zM11.502 4.4L21 3v8.804h-9.498V4.4zm0 15.36L21 21v-8.636h-9.498v7.396z" />
+                </svg>
+                Windows
+            </a>
+            <a href="#" class="cta-btn">
+                <svg viewBox="0 0 24 24">
+                    <path
+                        d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.8-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M13 3.5c.73-.83 1.94-1.46 2.94-1.5.13 1.17-.34 2.35-1.04 3.19-.69.85-1.83 1.51-2.95 1.42-.15-1.15.41-2.35 1.05-3.11z" />
+                </svg>
+                macOS
+            </a>
+            <a href="#" class="cta-btn">
+                <svg viewBox="0 0 24 24">
+                    <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
+                </svg>
+                Linux
+            </a>
+        </div>
+        <p class="cta-sub" data-reveal="3">No account required · Your data stays on your machine</p>
+    </section>
+
+    <!-- ── Footer ── -->
+    <footer>
+        <div class="footer-inner">
+            <div class="footer-left">© 2026 Zen Writer</div>
+            <ul class="footer-links">
+                <li><a href="#">GitHub</a></li>
+                <li><a href="#">Privacy</a></li>
+                <li><a href="#">License</a></li>
+            </ul>
+        </div>
+    </footer>
+
+    <script>
+        // Scroll reveal
+        const io = new IntersectionObserver(entries => {
+            entries.forEach(e => { if (e.isIntersecting) e.target.classList.add('in'); });
+        }, { threshold: 0.12, rootMargin: '0px 0px -30px 0px' });
+        document.querySelectorAll('[data-reveal]').forEach(el => io.observe(el));
+
+        // Nav scroll
+        const nav = document.getElementById('nav');
+        let ticking = false;
+        window.addEventListener('scroll', () => {
+            if (!ticking) {
+                requestAnimationFrame(() => {
+                    nav.classList.toggle('scrolled', scrollY > 32);
+                    ticking = false;
+                });
+                ticking = true;
+            }
+        });
+
+        // Typewriter
+        const prose = "The dawn had not yet broken when Kael stood at the edge of the old stone bridge, the river below whispering secrets to the sleeping willows. He had carried the weight of the crown for three years now, and each passing season the gold felt heavier upon his brow.";
+        const el = document.getElementById('typewriter');
+        let ci = 0;
+
+        function type() {
+            if (ci >= prose.length) return;
+            const cur = el.querySelector('.mock-cursor');
+            if (cur) cur.remove();
+            el.innerHTML += prose[ci];
+            const c = document.createElement('span');
+            c.className = 'mock-cursor';
+            el.appendChild(c);
+            ci++;
+            const ch = prose[ci - 1];
+            const d = ch === '.' || ch === ',' ? 180 : ch === ' ' ? 50 : 30 + Math.random() * 20;
+            setTimeout(type, d);
+        }
+
+        setTimeout(type, 900);
+
+        // Theme pills → mockup preview
+        const pills = document.querySelectorAll('.theme-pill');
+        const mockEditor = document.querySelector('.mock-editor');
+        const mockTitle = document.querySelector('.mock-title');
+        const mockSidebar = document.querySelector('.mock-sidebar');
+
+        pills.forEach(p => {
+            p.addEventListener('click', () => {
+                pills.forEach(x => x.classList.remove('active'));
+                p.classList.add('active');
+                const bg = p.dataset.bg;
+                const txt = p.dataset.text;
+                const side = p.dataset.side;
+                mockEditor.style.transition = 'background 0.4s ease';
+                mockEditor.style.background = bg;
+                mockTitle.style.transition = 'color 0.4s ease';
+                mockTitle.style.color = txt;
+                mockSidebar.style.transition = 'background 0.4s ease';
+                mockSidebar.style.background = side;
+                document.getElementById('typewriter').style.transition = 'color 0.4s ease';
+                document.getElementById('typewriter').style.color = txt + '88';
+            });
+        });
+
+        // Smooth scroll
+        document.querySelectorAll('a[href^="#"]').forEach(a => {
+            a.addEventListener('click', e => {
+                const t = document.querySelector(a.getAttribute('href'));
+                if (t) { e.preventDefault(); t.scrollIntoView({ behavior: 'smooth' }); }
+            });
+        });
+    </script>
+</body>
+
+</html>

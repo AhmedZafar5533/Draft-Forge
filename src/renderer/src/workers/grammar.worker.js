@@ -1,122 +1,134 @@
 /**
  * grammar.worker.js
- * Background Web Worker for grammar & style analysis using the retext (unified) ecosystem.
+ * Background Web Worker for grammar & style analysis using Harper.js (WASM).
  * Completely separate from the spell check worker.
  */
 
-import { unified } from 'unified'
-import retextEnglish from 'retext-english'
-import retextStringify from 'retext-stringify'
-import retextPassive from 'retext-passive'
-import retextSimplify from 'retext-simplify'
-import retextReadability from 'retext-readability'
-import retextEquality from 'retext-equality'
-import retextRepeatedWords from 'retext-repeated-words'
+import { LocalLinter, binaryInlined as binary } from 'harper.js'
 
-// Initialize processor once (outside message handler for performance)
-const processor = unified()
-    .use(retextEnglish)
-    .use(retextPassive)
-    .use(retextSimplify)
-    .use(retextReadability, { age: 18 })
-    .use(retextEquality, { noBinary: true })
-    .use(retextRepeatedWords)
-    .use(retextStringify)
-
-// Categorize plugin source → issue type
-const GRAMMAR_SOURCES = new Set([
-    'retext-passive',
-    'retext-equality',
-    'retext-repeated-words'
+// Category mapping: Harper lint kinds → grammar or style
+const GRAMMAR_KINDS = new Set([
+    'Repetition',
+    'Miscellaneous',
+    'Formatting',
+    'Capitalization',
+    'WordChoice',
+    'Readability'
 ])
 
-function categorize(source) {
-    return GRAMMAR_SOURCES.has(source) ? 'grammar' : 'style'
+function categorize(kind) {
+    return GRAMMAR_KINDS.has(kind) ? 'grammar' : 'style'
 }
 
-/**
- * Format raw retext messages into natural, human-friendly descriptions.
- * Raw messages like "Unexpected `very`, remove it" are too technical.
- */
-function formatMessage(msg) {
-    const source = msg.source || ''
-    const actual = msg.actual || ''
-    const expected = msg.expected || []
+let linter = null
 
-    switch (source) {
-        case 'retext-passive':
-            return `Passive voice detected: "${actual}"`
+// Rules to DISABLE — spelling is handled by the dedicated spellcheck worker,
+// and quote-matching rules produce false positives on creative writing.
+const RULES_TO_DISABLE = new Set([
+    // Spelling — already handled by spellcheck.worker.js
+    'Spelling',
+    'SpellCheck',
+    'spell_check',
+    // Quote-matching — false positives on dialogue/creative writing
+    'UnclosedQuotes',
+    'MatchingQuotes',
+    'matching_quotes',
+    'unclosed_quotes',
+])
 
-        case 'retext-simplify':
-            if (expected.length > 0) {
-                return `"${actual}" can be simplified — try "${expected[0]}"`
+// Initialize the linter once on worker start
+async function initLinter() {
+    linter = new LocalLinter({ binary })
+    await linter.setup()
+
+    // Configure lint rules: enable all EXCEPT spelling and quote-matching
+    try {
+        const config = await linter.getLintConfig()
+        const tuned = {}
+        for (const [rule, value] of Object.entries(config)) {
+            const ruleLower = rule.toLowerCase()
+            // Disable spelling and quote rules
+            if (RULES_TO_DISABLE.has(rule) ||
+                ruleLower.includes('spell') ||
+                ruleLower.includes('quote')) {
+                tuned[rule] = false
+            } else {
+                // Enable everything else
+                tuned[rule] = true
             }
-            return `"${actual}" may be unnecessary — consider removing it`
-
-        case 'retext-equality':
-            if (expected.length > 0) {
-                const alts = expected.slice(0, 2).join('" or "')
-                return `"${actual}" may be insensitive — consider "${alts}"`
-            }
-            return `"${actual}" may be considered insensitive`
-
-        case 'retext-repeated-words': {
-            const word = actual.split(/\s+/)[0] || msg.ruleId || 'word'
-            return `"${word}" is repeated — remove the duplicate`
         }
+        await linter.setLintConfig(tuned)
 
-        case 'retext-readability':
-            return 'This sentence may be difficult to read — try breaking it up'
-
-        default:
-            // Clean up backtick formatting from other plugins
-            return (msg.reason || msg.message || 'Style issue detected')
-                .replace(/`([^`]+)`/g, '"$1"')
+        // Log enabled rules for debugging
+        const enabled = Object.entries(tuned).filter(([, v]) => v === true).map(([k]) => k)
+        const disabled = Object.entries(tuned).filter(([, v]) => v === false).map(([k]) => k)
+        console.log('[GrammarWorker] Enabled rules:', enabled)
+        console.log('[GrammarWorker] Disabled rules:', disabled)
+    } catch (e) {
+        console.warn('[GrammarWorker] Could not configure lint rules:', e)
     }
 }
+
+const linterReady = initLinter()
 
 self.onmessage = async (e) => {
     const { text, requestId } = e.data
 
     if (!text || !text.trim()) {
-        self.postMessage({ issues: [], requestId })
+        self.postMessage({ issues: [], requestId, text })
         return
     }
 
     try {
-        const file = await processor.process(text)
+        // Wait for linter to be ready (should only actually wait on first call)
+        await linterReady
 
-        const issues = file.messages
-            .filter((msg) => {
-                // VFile messages store position on msg.place (not msg.position)
-                const place = msg.place
-                return place && place.start && place.end &&
-                    place.start.offset !== undefined && place.end.offset !== undefined
-            })
-            .map((msg) => {
-                const place = msg.place
-                const start = place.start.offset
-                const end = place.end.offset
+        // Use 'plaintext' since we extract raw text from the editor (not markdown)
+        const lints = await linter.lint(text, { language: 'plaintext' })
 
-                return {
-                    message: formatMessage(msg),
-                    start,
-                    end,
-                    source: msg.source || 'unknown',
-                    type: categorize(msg.source || ''),
-                    ruleId: msg.ruleId || null,
-                    actual: msg.actual || text.slice(start, end),
-                    expected: msg.expected || [],
-                    context: {
-                        before: text.slice(Math.max(0, start - 30), start),
-                        after: text.slice(end, Math.min(text.length, end + 30))
-                    }
+        const issues = lints.map((lint) => {
+            const span = lint.span()
+            const start = span.start
+            const end = span.end
+            const message = lint.message()
+            const problemText = lint.get_problem_text()
+            const kind = lint.lint_kind()
+            const kindPretty = lint.lint_kind_pretty()
+
+            // Extract suggestions
+            const suggestions = lint.suggestions()
+            const expected = suggestions.map((s) => {
+                const text = s.get_replacement_text()
+                s.free()
+                return text
+            }).filter(t => t !== '')
+
+            // Build issue object matching existing sidebar shape
+            const issue = {
+                message,
+                start,
+                end,
+                source: kindPretty || kind || 'harper',
+                type: categorize(kind),
+                ruleId: kind || null,
+                actual: problemText || text.slice(start, end),
+                expected,
+                context: {
+                    before: text.slice(Math.max(0, start - 30), start),
+                    after: text.slice(end, Math.min(text.length, end + 30))
                 }
-            })
+            }
 
-        self.postMessage({ issues, requestId })
+            // Free WASM objects to prevent memory leaks
+            span.free()
+            lint.free()
+
+            return issue
+        })
+
+        self.postMessage({ issues, requestId, text })
     } catch (err) {
         console.error('[GrammarWorker] Processing error:', err)
-        self.postMessage({ issues: [], requestId, error: err.message })
+        self.postMessage({ issues: [], requestId, text, error: err.message })
     }
 }

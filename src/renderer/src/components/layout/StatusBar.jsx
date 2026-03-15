@@ -3,7 +3,7 @@ import { Check, Lock, ShieldCheck, Cloud, CloudOff, RefreshCw, AlertCircle } fro
 import { useStore } from '../../store/store'
 
 const StatusBar = () => {
-  const { wordCount, isPrivacyActive, togglePrivacy, syncStatus, isAuth } = useStore()
+  const { wordCount, sessionWordCount, isPrivacyActive, togglePrivacy, syncStatus, isAuth } = useStore()
 
   // Offline Detection
   const [isOnline, setIsOnline] = useState(navigator.onLine)
@@ -22,10 +22,18 @@ const StatusBar = () => {
   return (
     <footer className="h-12 border-t flex items-center justify-between px-6 text-xs" style={{ background: 'var(--color-notion-sidebar)', borderColor: 'var(--color-notion-border)' }}>
       {/* Left - Word Count */}
-      <div className="font-mono tracking-wide" style={{ color: 'var(--color-notion-text-dim)' }}>
-        <span className="font-semibold" style={{ color: 'var(--color-notion-text)' }}>
-          {wordCount.toLocaleString()}
-        </span> word{wordCount !== 1 ? 's' : ''}
+      <div className="flex items-center gap-3 font-mono tracking-wide" style={{ color: 'var(--color-notion-text-dim)' }}>
+        <div>
+          <span className="font-semibold" style={{ color: 'var(--color-notion-text)' }}>
+            {wordCount.toLocaleString()}
+          </span> word{wordCount !== 1 ? 's' : ''}
+        </div>
+        
+        {sessionWordCount > 0 && (
+          <div className="text-emerald-600 dark:text-emerald-500 font-medium">
+            +{sessionWordCount.toLocaleString()} this session
+          </div>
+        )}
       </div>
 
       {/* Right - Status, Privacy, Sync */}
@@ -55,7 +63,7 @@ const StatusBar = () => {
         )}
 
         {/* Human-Only Toggle */}
-        <div
+        {/* <div
           onClick={togglePrivacy}
           className="flex items-center gap-2 cursor-pointer group px-3 py-1.5 rounded-lg transition-colors"
           onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--color-notion-hover)'}
@@ -81,7 +89,7 @@ const StatusBar = () => {
           >
             Human-Only
           </span>
-        </div>
+        </div> */}
       </div>
     </footer>
   )

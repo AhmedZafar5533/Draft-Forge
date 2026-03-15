@@ -2,6 +2,9 @@ import { Extension } from '@tiptap/core'
 import { Decoration, DecorationSet } from 'prosemirror-view'
 import { Plugin, PluginKey } from 'prosemirror-state'
 import spellCheckService from '../services/SpellCheckService'
+import { buildOffsetMap } from '../utils/pmOffsetMap'
+
+export const spellHighlightKey = new PluginKey('spellHighlight')
 
 export const SpellHighlight = Extension.create({
     name: 'spellHighlight',
@@ -10,7 +13,7 @@ export const SpellHighlight = Extension.create({
         return {
             setSpellCheckFileId: (fileId) => ({ tr, dispatch }) => {
                 if (dispatch) {
-                    tr.setMeta('spellHighlightFileId', fileId)
+                    tr.setMeta(spellHighlightKey, { type: 'fileId', fileId })
                 }
                 return true
             },
@@ -20,7 +23,7 @@ export const SpellHighlight = Extension.create({
     addProseMirrorPlugins() {
         return [
             new Plugin({
-                key: new PluginKey('spellHighlight'),
+                key: spellHighlightKey,
                 state: {
                     init() {
                         return {
@@ -31,18 +34,15 @@ export const SpellHighlight = Extension.create({
                     apply(tr, prevState) {
                         let { decorations, activeFileId } = prevState
 
-                        // 1. Check for file ID update
-                        const newFileId = tr.getMeta('spellHighlightFileId')
-                        if (newFileId) {
-                            activeFileId = newFileId
-                            // Clear decorations on file switch
-                            decorations = DecorationSet.empty
-                        }
-
-                        // 2. Check for new decorations
-                        const newDecorations = tr.getMeta('spellHighlightDecorations')
-                        if (newDecorations) {
-                            decorations = newDecorations
+                        // 1. Check for file ID or decor updates
+                        const meta = tr.getMeta(spellHighlightKey)
+                        if (meta) {
+                            if (meta.type === 'fileId') {
+                                activeFileId = meta.fileId
+                                decorations = DecorationSet.empty
+                            } else if (meta.type === 'decorations') {
+                                decorations = meta.decorations
+                            }
                         } else {
                             // Map existing decorations
                             decorations = decorations.map(tr.mapping, tr.doc)
@@ -63,7 +63,7 @@ export const SpellHighlight = Extension.create({
                 view(editorView) {
                     const updateDecorations = (documentId) => {
                         // Check if this update is for our active file
-                        const pluginState = editorView.state.plugins.find(p => p.key === 'spellHighlight$')?.getState(editorView.state)
+                        const pluginState = spellHighlightKey.getState(editorView.state)
 
                         if (pluginState && pluginState.activeFileId === documentId) {
                             if (!editorView.isDestroyed) {
@@ -72,12 +72,17 @@ export const SpellHighlight = Extension.create({
                                 const doc = editorView.state.doc
                                 const decorations = []
 
+                                // Build offset map to translate flat string offsets to PM positions
+                                const offsetMap = buildOffsetMap(doc, '\n')
+
                                 errors.forEach(error => {
-                                    // Check strictly within bounds
-                                    if (error.offset < doc.content.size && error.offset + error.length <= doc.content.size) {
+                                    const from = offsetMap.map[error.globalStart]
+                                    const to = offsetMap.map[error.globalEnd]
+
+                                    if (from != null && to != null && from < to && to <= doc.content.size) {
                                         decorations.push(
-                                            Decoration.inline(error.offset, error.offset + error.length, {
-                                                class: 'border-b-2 border-red-400 dark:border-red-500 cursor-pointer',
+                                            Decoration.inline(from, to, {
+                                                class: 'spell-squiggle',
                                                 'data-spell-error': 'true',
                                                 'data-suggestions': JSON.stringify(error.suggestions || [])
                                             })
@@ -86,7 +91,7 @@ export const SpellHighlight = Extension.create({
                                 })
 
                                 const decorationSet = DecorationSet.create(doc, decorations)
-                                const tr = editorView.state.tr.setMeta('spellHighlightDecorations', decorationSet)
+                                const tr = editorView.state.tr.setMeta(spellHighlightKey, { type: 'decorations', decorations: decorationSet })
                                 editorView.dispatch(tr)
                             }
                         }

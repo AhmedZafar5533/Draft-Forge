@@ -87,6 +87,7 @@ export const useStore = create(
 
       // Editor States
       wordCount: 0,
+      sessionWordCount: 0,
       activeFormats: {},
 
 
@@ -260,6 +261,7 @@ export const useStore = create(
       toggleTypewriterMode: () => set((state) => ({ isTypewriterMode: !state.isTypewriterMode })),
 
       setWordCount: (count) => set({ wordCount: count }),
+      setSessionWordCount: (count) => set({ sessionWordCount: count }),
       setActiveFormats: (formats) => set({ activeFormats: formats }),
       setTheme: (newTheme) => set({ theme: newTheme }),
       setFontSize: (size) => set({ fontSize: size }),
@@ -496,6 +498,11 @@ export const useStore = create(
       setImportProgress: (progress) => set({ importProgress: progress }),
       clearImportProgress: () => set({ importProgress: null }),
 
+      // World Map Modal State
+      isWorldMapOpen: false,
+      toggleWorldMap: () => set((state) => ({ isWorldMapOpen: !state.isWorldMapOpen })),
+      closeWorldMap: () => set({ isWorldMapOpen: false }),
+
       // Sidebar widths
       binderWidth: 256,
       bibleWidth: 320,
@@ -623,6 +630,7 @@ export const useStore = create(
       toggleTypewriterMode: () => set((state) => ({ isTypewriterMode: !state.isTypewriterMode })),
 
       setWordCount: (count) => set({ wordCount: count }),
+      setSessionWordCount: (count) => set({ sessionWordCount: count }),
       setActiveFormats: (formats) => set({ activeFormats: formats }),
       setTheme: (newTheme) => set({ theme: newTheme }),
       setFontSize: (size) => set({ fontSize: size }),

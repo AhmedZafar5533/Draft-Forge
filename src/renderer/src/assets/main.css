@@ -326,3 +326,40 @@ button {
   color: black;
   border-bottom: 2px solid #ca8a04;
 }
+
+/* Grammar Check Squiggly Underlines */
+.grammar-squiggle-grammar {
+  text-decoration: underline wavy #f59e0b;
+  text-decoration-skip-ink: none;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.grammar-squiggle-style {
+  text-decoration: underline wavy #3b82f6;
+  text-decoration-skip-ink: none;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.dark .grammar-squiggle-grammar {
+  text-decoration-color: #fbbf24;
+}
+
+.dark .grammar-squiggle-style {
+  text-decoration-color: #60a5fa;
+}
+
+/* Spell Check Squiggly Underlines */
+.spell-squiggle {
+  text-decoration: underline wavy #ef4444;
+  /* red-500 */
+  text-decoration-skip-ink: none;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.dark .spell-squiggle {
+  text-decoration-color: #f87171;
+  /* red-400 */
+}
