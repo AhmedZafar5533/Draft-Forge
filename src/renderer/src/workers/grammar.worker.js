@@ -124,7 +124,7 @@ self.onmessage = async (e) => {
             lint.free()
 
             return issue
-        })
+        }).filter(issue => issue.actual.toLowerCase() !== 'ok')
 
         self.postMessage({ issues, requestId, text })
     } catch (err) {

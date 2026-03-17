@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef, useMemo } from 'react'
+import React, { useState, useCallback, useRef, useMemo, useEffect } from 'react'
 import {
   Users,
   MapPin,
@@ -18,7 +18,11 @@ import {
   StickyNote,
   FolderOpen,
   FolderInput,
-  NotebookPen
+  NotebookPen,
+  Check,
+  CloudOff,
+  RefreshCw,
+  AlertCircle
 } from 'lucide-react'
 import {
   DndContext,
@@ -703,6 +707,84 @@ const DragPreview = ({ id }) => {
   )
 }
 
+/* ─── Binder Footer ────────────────────────────────────────────── */
+const BinderFooter = React.memo(() => {
+  const { wordCount, sessionWordCount, syncStatus, isAuth } = useStore()
+  const [isOnline, setIsOnline] = useState(navigator.onLine)
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true)
+    const handleOffline = () => setIsOnline(false)
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
+    return () => {
+      window.removeEventListener('online', handleOnline)
+      window.removeEventListener('offline', handleOffline)
+    }
+  }, [])
+
+  return (
+    <div
+      className="shrink-0 px-4 py-3 border-t overflow-hidden"
+      style={{
+        background: 'var(--color-notion-sidebar)',
+        borderTopColor: 'var(--color-notion-border)'
+      }}
+    >
+      {/* Word Counts */}
+      <div className="flex flex-col gap-0.5 mb-2.5">
+        <div className="flex items-center justify-between">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400 dark:text-stone-500">
+            Total Words
+          </span>
+          <span className="text-[13px] font-mono font-medium" style={{ color: 'var(--color-notion-text)' }}>
+            {wordCount.toLocaleString()}
+          </span>
+        </div>
+        {sessionWordCount > 0 && (
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-500/80">
+              Session
+            </span>
+            <span className="text-[12px] font-mono font-medium text-emerald-600 dark:text-emerald-500">
+              +{sessionWordCount.toLocaleString()}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Sync Status */}
+      <div className="flex items-center justify-between pt-2.5 border-t border-stone-100 dark:border-stone-800/50">
+        <div className="flex items-center gap-2">
+          {!isOnline ? (
+            <>
+              <CloudOff size={12} className="text-rose-500" />
+              <span className="text-[11px] font-medium text-rose-500">Offline</span>
+            </>
+          ) : isAuth ? (
+            <>
+              {syncStatus === 'syncing' && <RefreshCw size={12} className="animate-spin text-blue-500" />}
+              {syncStatus === 'success' && <Check size={12} className="text-emerald-500" />}
+              {syncStatus === 'error' && <AlertCircle size={12} className="text-rose-500" />}
+              {syncStatus === 'idle' && <Check size={12} className="text-stone-400 opacity-50" />}
+              <span className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+                {syncStatus === 'syncing' ? 'Syncing...' :
+                  syncStatus === 'success' ? 'Synced' :
+                    syncStatus === 'error' ? 'Sync Failed' : 'Saved'}
+              </span>
+            </>
+          ) : (
+            <>
+              <div className="w-1.5 h-1.5 rounded-full bg-stone-300 dark:bg-stone-700" />
+              <span className="text-[11px] font-medium text-stone-400 dark:text-stone-600">Local Only</span>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+})
+
 /* ─── Binder Sidebar ───────────────────────────────────────────── */
 const Binder = () => {
   const isBinderOpen = useStore((state) => state.isBinderOpen)
@@ -1150,6 +1232,9 @@ const Binder = () => {
             )}
           </div>
         </div>
+
+        {/* ── Binder Footer ── */}
+        <BinderFooter />
       </aside>
 
       {/* ── Drag overlay ── */}

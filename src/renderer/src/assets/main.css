@@ -14,19 +14,19 @@
   --color-notion-border: #dfdfde;
   /* Sharper border */
   --color-notion-text: #37352f;
-  --color-notion-text-dim: rgba(55, 53, 47, 0.65);
+  --color-notion-text-dim: rgba(55, 53, 47, 0.82);
   --color-accent-primary: #2563eb;
   /* Vibrant Blue */
   --color-accent-bg: #eff6ff;
   --color-notion-text: #37352f;
-  --color-notion-text-dim: rgba(55, 53, 47, 0.65);
+  --color-notion-text-dim: rgba(55, 53, 47, 0.82);
 
   --color-notion-dark-bg: #191919;
   --color-notion-dark-sidebar: #202020;
   --color-notion-dark-hover: #2d2d2d;
   --color-notion-dark-border: #2f2f2f;
   --color-notion-dark-text: #d4d4d4;
-  --color-notion-dark-text-dim: rgba(255, 255, 255, 0.45);
+  --color-notion-dark-text-dim: rgba(255, 255, 255, 0.7);
 }
 
 /* ===== THEME SYSTEM ===== */
@@ -44,14 +44,14 @@
   --color-notion-hover: #EBE5D5;
   --color-notion-border: #E0D8C0;
   --color-notion-text: #4A4A4A;
-  --color-notion-text-dim: rgba(74, 74, 74, 0.6);
+  --color-notion-text-dim: rgba(74, 74, 74, 0.8);
   --color-notion-active: #D4A373;
   --color-notion-dark-bg: #F9F5EB;
   --color-notion-dark-sidebar: #F2EEE2;
   --color-notion-dark-hover: #EBE5D5;
   --color-notion-dark-border: #E0D8C0;
   --color-notion-dark-text: #4A4A4A;
-  --color-notion-dark-text-dim: rgba(74, 74, 74, 0.6);
+  --color-notion-dark-text-dim: rgba(74, 74, 74, 0.8);
   --titlebar-bg: #F2EEE2;
   --titlebar-border: #E0D8C0;
   --titlebar-text: #8C8C8C;
@@ -71,14 +71,14 @@
   --color-notion-hover: #1E1E1E;
   --color-notion-border: #2A2A2A;
   --color-notion-text: #E0E0E0;
-  --color-notion-text-dim: rgba(224, 224, 224, 0.5);
+  --color-notion-text-dim: rgba(224, 224, 224, 0.75);
   --color-notion-active: #BB86FC;
   --color-notion-dark-bg: #121212;
   --color-notion-dark-sidebar: #0D0D0D;
   --color-notion-dark-hover: #1E1E1E;
   --color-notion-dark-border: #2A2A2A;
   --color-notion-dark-text: #E0E0E0;
-  --color-notion-dark-text-dim: rgba(224, 224, 224, 0.5);
+  --color-notion-dark-text-dim: rgba(224, 224, 224, 0.75);
   --titlebar-bg: #0D0D0D;
   --titlebar-border: #2A2A2A;
   --titlebar-text: #A0A0A0;
@@ -98,14 +98,14 @@
   --color-notion-hover: #DDE4E0;
   --color-notion-border: #CCD6D0;
   --color-notion-text: #2C3E33;
-  --color-notion-text-dim: rgba(44, 62, 51, 0.6);
+  --color-notion-text-dim: rgba(44, 62, 51, 0.75);
   --color-notion-active: #7A9E88;
   --color-notion-dark-bg: #F1F5F2;
   --color-notion-dark-sidebar: #E6EBE7;
   --color-notion-dark-hover: #DDE4E0;
   --color-notion-dark-border: #CCD6D0;
   --color-notion-dark-text: #2C3E33;
-  --color-notion-dark-text-dim: rgba(44, 62, 51, 0.6);
+  --color-notion-dark-text-dim: rgba(44, 62, 51, 0.75);
   --titlebar-bg: #E6EBE7;
   --titlebar-border: #CCD6D0;
   --titlebar-text: #6B7A70;
@@ -125,14 +125,14 @@
   --color-notion-hover: #D6E0EA;
   --color-notion-border: #BCCCDC;
   --color-notion-text: #334E68;
-  --color-notion-text-dim: rgba(51, 78, 104, 0.6);
+  --color-notion-text-dim: rgba(51, 78, 104, 0.75);
   --color-notion-active: #62B0E8;
   --color-notion-dark-bg: #F0F4F8;
   --color-notion-dark-sidebar: #E1E8F0;
   --color-notion-dark-hover: #D6E0EA;
   --color-notion-dark-border: #BCCCDC;
   --color-notion-dark-text: #334E68;
-  --color-notion-dark-text-dim: rgba(51, 78, 104, 0.6);
+  --color-notion-dark-text-dim: rgba(51, 78, 104, 0.75);
   --titlebar-bg: #E1E8F0;
   --titlebar-border: #BCCCDC;
   --titlebar-text: #627D98;
@@ -152,14 +152,14 @@
   --color-notion-hover: #F5E0E0;
   --color-notion-border: #ECD0D0;
   --color-notion-text: #5E4B56;
-  --color-notion-text-dim: rgba(94, 75, 86, 0.6);
+  --color-notion-text-dim: rgba(94, 75, 86, 0.75);
   --color-notion-active: #E5989B;
   --color-notion-dark-bg: #FFF5F5;
   --color-notion-dark-sidebar: #FAEEEE;
   --color-notion-dark-hover: #F5E0E0;
   --color-notion-dark-border: #ECD0D0;
   --color-notion-dark-text: #5E4B56;
-  --color-notion-dark-text-dim: rgba(94, 75, 86, 0.6);
+  --color-notion-dark-text-dim: rgba(94, 75, 86, 0.75);
   --titlebar-bg: #FAEEEE;
   --titlebar-border: #ECD0D0;
   --titlebar-text: #988088;
@@ -179,14 +179,14 @@
   --color-notion-hover: #E0E0E0;
   --color-notion-border: #CCCCCC;
   --color-notion-text: #1A1A1A;
-  --color-notion-text-dim: rgba(26, 26, 26, 0.6);
+  --color-notion-text-dim: rgba(26, 26, 26, 0.75);
   --color-notion-active: #9E9E9E;
   --color-notion-dark-bg: #F5F5F5;
   --color-notion-dark-sidebar: #EEEEEE;
   --color-notion-dark-hover: #E0E0E0;
   --color-notion-dark-border: #CCCCCC;
   --color-notion-dark-text: #1A1A1A;
-  --color-notion-dark-text-dim: rgba(26, 26, 26, 0.6);
+  --color-notion-dark-text-dim: rgba(26, 26, 26, 0.75);
   --titlebar-bg: #EEEEEE;
   --titlebar-border: #CCCCCC;
   --titlebar-text: #757575;
@@ -206,14 +206,14 @@
   --color-notion-hover: #2a2a2a;
   --color-notion-border: #333333;
   --color-notion-text: #e8e6e3;
-  --color-notion-text-dim: rgba(232, 230, 227, 0.5);
+  --color-notion-text-dim: rgba(232, 230, 227, 0.7);
   --color-notion-active: #f59e0b;
   --color-notion-dark-bg: #1a1a1a;
   --color-notion-dark-sidebar: #1a1a1a;
   --color-notion-dark-hover: #2a2a2a;
   --color-notion-dark-border: #333333;
   --color-notion-dark-text: #e8e6e3;
-  --color-notion-dark-text-dim: rgba(232, 230, 227, 0.5);
+  --color-notion-dark-text-dim: rgba(232, 230, 227, 0.7);
   --titlebar-bg: #141414;
   --titlebar-border: #333333;
   --titlebar-text: #9a9a9a;

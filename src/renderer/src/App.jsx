@@ -15,7 +15,6 @@ import StoryBible from './components/layout/StoryBible'
 const VersionHistorySidebar = lazy(() => import('./components/layout/VersionHistorySidebar'))
 const SpellCheckSidebar = lazy(() => import('./components/layout/SpellCheckSidebar'))
 const GrammarSidebar = lazy(() => import('./components/layout/GrammarSidebar'))
-import StatusBar from './components/layout/StatusBar'
 const SearchSidebar = lazy(() => import('./components/layout/SearchSidebar'))
 const OutlineSidebar = lazy(() => import('./components/layout/OutlineSidebar'))
 
@@ -322,8 +321,6 @@ const App = () => {
               )}
             </div>
           </Suspense>
-
-          <StatusBar />
         </main>
 
         <Suspense fallback={null}>

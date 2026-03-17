@@ -226,18 +226,22 @@ const TiptapEditor = ({
             
         if (lastWordCountRef.current !== null && words !== lastWordCountRef.current) {
             const delta = words - lastWordCountRef.current
-            const currentSessionWords = useStore.getState().sessionWordCount
-            setSessionWordCount(Math.max(0, currentSessionWords + delta))
+            
+            // Only update session word count and record stats if not skipping (e.g., undo/redo/restore)
+            if (!skipStats) {
+                const currentSessionWords = useStore.getState().sessionWordCount
+                setSessionWordCount(Math.max(0, currentSessionWords + delta))
 
-            // Persist positive word deltas to daily writing stats
-            if (!skipStats && delta > 0 && window.api?.stats?.record) {
-                const currentItem = useStore.getState().items[fileId]
-                window.api.stats.record({ 
-                    wordsDelta: delta, 
-                    minutesDelta: 0,
-                    fileId: fileId,
-                    fileName: currentItem ? currentItem.name : 'Unknown Document'
-                })
+                // Persist positive word deltas to daily writing stats
+                if (delta > 0 && window.api?.stats?.record) {
+                    const currentItem = useStore.getState().items[fileId]
+                    window.api.stats.record({ 
+                        wordsDelta: delta, 
+                        minutesDelta: 0,
+                        fileId: fileId,
+                        fileName: currentItem ? currentItem.name : 'Unknown Document'
+                    })
+                }
             }
         }
         lastWordCountRef.current = words

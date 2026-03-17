@@ -142,6 +142,26 @@ const api = {
       ipcRenderer.removeListener('import:scrivener:progress', handler)
     }
   },
+  // AI Analysis (Feature 2)
+  analysis: {
+    init: () => ipcRenderer.invoke('analysis:init'),
+    embed: (text) => ipcRenderer.invoke('analysis:embed', { text }),
+    checkConsistency: (premise, hypothesis) =>
+      ipcRenderer.invoke('analysis:checkConsistency', { premise, hypothesis }),
+    indexChapter: (sentences, docId) =>
+      ipcRenderer.invoke('analysis:indexChapter', { sentences, docId }),
+    searchIndex: (query, topK) =>
+      ipcRenderer.invoke('analysis:searchIndex', { query, topK })
+  },
+
+  // Character Tracker
+  characters: {
+    extract: (text, docId, projectId) =>
+      ipcRenderer.invoke('characters:extract', { text, docId, projectId }),
+    getForProject: (projectId) =>
+      ipcRenderer.invoke('characters:getForProject', { projectId })
+  },
+
   window: {
     minimize: () => ipcRenderer.send('window:minimize'),
     maximize: () => ipcRenderer.send('window:maximize'),

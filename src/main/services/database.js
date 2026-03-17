@@ -47,6 +47,32 @@ export const initDatabase = async () => {
       )
     `)
 
+    // Character Tracker tables
+    db.run(`
+      CREATE TABLE IF NOT EXISTS characters (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL,
+        full_name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE(project_id, full_name)
+      )
+    `)
+
+    db.run(`
+      CREATE TABLE IF NOT EXISTS character_mentions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+        doc_id TEXT NOT NULL,
+        snippet TEXT NOT NULL,
+        mention_index INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+      )
+    `)
+
+    db.run(`CREATE INDEX IF NOT EXISTS idx_char_project ON characters(project_id)`)
+    db.run(`CREATE INDEX IF NOT EXISTS idx_mention_char ON character_mentions(character_id)`)
+    db.run(`CREATE INDEX IF NOT EXISTS idx_mention_doc ON character_mentions(doc_id)`)
+
     // Save after creating tables
     saveDatabase()
 
@@ -57,6 +83,7 @@ export const initDatabase = async () => {
     return false
   }
 }
+
 
 // Save database to file
 const saveDatabase = () => {
@@ -150,6 +177,113 @@ export const removeRecentProject = (path) => {
   }
 }
 
+// ─── Character Tracker Queries ─────────────────────────────────────────────
+
+/**
+ * Returns all characters for a project as [{ id, full_name }].
+ */
+export const getProjectCharacters = (projectId) => {
+  if (!db) return []
+  try {
+    const pId = projectId.replace(/'/g, "''")
+    const result = db.exec(
+      `SELECT id, full_name FROM characters WHERE project_id = '${pId}' ORDER BY full_name`
+    )
+    if (!result.length) return []
+    return result[0].values.map(([id, full_name]) => ({ id, full_name }))
+  } catch (err) {
+    console.error('[Database] getProjectCharacters error:', err)
+    return []
+  }
+}
+
+/**
+ * Insert a new character or return the existing id.
+ */
+export const upsertCharacter = (projectId, fullName) => {
+  if (!db) throw new Error('DB not ready')
+  const now = new Date().toISOString()
+  const pId = projectId.replace(/'/g, "''")
+  const name = fullName.replace(/'/g, "''")
+  db.run(
+    `INSERT OR IGNORE INTO characters (project_id, full_name, created_at) VALUES ('${pId}', '${name}', '${now}')`
+  )
+  const result = db.exec(
+    `SELECT id FROM characters WHERE project_id = '${pId}' AND full_name = '${name}'`
+  )
+  if (!result.length || !result[0].values.length)
+    throw new Error(`upsertCharacter: not found after insert for "${fullName}"`)
+  return result[0].values[0][0]
+}
+
+/**
+ * Delete all mention rows for a given docId (called before re-inserting).
+ */
+export const clearMentionsForDoc = (docId) => {
+  if (!db) return
+  db.run(`DELETE FROM character_mentions WHERE doc_id = '${docId.replace(/'/g, "''")}'`)
+}
+
+/**
+ * Bulk insert an array of mention objects inside a single transaction.
+ * mentions = [{ character_id, doc_id, snippet, mention_index }]
+ */
+export const bulkInsertMentions = (mentions) => {
+  if (!db || !mentions.length) return
+  const now = new Date().toISOString()
+  db.run('BEGIN')
+  try {
+    for (const m of mentions) {
+      const docId = m.doc_id.replace(/'/g, "''")
+      const snippet = m.snippet.replace(/'/g, "''")
+      db.run(
+        `INSERT INTO character_mentions (character_id, doc_id, snippet, mention_index, created_at)
+         VALUES (${m.character_id}, '${docId}', '${snippet}', ${m.mention_index}, '${now}')`
+      )
+    }
+    db.run('COMMIT')
+    saveDatabase()
+  } catch (err) {
+    db.run('ROLLBACK')
+    console.error('[Database] bulkInsertMentions error:', err)
+    throw err
+  }
+}
+
+/**
+ * Returns characters with their most-recent mention for a project.
+ * Shape: [{ id, full_name, last_doc_id, last_snippet }]
+ */
+export const getCharactersWithMentions = (projectId) => {
+  if (!db) return []
+  try {
+    const pId = projectId.replace(/'/g, "''")
+    const result = db.exec(`
+      SELECT c.id, c.full_name,
+             m.doc_id  AS last_doc_id,
+             m.snippet AS last_snippet
+      FROM characters c
+      LEFT JOIN (
+        SELECT character_id,
+               doc_id,
+               snippet,
+               MAX(id) AS max_id
+        FROM character_mentions
+        GROUP BY character_id
+      ) m ON m.character_id = c.id
+      WHERE c.project_id = '${pId}'
+      ORDER BY c.full_name
+    `)
+    if (!result.length) return []
+    return result[0].values.map(([id, full_name, last_doc_id, last_snippet]) => ({
+      id, full_name, last_doc_id, last_snippet
+    }))
+  } catch (err) {
+    console.error('[Database] getCharactersWithMentions error:', err)
+    return []
+  }
+}
+
 // Close database connection
 export const closeDatabase = () => {
   if (db) {
@@ -163,5 +297,10 @@ export default {
   getRecentProjects,
   addRecentProject,
   removeRecentProject,
-  closeDatabase
+  closeDatabase,
+  getProjectCharacters,
+  upsertCharacter,
+  clearMentionsForDoc,
+  bulkInsertMentions,
+  getCharactersWithMentions
 }

@@ -59,7 +59,7 @@ const nlpEngine = {
             lint.free()
 
             return result
-        })
+        }).filter(msg => msg.actual.toLowerCase() !== 'ok')
 
         return { messages }
     }

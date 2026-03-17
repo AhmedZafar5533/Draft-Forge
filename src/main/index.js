@@ -11,7 +11,8 @@ import {
   getRecentProjects,
   addRecentProject,
   removeRecentProject,
-  closeDatabase
+  closeDatabase,
+  getCharactersWithMentions
 } from './services/database.js'
 import * as fileManager from './services/fileManager.js'
 import { startWatcher, stopWatcher } from './services/watcherService.js'
@@ -23,6 +24,8 @@ import SyncManager from './services/SyncManager.js'
 import { importScrivenerProject } from './services/scrivenerImporter.js'
 import { saveSessionState, getSessionState } from './sessionStore.js'
 import { recordDailyStats, incrementSessionCount, getWritingStats } from './writingStatsStore.js'
+import { processChapterMentions } from './services/characterExtractor.js'
+
 
 // Store current project path in memory
 let currentProjectPath = null
@@ -972,7 +975,31 @@ function registerIPCHandlers() {
     }
   })
 
-  // console.log('[IPC] All handlers registered')
+  // ============================================
+  // CHARACTER TRACKER HANDLERS
+  // ============================================
+
+  safeHandle('characters:extract', async (event, { text, docId, projectId }) => {
+    try {
+      if (!text || !docId || !projectId) return { success: false, error: 'Missing params' }
+      const result = await processChapterMentions(text, docId, projectId)
+      return { success: true, ...result }
+    } catch (err) {
+      console.error('[IPC] characters:extract error:', err)
+      return { success: false, error: err.message }
+    }
+  })
+
+  safeHandle('characters:getForProject', async (event, { projectId }) => {
+    try {
+      if (!projectId) return []
+      return getCharactersWithMentions(projectId)
+    } catch (err) {
+      console.error('[IPC] characters:getForProject error:', err)
+      return []
+    }
+  })
+
 }
 
 

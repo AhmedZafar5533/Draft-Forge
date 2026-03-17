@@ -101,7 +101,7 @@ const IconButton = ({ icon: Icon, onClick, isActive, isDisabled, title, desc, si
       `}
       style={{
         background: isActive ? 'var(--color-notion-text)' : 'transparent',
-        color: isActive ? 'var(--color-notion-bg)' : 'var(--color-notion-text-dim)'
+        color: isActive ? 'var(--color-notion-bg)' : 'color-mix(in srgb, var(--color-notion-text) 82%, transparent)'
       }}
       onMouseEnter={(e) => {
         if (!isActive && !isDisabled && !danger) {
@@ -112,7 +112,7 @@ const IconButton = ({ icon: Icon, onClick, isActive, isDisabled, title, desc, si
       onMouseLeave={(e) => {
         if (!isActive) {
           e.currentTarget.style.backgroundColor = 'transparent'
-          e.currentTarget.style.color = 'var(--color-notion-text-dim)'
+          e.currentTarget.style.color = 'color-mix(in srgb, var(--color-notion-text) 82%, transparent)'
         }
       }}
     >
@@ -136,14 +136,14 @@ const LabeledButton = ({ icon: Icon, label, onClick, title, desc, badge, spinnin
         transition-all duration-150
         text-[12px] font-medium
       "
-      style={{ color: 'var(--color-notion-text-dim)' }}
+      style={{ color: 'color-mix(in srgb, var(--color-notion-text) 82%, transparent)' }}
       onMouseEnter={(e) => {
         e.currentTarget.style.backgroundColor = 'var(--color-notion-hover)'
         e.currentTarget.style.color = 'var(--color-notion-text)'
       }}
       onMouseLeave={(e) => {
         e.currentTarget.style.backgroundColor = 'transparent'
-        e.currentTarget.style.color = 'var(--color-notion-text-dim)'
+        e.currentTarget.style.color = 'color-mix(in srgb, var(--color-notion-text) 82%, transparent)'
       }}
     >
       <Icon size={15} strokeWidth={1.8} className={spinning ? 'animate-spin' : ''} />
@@ -179,7 +179,7 @@ const ModeButton = ({ icon: Icon, label, onClick, isActive, title, desc }) => {
       `}
       style={{
         background: isActive ? 'var(--color-notion-text)' : 'transparent',
-        color: isActive ? 'var(--color-notion-bg)' : 'var(--color-notion-text-dim)'
+        color: isActive ? 'var(--color-notion-bg)' : 'color-mix(in srgb, var(--color-notion-text) 82%, transparent)'
       }}
       onMouseEnter={(e) => {
         if (!isActive) {
@@ -190,7 +190,7 @@ const ModeButton = ({ icon: Icon, label, onClick, isActive, title, desc }) => {
       onMouseLeave={(e) => {
         if (!isActive) {
           e.currentTarget.style.backgroundColor = 'transparent'
-          e.currentTarget.style.color = 'var(--color-notion-text-dim)'
+          e.currentTarget.style.color = 'color-mix(in srgb, var(--color-notion-text) 82%, transparent)'
         }
       }}
     >
@@ -228,8 +228,8 @@ const ToolGroup = ({ children }) => (
       border
     "
     style={{
-      background: 'color-mix(in srgb, var(--color-notion-sidebar) 70%, transparent)',
-      borderColor: 'color-mix(in srgb, var(--color-notion-border) 50%, transparent)'
+      background: 'color-mix(in srgb, var(--color-notion-sidebar) 85%, transparent)',
+      borderColor: 'color-mix(in srgb, var(--color-notion-border) 70%, transparent)'
     }}
   >
     {children}
@@ -246,8 +246,8 @@ const RibbonSection = ({ label, children }) => (
         border border-b-0
       "
       style={{
-        background: 'color-mix(in srgb, var(--color-notion-sidebar) 70%, transparent)',
-        borderColor: 'color-mix(in srgb, var(--color-notion-border) 45%, transparent)'
+        background: 'color-mix(in srgb, var(--color-notion-sidebar) 85%, transparent)',
+        borderColor: 'color-mix(in srgb, var(--color-notion-border) 60%, transparent)'
       }}
     >
       {children}
@@ -262,10 +262,10 @@ const RibbonSection = ({ label, children }) => (
         select-none
       "
       style={{
-        color: 'var(--color-notion-text-dim)',
-        opacity: 0.45,
-        background: 'color-mix(in srgb, var(--color-notion-sidebar) 50%, transparent)',
-        borderColor: 'color-mix(in srgb, var(--color-notion-border) 45%, transparent)'
+        color: 'var(--color-notion-text)',
+        opacity: 0.7,
+        background: 'color-mix(in srgb, var(--color-notion-sidebar) 70%, transparent)',
+        borderColor: 'color-mix(in srgb, var(--color-notion-border) 60%, transparent)'
       }}
     >
       {label}
@@ -655,8 +655,8 @@ const UnifiedToolbar = ({ editor }) => {
               rounded-t-lg border border-b-0
             "
             style={{
-              background: 'color-mix(in srgb, var(--color-notion-sidebar) 70%, transparent)',
-              borderColor: 'color-mix(in srgb, var(--color-notion-border) 45%, transparent)'
+              background: 'color-mix(in srgb, var(--color-notion-sidebar) 85%, transparent)',
+              borderColor: 'color-mix(in srgb, var(--color-notion-border) 60%, transparent)'
             }}
           >
             <IconButton icon={ArrowUp} onClick={() => editor.chain().focus().addRowBefore().run()} title="Row Above" />
@@ -675,10 +675,10 @@ const UnifiedToolbar = ({ editor }) => {
               py-[2px] px-2 rounded-b-lg border border-t-0 select-none
             "
             style={{
-              color: 'var(--color-notion-text-dim)',
-              opacity: 0.45,
-              background: 'color-mix(in srgb, var(--color-notion-sidebar) 50%, transparent)',
-              borderColor: 'color-mix(in srgb, var(--color-notion-border) 45%, transparent)'
+              color: 'var(--color-notion-text)',
+              opacity: 0.7,
+              background: 'color-mix(in srgb, var(--color-notion-sidebar) 70%, transparent)',
+              borderColor: 'color-mix(in srgb, var(--color-notion-border) 60%, transparent)'
             }}
           >
             Table
@@ -733,14 +733,14 @@ const UnifiedToolbar = ({ editor }) => {
                   `}
                   style={{
                     background: isActive ? 'var(--color-notion-bg)' : 'transparent',
-                    color: isActive ? 'var(--color-notion-text)' : 'var(--color-notion-text-dim)',
+                    color: isActive ? 'var(--color-notion-text)' : 'color-mix(in srgb, var(--color-notion-text) 82%, transparent)',
                     ...(isActive ? { boxShadow: '0 1px 3px rgba(0,0,0,0.06)' } : {})
                   }}
                   onMouseEnter={(e) => {
                     if (!isActive) e.currentTarget.style.color = 'var(--color-notion-text)'
                   }}
                   onMouseLeave={(e) => {
-                    if (!isActive) e.currentTarget.style.color = 'var(--color-notion-text-dim)'
+                    if (!isActive) e.currentTarget.style.color = 'color-mix(in srgb, var(--color-notion-text) 82%, transparent)'
                   }}
                 >
                   {tab.label}
