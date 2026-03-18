@@ -86,31 +86,31 @@ const NUMBER_TAGS = new Set(['Value', 'TextValue', 'Cardinal', 'Ordinal', 'Numer
 const NOUN_TAGS = new Set(['Noun', 'ProperNoun', 'Adjective', 'Singular'])
 
 function normalizeName(raw) {
-  return raw.replace(/'s\b/gi, '').replace(/['".,!?;:]+$/, '').replace(/^['"]+/, '').trim()
+  // We added a hyphen (-) to the trailing strip regex so dangling "Mary-" becomes "Mary"
+  return raw.replace(/'s\b/gi, '').replace(/['".,!?;:-]+$/, '').replace(/^['"-]+/, '').trim()
 }
-function resolveToExisting(name, existingChars) {
-  const nameLower = name.toLowerCase()
-  const exact = existingChars.find(c => c.full_name.toLowerCase() === nameLower)
-  if (exact) return exact.full_name
-  const partial = existingChars.find(c => c.full_name.toLowerCase().split(/\s+/).includes(nameLower))
-  return partial ? partial.full_name : null
-}
+
 function extractNamesFromSentence(sentenceText) {
   const sentDoc = nlp(sentenceText)
   const names = new Set()
 
-  // Primary extraction using compromise's built-in #Person tag
+  // 1. Regex Pre-pass for Hyphenated Names (Fixes Test 6)
+  // Matches "Mary-Jane", "Jean-Luc", etc.
+  const hyphenated = sentenceText.match(/\b[A-Z][a-z]+-[A-Z][a-z]+\b/g) || []
+  hyphenated.forEach(n => names.add(n))
+
+  // 2. Primary extraction (#Person)
   sentDoc.match('#Person').out('array').forEach(n => {
     const norm = normalizeName(n)
     if (norm.length >= 2 && !FALSE_POSITIVES.has(norm.toLowerCase())) names.add(norm)
   })
 
-  // Aggressive Fallback (This is what you are stress-testing)
+  // 3. Aggressive Fallback
   const termsJson = sentDoc.json()[0]?.terms ?? []
   for (const term of termsJson) {
     const tags = term.tags ?? []
     const text = term.text ?? ''
-    if (!/^[A-Z]/.test(text)) continue // Must be capitalized
+    if (!/^[A-Z]/.test(text)) continue
 
     const norm = normalizeName(text)
     const lower = norm.toLowerCase()
@@ -123,8 +123,26 @@ function extractNamesFromSentence(sentenceText) {
       names.add(norm)
     }
   }
-  return [...names]
+
+  // 4. Fragment Cleanup (The Magic Trick)
+  // If we found "Mary-Jane", remove the loose "Mary" and "Jane" fragments
+  // If we found "Lyra Ashfen", remove the loose "Lyra" and "Ashfen" fragments
+  const partsToRemove = new Set()
+  for (const name of names) {
+    if (name.includes('-')) name.split('-').forEach(p => partsToRemove.add(p))
+    if (name.includes(' ')) name.split(' ').forEach(p => partsToRemove.add(p))
+  }
+
+  return [...names].filter(n => !partsToRemove.has(n))
 }
+function resolveToExisting(name, existingChars) {
+  const nameLower = name.toLowerCase()
+  const exact = existingChars.find(c => c.full_name.toLowerCase() === nameLower)
+  if (exact) return exact.full_name
+  const partial = existingChars.find(c => c.full_name.toLowerCase().split(/\s+/).includes(nameLower))
+  return partial ? partial.full_name : null
+}
+
 
 
 function processChapterMentions(text, docId, projectId) {

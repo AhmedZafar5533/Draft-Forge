@@ -702,7 +702,28 @@ const StoryBible = () => {
   const isCompactView = windowWidth < 900
   const isOverlayMode = isCompactView || isSplitView
   const [isResizing, setIsResizing] = useState(false)
+  const [isContentVisible, setIsContentVisible] = useState(isBibleOpen)
   const sidebarRef = useRef(null)
+
+  // Handle staged transition for opening/closing
+  useEffect(() => {
+    if (isBibleOpen) {
+      // Small delay for opening: Sidebar starts expanding, then content fades in
+      const timer = setTimeout(() => setIsContentVisible(true), 150)
+      return () => clearTimeout(timer)
+    } else {
+      setIsContentVisible(false)
+    }
+  }, [isBibleOpen])
+
+  const handleClose = useCallback(() => {
+    // Stage 1: Fade out content
+    setIsContentVisible(false)
+    // Stage 2: After fade out, trigger sidebar collapse
+    setTimeout(() => {
+      toggleBible()
+    }, 200)
+  }, [toggleBible])
 
   const startResizing = useCallback((e) => {
     e.preventDefault()
@@ -804,7 +825,7 @@ const StoryBible = () => {
       {/* Overlay backdrop */}
       {isBibleOpen && isOverlayMode && (
         <div
-          onClick={toggleBible}
+          onClick={handleClose}
           className="fixed inset-0 z-30 bg-black/20 dark:bg-black/40 backdrop-blur-[2px] transition-opacity duration-300"
         />
       )}
@@ -821,7 +842,7 @@ const StoryBible = () => {
         className={`
           flex-shrink-0 flex flex-col relative border-l
           transition-all duration-300 ease-[cubic-bezier(0.25,0.46,0.45,0.94)]
-          ${!isBibleOpen ? 'opacity-0 overflow-hidden' : ''}
+          ${!isBibleOpen ? 'overflow-hidden pointer-events-none' : ''}
           ${isCompactView ? 'shadow-2xl' : ''}
         `}
       >
@@ -849,6 +870,16 @@ const StoryBible = () => {
             />
           </div>
         )}
+
+        {/* Content Wrapper for staged fade */}
+        <div 
+          className={`
+            flex flex-col h-full
+            transition-opacity duration-210 ease-out
+            ${isContentVisible && isBibleOpen ? 'opacity-100' : 'opacity-0'}
+          `}
+          style={{ width: isCompactView ? 300 : rightSidebarWidth }}
+        >
 
         {/* Header */}
         <div
@@ -881,7 +912,7 @@ const StoryBible = () => {
               </span>
             )}
             <button
-              onClick={toggleBible}
+              onClick={handleClose}
               className="
                 p-1.5 rounded-md
                 text-stone-400 hover:text-stone-600
@@ -931,6 +962,7 @@ const StoryBible = () => {
               ))}
             </div>
           )}
+        </div>
         </div>
       </aside>
     </>
