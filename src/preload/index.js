@@ -174,6 +174,10 @@ const api = {
     offMaximize: (handler) => {
       ipcRenderer.removeListener('window:maximized', handler)
     }
+  },
+  // Debug operations
+  debug: {
+    log: (message) => ipcRenderer.invoke('debug:log', message)
   }
 
 }

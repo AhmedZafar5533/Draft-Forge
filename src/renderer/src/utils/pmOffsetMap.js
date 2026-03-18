@@ -1,52 +1,66 @@
 /**
  * pmOffsetMap.js
- * Maps plain-text character offsets (from Harper) to ProseMirror document positions.
+ * Maps plain-text character offsets to ProseMirror document positions.
  *
  * ProseMirror positions ≠ character positions:
- *  - Every block node opening costs +1 in the PM position count
- *  - Harper returns plain-text offsets (0-indexed character positions)
+ *  - Every block node opening/closing costs +1 in the PM position count
+ *  - Spell/grammar checkers return plain-text offsets (0-indexed character positions)
  *
- * This utility builds an array where map[textOffset] = pmPosition.
+ * IMPORTANT: Both the text extraction AND the offset map must be produced by the
+ * SAME traversal so they are byte-for-byte identical. Any mismatch causes squiggles
+ * to land in the wrong place, with the drift accumulating further down the document.
  */
 
 /**
- * Build a lookup array: textOffset → ProseMirror position.
+ * Build a lookup array (textOffset → ProseMirror position) AND the equivalent
+ * flat text string in ONE synchronized pass through the document tree.
  *
  * @param {PMNode} doc - The ProseMirror document node
- * @param {string} blockSeparator - The separator used between blocks when extracting text (default '\n')
- * @returns {Int32Array} map where map[i] is the PM position for text character i
+ * @param {string} blockSeparator - Separator inserted between blocks (default '\n')
+ * @returns {{ map: Int32Array, text: string, length: number }}
  */
 export function buildOffsetMap(doc, blockSeparator = '\n') {
-    // Upper bound: content size + extra for block separators
-    const map = new Int32Array(doc.content.size + 1)
+    // Upper bound for the map array
+    const map = new Int32Array(doc.content.size + blockSeparator.length + 2)
+    const textParts = []
     let textPos = 0
     let isFirstBlock = true
+    // PM position immediately after the last character we processed.
+    // Used as the map target for block-separator characters, which have no PM token.
+    let lastPmEndPos = 1
 
     doc.descendants((node, pmPos) => {
         if (node.isBlock && node.isTextblock) {
-            // Add separator position for block boundaries (except first block)
             if (!isFirstBlock && blockSeparator.length > 0) {
+                // Separator maps to the position right after the previous block's
+                // last character — NOT the start of the next block.
                 for (let i = 0; i < blockSeparator.length; i++) {
-                    map[textPos++] = pmPos
+                    map[textPos++] = lastPmEndPos
                 }
+                textParts.push(blockSeparator)
             }
             isFirstBlock = false
-            return true // continue into children
+            return true // descend into children
         }
 
         if (node.isText) {
-            for (let i = 0; i < node.text.length; i++) {
+            const t = node.text
+            for (let i = 0; i < t.length; i++) {
                 map[textPos++] = pmPos + i
             }
+            lastPmEndPos = pmPos + t.length
+            textParts.push(t)
             return false
         }
 
         if (node.type.name === 'hardBreak') {
             map[textPos++] = pmPos
+            lastPmEndPos = pmPos + 1
+            textParts.push('\n')
             return false
         }
 
-        // Containers (doc, list, blockquote, listItem): recurse
+        // Container nodes (doc, list, blockquote, listItem): recurse
         if (node.isBlock && !node.isTextblock) {
             return true
         }
@@ -55,10 +69,10 @@ export function buildOffsetMap(doc, blockSeparator = '\n') {
         return false
     })
 
-    // Sentinel: point past the last character to doc end
+    // Sentinel: map the position one past the end to doc.content.size
     map[textPos] = doc.content.size
 
-    return { map, length: textPos }
+    return { map, text: textParts.join(''), length: textPos }
 }
 
 /**

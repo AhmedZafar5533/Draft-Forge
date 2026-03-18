@@ -31,7 +31,6 @@
     "electron-store": "^11.0.2",
     "fast-xml-parser": "^5.3.7",
     "google-auth-library": "^10.6.2",
-    "harper.js": "^1.9.0",
     "image-size": "^2.0.2",
     "jszip": "^3.10.1",
     "mammoth": "^1.11.0",

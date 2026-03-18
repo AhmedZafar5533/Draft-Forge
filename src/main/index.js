@@ -126,17 +126,28 @@ function createWindow() {
 
   // Create the browser window.
   // We keep a reference to it so we can close/focus it.
+  // On Windows: use titleBarStyle:'hidden' to keep native frame (and snap/Aero zones)
+  // while hiding the default caption buttons so our React titlebar takes over visually.
+  // On macOS/Linux: frame:false is correct.
+  const isWindows = process.platform === 'win32'
+
   const mainWindow = new BrowserWindow({
     width: 900,
     height: 670,
     show: false,
     autoHideMenuBar: true,
-    frame: false, // Custom title bar
+    frame: !isWindows,
+    titleBarStyle: isWindows ? 'hidden' : 'default',
+    // On Windows this reserves our 32px title bar area and makes the overlay transparent
+    // so our React component's background/border colours show through unobstructed.
+    titleBarOverlay: isWindows
+      ? { height: 32, color: '#00000000', symbolColor: '#00000000' }
+      : false,
     icon,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
-      spellcheck: false // Disabled — we use our own custom spell checker (Web Worker + simple-spellchecker)
+      spellcheck: false
     }
   })
 

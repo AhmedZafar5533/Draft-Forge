@@ -331,15 +331,23 @@ button {
 .grammar-squiggle-grammar {
   text-decoration: underline wavy #f59e0b;
   text-decoration-skip-ink: none;
-  text-underline-offset: 3px;
+  text-underline-offset: 4px;
+  text-decoration-thickness: 2px;
   cursor: pointer;
+  position: relative;
+  display: inline;
+  white-space: normal;
 }
 
 .grammar-squiggle-style {
   text-decoration: underline wavy #3b82f6;
   text-decoration-skip-ink: none;
-  text-underline-offset: 3px;
+  text-underline-offset: 4px;
+  text-decoration-thickness: 2px;
   cursor: pointer;
+  position: relative;
+  display: inline;
+  white-space: normal;
 }
 
 .dark .grammar-squiggle-grammar {
@@ -353,15 +361,17 @@ button {
 /* Spell Check Squiggly Underlines */
 .spell-squiggle {
   text-decoration: underline wavy #ef4444;
-  /* red-500 */
   text-decoration-skip-ink: none;
-  text-underline-offset: 3px;
+  text-underline-offset: 4px;
+  text-decoration-thickness: 2px;
   cursor: pointer;
+  position: relative;
+  display: inline;
+  white-space: normal;
 }
 
 .dark .spell-squiggle {
   text-decoration-color: #f87171;
-  /* red-400 */
 }
 
 /* --- Editor Typography Refinement --- */

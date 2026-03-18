@@ -270,9 +270,10 @@ const TiptapEditor = ({
         if (!editor || !fileId || !isActive) return
         if (spellCheckTimeoutRef.current) clearTimeout(spellCheckTimeoutRef.current)
         spellCheckTimeoutRef.current = setTimeout(() => {
-            // Use doc.textBetween with '\n' separator to match buildOffsetMap's mapping
+            // Use buildOffsetMap to extract text — the SAME traversal used when placing
+            // decorations, so offsets are guaranteed to match byte-for-byte.
             const doc = editor.state.doc
-            const text = doc.textBetween(0, doc.content.size, '\n', '\0').replace(/\0/g, '')
+            const { text } = buildOffsetMap(doc, '\n')
             spellCheckService.updateDocument(fileId, text)
         }, 1500)
     }, [editor, fileId, isActive])
@@ -292,9 +293,10 @@ const TiptapEditor = ({
         incrementalSpellCheckRef.current = setTimeout(() => {
             if (editor.isDestroyed) return
 
-            // Use doc.textBetween with '\n' separator to match buildOffsetMap's mapping
+            // Use buildOffsetMap to extract text — same traversal used when placing
+            // squiggle decorations, guaranteeing byte-for-byte offset agreement.
             const doc = editor.state.doc
-            const text = doc.textBetween(0, doc.content.size, '\n', '\0').replace(/\0/g, '')
+            const { text } = buildOffsetMap(doc, '\n')
             if (!text) return
 
             // Skip if content hasn't changed since last check
@@ -302,7 +304,6 @@ const TiptapEditor = ({
             if (hash === lastSpellCheckHashRef.current) return
             lastSpellCheckHashRef.current = hash
 
-            // Send TEXT string to worker (cheap to clone) via existing path
             spellCheckService.updateDocument(fileId, text)
         }, 2000) // Fire AFTER saveContent (1000ms) has saved to store
     }, [fileId, isActive, editor])
@@ -642,47 +643,21 @@ const TiptapEditor = ({
         if (!editor || !isActive) return
 
         const handleReplace = (event) => {
-            const { globalStart, globalEnd, replacement, word } = event.detail || {}
-            if (globalStart === undefined || !replacement) return
+            const { globalStart, globalEnd, replacement } = event.detail || {}
+            if (globalStart === undefined || globalEnd === undefined || !replacement) return
 
             try {
-                const textContent = editor.getText()
-                const targetWord = word || textContent.slice(globalStart, globalEnd)
-                if (!targetWord) return
-
                 const doc = editor.state.doc
-                let bestMatch = null
-                let bestDistance = Infinity
+                const offsetMap = buildOffsetMap(doc, '\n')
 
-                doc.descendants((node, pos) => {
-                    if (!node.isText) return true
-                    const text = node.text
-                    let searchPos = 0
+                const from = offsetMap.map[globalStart]
+                const to = offsetMap.map[globalEnd]
 
-                    while (searchPos < text.length) {
-                        const idx = text.indexOf(targetWord, searchPos)
-                        if (idx === -1) break
-
-                        const beforeChar = idx > 0 ? text[idx - 1] : ' '
-                        const afterChar = idx + targetWord.length < text.length ? text[idx + targetWord.length] : ' '
-                        const isWholeWord = !/\w/.test(beforeChar) && !/\w/.test(afterChar)
-
-                        if (isWholeWord) {
-                            const matchStart = pos + idx
-                            const matchEnd = matchStart + targetWord.length
-                            const distance = Math.abs(matchStart - globalStart)
-                            if (distance < bestDistance) {
-                                bestDistance = distance
-                                bestMatch = { from: matchStart, to: matchEnd }
-                            }
-                        }
-                        searchPos = idx + 1
-                    }
-                    return true
-                })
-
-                if (bestMatch) {
-                    editor.chain().focus().setTextSelection({ from: bestMatch.from, to: bestMatch.to }).deleteSelection().insertContent(replacement).run()
+                if (from != null && to != null && from < to && to <= doc.content.size) {
+                    editor.chain()
+                        .focus()
+                        .insertContentAt({ from, to }, replacement)
+                        .run()
                 }
             } catch (err) {
                 console.error('[SpellCheck] Replacement failed:', err)
@@ -729,7 +704,7 @@ const TiptapEditor = ({
 
     // ── Grammar check integration ──
     // Extract text from the live ProseMirror document using doc.textBetween()
-    // which correctly inserts '\n' between blocks — preserving sentence boundaries for Harper.
+    // which correctly inserts '\n' between blocks — preserving sentence boundaries for the grammar checker.
     const isGrammarSidebarOpen = useStore(useCallback(s => s.isGrammarSidebarOpen, []))
     const [grammarFullText, setGrammarFullText] = useState('')
     const [isGrammarExtracting, setIsGrammarExtracting] = useState(false)
@@ -746,11 +721,11 @@ const TiptapEditor = ({
                     setIsGrammarExtracting(false)
                     return
                 }
+                // Use buildOffsetMap's text — same traversal as the decoration pass,
+                // so the grammar checker's offsets align perfectly with squiggle positions.
                 const doc = editor.state.doc
-                const text = doc.textBetween(0, doc.content.size, '\n', '\0')
-                // Replace null chars (leaf node placeholders) with empty
-                const cleanText = text.replace(/\0/g, '')
-                setGrammarFullText(cleanText)
+                const { text } = buildOffsetMap(doc, '\n')
+                setGrammarFullText(text)
                 setIsGrammarExtracting(false)
             }, 500)
         }

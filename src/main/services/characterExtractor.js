@@ -21,39 +21,39 @@ import {
 // ─── False-positive word filter ────────────────────────────────────────────
 const FALSE_POSITIVES = new Set([
   // Days
-  'monday','tuesday','wednesday','thursday','friday','saturday','sunday',
+  'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
   // Months
-  'january','february','march','april','may','june',
-  'july','august','september','october','november','december',
+  'january', 'february', 'march', 'april', 'may', 'june',
+  'july', 'august', 'september', 'october', 'november', 'december',
   // Narrative structure
-  'chapter','part','prologue','epilogue','book','section','volume',
+  'chapter', 'part', 'prologue', 'epilogue', 'book', 'section', 'volume',
   // Directions
-  'north','south','east','west','northern','southern','eastern','western',
+  'north', 'south', 'east', 'west', 'northern', 'southern', 'eastern', 'western',
   // Titles used standalone
-  'god','lord','lady','king','queen','sir','majesty','prince','princess',
+  'god', 'lord', 'lady', 'king', 'queen', 'sir', 'majesty', 'prince', 'princess',
   // Pronouns
-  'i','he','she','they','we','it',
+  'i', 'he', 'she', 'they', 'we', 'it',
   // Articles / conjunctions / prepositions
-  'the','a','an','and','but','or','so','yet','for','nor',
-  'in','on','at','of','to','by','up','as','if','is','be',
-  'do','go','no','not','now','then','there','here','that','this',
+  'the', 'a', 'an', 'and', 'but', 'or', 'so', 'yet', 'for', 'nor',
+  'in', 'on', 'at', 'of', 'to', 'by', 'up', 'as', 'if', 'is', 'be',
+  'do', 'go', 'no', 'not', 'now', 'then', 'there', 'here', 'that', 'this',
   // Common adverbs / adjectives that can appear capitalised
-  'true','false','new','old','once','still','just','very','quite',
-  'rather','almost','again','also','only','even','such','much',
+  'true', 'false', 'new', 'old', 'once', 'still', 'just', 'very', 'quite',
+  'rather', 'almost', 'again', 'also', 'only', 'even', 'such', 'much',
   // Number words that compromise doesn't always tag as Cardinal
-  'one','two','three','four','five','six','seven','eight','nine','ten',
-  'eleven','twelve','thirteen','fourteen','fifteen','sixteen','seventeen',
-  'eighteen','nineteen','twenty','thirty','forty','fifty','sixty',
-  'seventy','eighty','ninety','hundred','thousand','million',
-  'first','second','third','fourth','fifth','sixth','seventh','eighth',
-  'ninth','tenth','last','next'
+  'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
+  'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen',
+  'eighteen', 'nineteen', 'twenty', 'thirty', 'forty', 'fifty', 'sixty',
+  'seventy', 'eighty', 'ninety', 'hundred', 'thousand', 'million',
+  'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth',
+  'ninth', 'tenth', 'last', 'next'
 ])
 
 // Tags that indicate a numeric / non-name token
-const NUMBER_TAGS = new Set(['Value','TextValue','Cardinal','Ordinal','NumericValue'])
+const NUMBER_TAGS = new Set(['Value', 'TextValue', 'Cardinal', 'Ordinal', 'NumericValue'])
 
 // Tags that indicate a valid noun-like token
-const NOUN_TAGS = new Set(['Noun','ProperNoun','Adjective','Singular'])
+const NOUN_TAGS = new Set(['Noun', 'ProperNoun', 'Adjective', 'Singular'])
 
 /**
  * Returns true if the given term tag array includes any numeric tag.

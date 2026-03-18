@@ -48,29 +48,35 @@ const TitleBar = () => {
             </div>
 
             {/* Right: Window Controls */}
-            <div className="flex h-full items-center" style={{ WebkitAppRegion: 'no-drag' }}>
+            <div className="flex h-full items-stretch" style={{ WebkitAppRegion: 'no-drag' }}>
                 <button
                     onClick={handleMinimize}
-                    className="h-full w-10 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-[#21262d] text-gray-500 dark:text-gray-400 hover:text-black dark:hover:text-white transition-colors focus:outline-none"
+                    className="w-[46px] flex items-center justify-center hover:bg-gray-100 dark:hover:bg-[#21262d] text-gray-500 dark:text-gray-400 hover:text-black dark:hover:text-white transition-colors focus:outline-none"
                     title="Minimize"
                 >
-                    <Minus size={14} />
+                    <Minus size={16} strokeWidth={1.5} />
                 </button>
 
                 <button
                     onClick={handleMaximize}
-                    className="h-full w-10 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-[#21262d] text-gray-500 dark:text-gray-400 hover:text-black dark:hover:text-white transition-colors focus:outline-none"
+                    className="w-[46px] flex items-center justify-center hover:bg-gray-100 dark:hover:bg-[#21262d] text-gray-500 dark:text-gray-400 hover:text-black dark:hover:text-white transition-colors focus:outline-none"
                     title={isMaximized ? "Restore" : "Maximize"}
                 >
-                    {isMaximized ? <Copy size={12} className="rotate-180" /> : <Square size={12} />}
+                    {isMaximized ? (
+                        <div className="relative w-3.5 h-3.5 flex items-center justify-center">
+                            <Copy size={12} strokeWidth={1.5} className="rotate-180" />
+                        </div>
+                    ) : (
+                        <Square size={12} strokeWidth={1.5} />
+                    )}
                 </button>
 
                 <button
                     onClick={handleClose}
-                    className="h-full w-10 flex items-center justify-center hover:bg-red-500 text-gray-500 dark:text-gray-400 hover:text-white transition-colors focus:outline-none group"
+                    className="w-[46px] flex items-center justify-center hover:bg-[#c42b1c] hover:text-white text-gray-500 dark:text-gray-400 transition-colors focus:outline-none group"
                     title="Close"
                 >
-                    <X size={14} className="group-hover:text-white" />
+                    <X size={16} strokeWidth={1.5} className="group-hover:text-white" />
                 </button>
             </div>
         </div>
