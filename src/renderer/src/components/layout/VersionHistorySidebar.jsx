@@ -196,7 +196,7 @@ const VersionHistorySidebar = () => {
             {/* Timeline Line */}
             <div className="absolute left-[1.35rem] top-2 bottom-2 w-px" style={{ background: 'var(--color-notion-border)' }} />
 
-            {snapshots
+            {(Array.isArray(snapshots) ? snapshots : [])
               .slice()
               .reverse()
               .map((snap, idx) => {

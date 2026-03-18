@@ -57,7 +57,8 @@ const getIndex = (dir) => {
     const p = join(dir, 'index.json')
     if (!existsSync(p)) return []
     try {
-        return JSON.parse(readFileSync(p, 'utf-8'))
+        const data = JSON.parse(readFileSync(p, 'utf-8'))
+        return Array.isArray(data) ? data : []
     } catch {
         return []
     }

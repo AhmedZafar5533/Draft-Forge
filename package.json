@@ -20,6 +20,7 @@
   "dependencies": {
     "@electron-toolkit/preload": "^3.0.2",
     "@electron-toolkit/utils": "^4.0.0",
+    "@googleapis/drive": "^20.1.0",
     "@iarna/rtf-to-html": "^1.1.0",
     "chokidar": "^5.0.0",
     "compromise": "^14.15.0",
@@ -29,7 +30,7 @@
     "dotenv": "^17.3.1",
     "electron-store": "^11.0.2",
     "fast-xml-parser": "^5.3.7",
-    "googleapis": "^171.4.0",
+    "google-auth-library": "^10.6.2",
     "harper.js": "^1.9.0",
     "image-size": "^2.0.2",
     "jszip": "^3.10.1",

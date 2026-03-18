@@ -1,6 +1,5 @@
 
-import { drive } from 'googleapis/build/src/apis/drive'
-import { oauth2 } from 'googleapis/build/src/apis/oauth2'
+import { drive } from '@googleapis/drive'
 import { OAuth2Client } from 'google-auth-library'
 import { app, shell, safeStorage } from 'electron'
 import http from 'http'
@@ -335,8 +334,7 @@ Open Zen Writer</a>
     }
 
     async getUserProfile() {
-        const oauth2Client = oauth2({ version: 'v2', auth: this.oAuth2Client })
-        const { data } = await oauth2Client.userinfo.get()
+        const { data } = await this.oAuth2Client.request({ url: 'https://www.googleapis.com/oauth2/v2/userinfo' })
         return data // Contains id, email, name
     }
 
