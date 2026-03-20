@@ -318,6 +318,222 @@ const rules = [
         suggestion: "aren't",
         message: "Missing apostrophe in contraction"
     },
+    // ──────────────────────────────────────────────────────────
+    // ELLIPSIS
+    // ──────────────────────────────────────────────────────────
+    {
+        type: 'punctuation',
+        category: 'punctuation',
+        severity: 'error',
+        pattern: /\.\.(?!\.)/g,
+        suggestion: ".",
+        message: "Double period — use single period or ellipsis (...)"
+    },
+    {
+        type: 'punctuation',
+        category: 'punctuation',
+        severity: 'warning',
+        pattern: /\.{4,}/g,
+        suggestion: "...",
+        message: "Use three dots for an ellipsis (...)"
+    },
+    {
+        type: 'punctuation',
+        category: 'punctuation',
+        severity: 'warning',
+        pattern: /\.\.\.([a-zA-Z])/g,
+        suggestion: "... $1",
+        message: "Add space after ellipsis",
+        hasCapture: true
+    },
+
+    // ──────────────────────────────────────────────────────────
+    // EM DASH
+    // ──────────────────────────────────────────────────────────
+
+    // Double hyphen → em dash (kept — unambiguous)
+    {
+        type: 'punctuation',
+        category: 'punctuation',
+        severity: 'warning',
+        pattern: /--/g,
+        suggestion: "—",
+        message: "Use an em dash (—) instead of double hyphen"
+    },
+
+    // REMOVED: space-hyphen-space → em dash
+    // Reason: fires on numeric ranges ("90 - 85"), page ranges ("12 - 15"),
+    // route names ("London - Paris") and other valid spaced-hyphen uses.
+
+    // ──────────────────────────────────────────────────────────
+    // PUNCTUATION COMBINATIONS
+    // ──────────────────────────────────────────────────────────
+
+    // Comma + em dash (redundant)
+    {
+        type: 'punctuation',
+        category: 'punctuation',
+        severity: 'error',
+        pattern: /,\s*—/g,
+        suggestion: " —",
+        message: "Remove comma before em dash — they shouldn't be combined"
+    },
+    {
+        type: 'punctuation',
+        category: 'punctuation',
+        severity: 'error',
+        pattern: /—\s*,/g,
+        suggestion: "— ",
+        message: "Remove comma after em dash — they shouldn't be combined"
+    },
+
+    // Semicolon + comma (redundant)
+    {
+        type: 'punctuation',
+        category: 'punctuation',
+        severity: 'error',
+        pattern: /;,|,;/g,
+        suggestion: ";",
+        message: "Remove redundant punctuation — don't combine comma and semicolon"
+    },
+
+    // Period + semicolon (redundant)
+    {
+        type: 'punctuation',
+        category: 'punctuation',
+        severity: 'error',
+        pattern: /\.;|;\./g,
+        suggestion: ".",
+        message: "Remove redundant punctuation"
+    },
+
+    // Trailing comma before period
+    {
+        type: 'punctuation',
+        category: 'punctuation',
+        severity: 'error',
+        pattern: /,\s*\./g,
+        suggestion: ".",
+        message: "Remove comma before period"
+    },
+
+    // Repeated commas
+    {
+        type: 'punctuation',
+        category: 'punctuation',
+        severity: 'error',
+        pattern: /,\s*,/g,
+        suggestion: ",",
+        message: "Remove duplicate comma"
+    },
+
+    // REMOVED: semicolon before coordinating conjunction
+    // Reason: contested style — valid in many constructions, would
+    // generate more arguments than fixes.
+
+    // REMOVED: ?! and !? → ?
+    // Reason: common in informal and fiction writing; suggesting removal
+    // is too heavy-handed. Flag only if you add a strict/formal mode.
+
+    // ──────────────────────────────────────────────────────────
+    // COLON AFTER INTRODUCTORY PHRASES
+    // ──────────────────────────────────────────────────────────
+
+    // REMOVED: "such as|including|like|especially|particularly" + colon
+    // Reason: informal colon use after these phrases is common and not
+    // universally wrong. Too noisy for general-purpose use.
+
+    // ──────────────────────────────────────────────────────────
+    // SPACE BEFORE APOSTROPHE IN CONTRACTIONS
+    // ──────────────────────────────────────────────────────────
+    {
+        type: 'punctuation',
+        category: 'punctuation',
+        severity: 'error',
+        pattern: /\b(don|won|can|couldn|wouldn|shouldn|isn|aren|wasn|weren|hasn|haven|hadn|doesn|didn|mustn|needn)\s+'(t)\b/gi,
+        suggestion: "$1'$2",
+        message: "Remove space before apostrophe in contraction",
+        hasCapture: true
+    },
+    {
+        type: 'punctuation',
+        category: 'punctuation',
+        severity: 'error',
+        pattern: /\b(he|she|it|that|what|who|where|when|how|why|here|there)\s+'(s|d|ll)\b/gi,
+        suggestion: "$1'$2",
+        message: "Remove space before apostrophe in contraction",
+        hasCapture: true
+    },
+    {
+        type: 'punctuation',
+        category: 'punctuation',
+        severity: 'error',
+        pattern: /\b(I|you|we|they)\s+'(m|re|ve|ll|d)\b/gi,
+        suggestion: "$1'$2",
+        message: "Remove space before apostrophe in contraction",
+        hasCapture: true
+    },
+    {
+        type: 'punctuation',
+        category: 'punctuation',
+        severity: 'error',
+        pattern: /\b(let)\s+'(s)\b/gi,
+        suggestion: "$1'$2",
+        message: "Remove space before apostrophe in contraction",
+        hasCapture: true
+    },
+
+    // ──────────────────────────────────────────────────────────
+    // INTRODUCTORY COMMA
+    // ──────────────────────────────────────────────────────────
+
+    // Comma after common introductory adverbs at sentence start
+    // Note: smartReplace anchors on the introductory word only to avoid
+    // misfiring when a preceding sentence ending is captured by the lookahead.
+    {
+        type: 'punctuation',
+        category: 'punctuation',
+        severity: 'warning',
+        pattern: /(?:^|[.!?]\s+)(However|Therefore|Furthermore|Moreover|Nevertheless|Nonetheless|Meanwhile|Otherwise|Consequently|Additionally|Unfortunately|Fortunately|Apparently|Obviously|Clearly|Certainly|Indeed|Instead|Likewise|Similarly|Accordingly|Finally|Ultimately|Ironically|Surprisingly|Honestly|Frankly|Personally|Generally|Typically|Basically|Essentially|Naturally|Hopefully|Sadly|Thankfully|Admittedly|Undoubtedly|Incidentally|Remarkably|Notably|Importantly|Significantly|Understandably|Predictably|Inevitably|Regrettably|Curiously|Strangely|Oddly|Technically|Theoretically|Realistically|Ideally|Arguably|Coincidentally)\s+([a-z])/gm,
+        suggestion: null,
+        message: "Add comma after introductory word",
+        hasCapture: true,
+        smartReplace: (match) => {
+            // Anchor replace to the introductory word only — avoids misfiring
+            // on the preceding sentence fragment captured by the lookahead
+            return match.replace(
+                /(However|Therefore|Furthermore|Moreover|Nevertheless|Nonetheless|Meanwhile|Otherwise|Consequently|Additionally|Unfortunately|Fortunately|Apparently|Obviously|Clearly|Certainly|Indeed|Instead|Likewise|Similarly|Accordingly|Finally|Ultimately|Ironically|Surprisingly|Honestly|Frankly|Personally|Generally|Typically|Basically|Essentially|Naturally|Hopefully|Sadly|Thankfully|Admittedly|Undoubtedly|Incidentally|Remarkably|Notably|Importantly|Significantly|Understandably|Predictably|Inevitably|Regrettably|Curiously|Strangely|Oddly|Technically|Theoretically|Realistically|Ideally|Arguably|Coincidentally)\s+([a-z])/,
+                '$1, $2'
+            );
+        }
+    },
+
+    // Comma after Yes/No/interjections at sentence start
+    {
+        type: 'punctuation',
+        category: 'punctuation',
+        severity: 'warning',
+        pattern: /(?:^|[.!?]\s+)(Yes|No|Yeah|Nah|Nope|Yep|Sure|Well|Ok|Okay)\s+([a-zA-Z])/gm,
+        suggestion: null,
+        message: "Add comma after introductory \"$1\"",
+        hasCapture: true,
+        smartReplace: (match) => {
+            return match.replace(/(Yes|No|Yeah|Nah|Nope|Yep|Sure|Well|Ok|Okay)\s+/, '$1, ');
+        }
+    },
+
+    // ──────────────────────────────────────────────────────────
+    // DECADE PLURALS
+    // ──────────────────────────────────────────────────────────
+    {
+        type: 'punctuation',
+        category: 'punctuation',
+        severity: 'warning',
+        pattern: /\b(\d{2})'s\b(?=\s|$|[,;:.!?])/g,
+        suggestion: "$1s",
+        message: "No apostrophe needed for decade plurals (e.g., \"90s\" not \"90's\")",
+        hasCapture: true
+    },
     {
         type: 'apostrophe',
         category: 'punctuation',
@@ -425,22 +641,8 @@ const rules = [
         suggestion: "she's",
         message: "Missing apostrophe in contraction"
     },
-    {
-        type: 'apostrophe',
-        category: 'punctuation',
-        severity: 'warning',
-        pattern: /\bshed\b(?=\s+(?:never|always|been|done|gone|said|known|thought|felt|seen|heard|told|asked|tried|left|found|wanted|needed|hoped|planned|decided|chosen|forgotten|lost|won|kept|made|taken|given|written|read|bought|sold|built|broken|hidden|shown|spoken|run|come|gone|fallen|risen|grown|become|begun|brought|caught|fought|taught|sat|stood|lay|woken|worn|eaten|drunk|slept|dreamt|cried|smiled|laughed|walked|talked|stayed|waited|watched|worked|played|lived|died|loved|hated|feared|trusted|promised|refused|agreed|moved|changed|started|stopped|finished|continued|returned|arrived|left|called|asked|told|said|thought|felt|known|seen|heard|believed|understood|remembered|forgotten|learned|realized|wondered|worried|hoped|wished|imagined|expected|accepted|admitted|allowed|appeared|avoided|caused|considered|created|described|developed|discovered|discussed|enjoyed|entered|existed|experienced|explained|expressed|followed|formed|happened|helped|included|increased|indicated|involved|led|managed|mentioned|noticed|occurred|offered|opened|paid|picked|pointed|provided|received|recognized|reduced|referred|remained|required|showed|suggested|supported|turned|used|waited|walked))/gi,
-        suggestion: "she'd",
-        message: "Possibly meant \"she'd\" (she had/would)"
-    },
-    {
-        type: 'apostrophe',
-        category: 'punctuation',
-        severity: 'warning',
-        pattern: /\bhed\b(?=\s+(?:never|always|been|done|gone|said|known|thought|felt|seen|heard|told|asked|tried|left|found|wanted|needed|hoped|planned|decided|chosen|forgotten|lost|won|kept|made|taken|given|written|read|bought|sold|built|broken|hidden|shown|spoken|run|come|gone|fallen|risen|grown|become|begun|brought|caught|fought|taught|sat|stood|lay|woken|worn|eaten|drunk|slept|dreamt|cried|smiled|laughed|walked|talked|stayed|waited|watched|worked|played|lived|died|loved|hated|feared|trusted|promised|refused|agreed|moved|changed|started|stopped|finished|continued|returned|arrived|left|called|asked|told|said|thought|felt|known|seen|heard|believed|understood|remembered|forgotten|learned|realized|wondered|worried|hoped|wished|imagined|expected|accepted|admitted|allowed|appeared|avoided|caused|considered|created|described|developed|discovered|discussed|enjoyed|entered|existed|experienced|explained|expressed|followed|formed|happened|helped|included|increased|indicated|involved|led|managed|mentioned|noticed|occurred|offered|opened|paid|picked|pointed|provided|received|recognized|reduced|referred|remained|required|showed|suggested|supported|turned|used|waited|walked))/gi,
-        suggestion: "he'd",
-        message: "Possibly meant \"he'd\" (he had/would)"
-    },
+
+
     {
         type: 'apostrophe',
         category: 'punctuation',
@@ -453,18 +655,19 @@ const rules = [
         type: 'apostrophe',
         category: 'punctuation',
         severity: 'warning',
-        pattern: /\bhed\b(?=\s+(?:be|have|had|go|do|say|make|take|know|think|see|want|leave|never|always|just|probably|only|already|really|definitely|certainly|better|rather|soon|finally))\b/gi,
+        pattern: /\bhed\b(?=\s+(?:be|have|had|go|do|say|make|take|know|think|see|want|leave|never|always|just|probably|only|already|really|definitely|certainly|better|rather|soon|finally|been|done|gone|said|known|thought|felt|seen|heard|told|asked|tried|left|found|wanted|needed|hoped|planned|decided|chosen|forgotten|lost|won|kept|made|taken|given|written|read|bought|sold|built|broken|hidden|shown|spoken|run|come|fallen|risen|grown|become|begun|brought|caught|fought|taught|sat|stood|lay|woken|worn|eaten|drunk|slept|dreamt|cried|smiled|laughed|walked|talked|stayed|waited|watched|worked|played|lived|died|loved|hated|feared|trusted|promised|refused|agreed|moved|changed|started|stopped|finished|continued|returned|arrived|called|believed|understood|remembered|learned|realized|wondered|worried|wished|imagined|expected|accepted|admitted|allowed|appeared|avoided|caused|considered|created|described|developed|discovered|discussed|enjoyed|entered|existed|experienced|explained|expressed|followed|formed|happened|helped|included|increased|indicated|involved|led|managed|mentioned|noticed|occurred|offered|opened|paid|picked|pointed|provided|received|recognized|reduced|referred|remained|required|showed|suggested|supported|turned|used))/gi,
         suggestion: "he'd",
-        message: "Likely meant \"he'd\" (he had/he would)"
+        message: "Possibly meant \"he'd\" (he had/would)"
     },
     {
         type: 'apostrophe',
         category: 'punctuation',
         severity: 'warning',
-        pattern: /\bshed\b(?=\s+(?:be|have|had|go|do|say|make|take|know|think|see|want|leave|never|always|just|probably|only|already|really|definitely|certainly|better|rather|soon|finally))\b/gi,
+        pattern: /\bshed\b(?=\s+(?:be|have|had|go|do|say|make|take|know|think|see|want|leave|never|always|just|probably|only|already|really|definitely|certainly|better|rather|soon|finally|been|done|gone|said|known|thought|felt|seen|heard|told|asked|tried|left|found|wanted|needed|hoped|planned|decided|chosen|forgotten|lost|won|kept|made|taken|given|written|read|bought|sold|built|broken|hidden|shown|spoken|run|come|fallen|risen|grown|become|begun|brought|caught|fought|taught|sat|stood|lay|woken|worn|eaten|drunk|slept|dreamt|cried|smiled|laughed|walked|talked|stayed|waited|watched|worked|played|lived|died|loved|hated|feared|trusted|promised|refused|agreed|moved|changed|started|stopped|finished|continued|returned|arrived|called|believed|understood|remembered|learned|realized|wondered|worried|wished|imagined|expected|accepted|admitted|allowed|appeared|avoided|caused|considered|created|described|developed|discovered|discussed|enjoyed|entered|existed|experienced|explained|expressed|followed|formed|happened|helped|included|increased|indicated|involved|led|managed|mentioned|noticed|occurred|offered|opened|paid|picked|pointed|provided|received|recognized|reduced|referred|remained|required|showed|suggested|supported|turned|used))/gi,
         suggestion: "she'd",
-        message: "Likely meant \"she'd\" (she had/she would)"
+        message: "Possibly meant \"she'd\" (she had/would)"
     },
+
     {
         type: 'apostrophe',
         category: 'punctuation',
@@ -708,6 +911,1534 @@ const rules = [
         pattern: /\beverytime\b/gi,
         suggestion: "every time",
         message: "\"everytime\" should be \"every time\""
+    },
+    // ══════════════════════════════════════════════════════════
+    // ADDITIONAL RULES — Curated for low false positives
+    // ══════════════════════════════════════════════════════════
+
+    // ──────────────────────────────────────────────────────────
+    // MISSING APOSTROPHE CONTRACTIONS (not in original set)
+    // ──────────────────────────────────────────────────────────
+    {
+        type: 'apostrophe',
+        category: 'punctuation',
+        severity: 'error',
+        pattern: /\byouve\b/gi,
+        suggestion: "you've",
+        message: "Missing apostrophe in contraction"
+    },
+    {
+        type: 'apostrophe',
+        category: 'punctuation',
+        severity: 'error',
+        pattern: /\byoud\b/gi,
+        suggestion: "you'd",
+        message: "Missing apostrophe in contraction"
+    },
+    {
+        type: 'apostrophe',
+        category: 'punctuation',
+        severity: 'error',
+        pattern: /\bwhatd\b/gi,
+        suggestion: "what'd",
+        message: "Missing apostrophe in contraction"
+    },
+    {
+        type: 'apostrophe',
+        category: 'punctuation',
+        severity: 'error',
+        pattern: /\bwhered\b/gi,
+        suggestion: "where'd",
+        message: "Missing apostrophe in contraction"
+    },
+    {
+        type: 'apostrophe',
+        category: 'punctuation',
+        severity: 'error',
+        pattern: /\bhowd\b/gi,
+        suggestion: "how'd",
+        message: "Missing apostrophe in contraction"
+    },
+    {
+        type: 'apostrophe',
+        category: 'punctuation',
+        severity: 'error',
+        pattern: /\bhows\b/gi,
+        suggestion: "how's",
+        message: "Missing apostrophe in contraction"
+    },
+    {
+        type: 'apostrophe',
+        category: 'punctuation',
+        severity: 'error',
+        pattern: /\bwhens\b/gi,
+        suggestion: "when's",
+        message: "Missing apostrophe in contraction"
+    },
+    {
+        type: 'apostrophe',
+        category: 'punctuation',
+        severity: 'error',
+        pattern: /\bwhyd\b/gi,
+        suggestion: "why'd",
+        message: "Missing apostrophe in contraction"
+    },
+    {
+        type: 'apostrophe',
+        category: 'punctuation',
+        severity: 'error',
+        pattern: /\bwhys\b/gi,
+        suggestion: "why's",
+        message: "Missing apostrophe in contraction"
+    },
+    {
+        type: 'apostrophe',
+        category: 'punctuation',
+        severity: 'error',
+        pattern: /\beveryones\b/gi,
+        suggestion: "everyone's",
+        message: "Missing apostrophe"
+    },
+    {
+        type: 'apostrophe',
+        category: 'punctuation',
+        severity: 'error',
+        pattern: /\bnobodys\b/gi,
+        suggestion: "nobody's",
+        message: "Missing apostrophe"
+    },
+    {
+        type: 'apostrophe',
+        category: 'punctuation',
+        severity: 'error',
+        pattern: /\beverybodys\b/gi,
+        suggestion: "everybody's",
+        message: "Missing apostrophe"
+    },
+    {
+        type: 'apostrophe',
+        category: 'punctuation',
+        severity: 'error',
+        pattern: /\bsomebodys\b/gi,
+        suggestion: "somebody's",
+        message: "Missing apostrophe"
+    },
+    {
+        type: 'apostrophe',
+        category: 'punctuation',
+        severity: 'error',
+        pattern: /\banyones\b/gi,
+        suggestion: "anyone's",
+        message: "Missing apostrophe"
+    },
+    {
+        type: 'apostrophe',
+        category: 'punctuation',
+        severity: 'error',
+        pattern: /\bmustnt\b/gi,
+        suggestion: "mustn't",
+        message: "Missing apostrophe in contraction"
+    },
+    {
+        type: 'apostrophe',
+        category: 'punctuation',
+        severity: 'error',
+        pattern: /\bneednt\b/gi,
+        suggestion: "needn't",
+        message: "Missing apostrophe in contraction"
+    },
+    {
+        type: 'apostrophe',
+        category: 'punctuation',
+        severity: 'error',
+        pattern: /\boclock\b/gi,
+        suggestion: "o'clock",
+        message: "Missing apostrophe in \"o'clock\""
+    },
+
+    // ──────────────────────────────────────────────────────────
+    // COMMONLY MISSPELLED WORDS (non-words = zero false positives)
+    // ──────────────────────────────────────────────────────────
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\baccomodate\b/gi,
+        suggestion: "accommodate",
+        message: "\"accomodate\" should be \"accommodate\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bacommodate\b/gi,
+        suggestion: "accommodate",
+        message: "\"acommodate\" should be \"accommodate\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\boccured\b/gi,
+        suggestion: "occurred",
+        message: "\"occured\" should be \"occurred\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\boccuring\b/gi,
+        suggestion: "occurring",
+        message: "\"occuring\" should be \"occurring\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\boccurence\b/gi,
+        suggestion: "occurrence",
+        message: "\"occurence\" should be \"occurrence\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\brecieve\b/gi,
+        suggestion: "receive",
+        message: "\"recieve\" should be \"receive\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\brecieved\b/gi,
+        suggestion: "received",
+        message: "\"recieved\" should be \"received\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\brecieving\b/gi,
+        suggestion: "receiving",
+        message: "\"recieving\" should be \"receiving\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bbeleive\b/gi,
+        suggestion: "believe",
+        message: "\"beleive\" should be \"believe\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bbeleived\b/gi,
+        suggestion: "believed",
+        message: "\"beleived\" should be \"believed\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bseperate\b/gi,
+        suggestion: "separate",
+        message: "\"seperate\" should be \"separate\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bseperately\b/gi,
+        suggestion: "separately",
+        message: "\"seperately\" should be \"separately\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bseperation\b/gi,
+        suggestion: "separation",
+        message: "\"seperation\" should be \"separation\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bdefinately\b/gi,
+        suggestion: "definitely",
+        message: "\"definately\" should be \"definitely\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bdefinetly\b/gi,
+        suggestion: "definitely",
+        message: "\"definetly\" should be \"definitely\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bdefinitly\b/gi,
+        suggestion: "definitely",
+        message: "\"definitly\" should be \"definitely\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bdefiantely\b/gi,
+        suggestion: "definitely",
+        message: "\"defiantely\" should be \"definitely\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bneccessary\b/gi,
+        suggestion: "necessary",
+        message: "\"neccessary\" should be \"necessary\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bneccesary\b/gi,
+        suggestion: "necessary",
+        message: "\"neccesary\" should be \"necessary\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bnecessery\b/gi,
+        suggestion: "necessary",
+        message: "\"necessery\" should be \"necessary\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\buntill\b/gi,
+        suggestion: "until",
+        message: "\"untill\" should be \"until\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\btommorrow\b/gi,
+        suggestion: "tomorrow",
+        message: "\"tommorrow\" should be \"tomorrow\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\btommorow\b/gi,
+        suggestion: "tomorrow",
+        message: "\"tommorow\" should be \"tomorrow\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\btomorow\b/gi,
+        suggestion: "tomorrow",
+        message: "\"tomorow\" should be \"tomorrow\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\btomarrow\b/gi,
+        suggestion: "tomorrow",
+        message: "\"tomarrow\" should be \"tomorrow\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bgoverment\b/gi,
+        suggestion: "government",
+        message: "\"goverment\" should be \"government\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bgovernement\b/gi,
+        suggestion: "government",
+        message: "\"governement\" should be \"government\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\benviroment\b/gi,
+        suggestion: "environment",
+        message: "\"enviroment\" should be \"environment\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bembarass\b/gi,
+        suggestion: "embarrass",
+        message: "\"embarass\" should be \"embarrass\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bembarrased\b/gi,
+        suggestion: "embarrassed",
+        message: "\"embarrased\" should be \"embarrassed\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bapparantly\b/gi,
+        suggestion: "apparently",
+        message: "\"apparantly\" should be \"apparently\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bimmediatly\b/gi,
+        suggestion: "immediately",
+        message: "\"immediatly\" should be \"immediately\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bconcious\b/gi,
+        suggestion: "conscious",
+        message: "\"concious\" should be \"conscious\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bconciousness\b/gi,
+        suggestion: "consciousness",
+        message: "\"conciousness\" should be \"consciousness\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bwierd\b/gi,
+        suggestion: "weird",
+        message: "\"wierd\" should be \"weird\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bforiegn\b/gi,
+        suggestion: "foreign",
+        message: "\"foriegn\" should be \"foreign\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bheigth\b/gi,
+        suggestion: "height",
+        message: "\"heigth\" should be \"height\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\blenght\b/gi,
+        suggestion: "length",
+        message: "\"lenght\" should be \"length\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bwidht\b/gi,
+        suggestion: "width",
+        message: "\"widht\" should be \"width\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bstregnth\b/gi,
+        suggestion: "strength",
+        message: "\"stregnth\" should be \"strength\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bstrenght\b/gi,
+        suggestion: "strength",
+        message: "\"strenght\" should be \"strength\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bprivelege\b/gi,
+        suggestion: "privilege",
+        message: "\"privelege\" should be \"privilege\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bprivledge\b/gi,
+        suggestion: "privilege",
+        message: "\"privledge\" should be \"privilege\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bexistance\b/gi,
+        suggestion: "existence",
+        message: "\"existance\" should be \"existence\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\boccassion\b/gi,
+        suggestion: "occasion",
+        message: "\"occassion\" should be \"occasion\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\boccasionaly\b/gi,
+        suggestion: "occasionally",
+        message: "\"occasionaly\" should be \"occasionally\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\boccassionally\b/gi,
+        suggestion: "occasionally",
+        message: "\"occassionally\" should be \"occasionally\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bposession\b/gi,
+        suggestion: "possession",
+        message: "\"posession\" should be \"possession\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bpossesion\b/gi,
+        suggestion: "possession",
+        message: "\"possesion\" should be \"possession\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\brediculous\b/gi,
+        suggestion: "ridiculous",
+        message: "\"rediculous\" should be \"ridiculous\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bridiculus\b/gi,
+        suggestion: "ridiculous",
+        message: "\"ridiculus\" should be \"ridiculous\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bexagerate\b/gi,
+        suggestion: "exaggerate",
+        message: "\"exagerate\" should be \"exaggerate\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bmaintainance\b/gi,
+        suggestion: "maintenance",
+        message: "\"maintainance\" should be \"maintenance\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bmaintenence\b/gi,
+        suggestion: "maintenance",
+        message: "\"maintenence\" should be \"maintenance\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bbeggining\b/gi,
+        suggestion: "beginning",
+        message: "\"beggining\" should be \"beginning\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bbegining\b/gi,
+        suggestion: "beginning",
+        message: "\"begining\" should be \"beginning\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\brefered\b/gi,
+        suggestion: "referred",
+        message: "\"refered\" should be \"referred\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\brefering\b/gi,
+        suggestion: "referring",
+        message: "\"refering\" should be \"referring\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\brefrence\b/gi,
+        suggestion: "reference",
+        message: "\"refrence\" should be \"reference\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bguarentee\b/gi,
+        suggestion: "guarantee",
+        message: "\"guarentee\" should be \"guarantee\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bgaruntee\b/gi,
+        suggestion: "guarantee",
+        message: "\"garuntee\" should be \"guarantee\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bgurantee\b/gi,
+        suggestion: "guarantee",
+        message: "\"gurantee\" should be \"guarantee\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bharrass\b/gi,
+        suggestion: "harass",
+        message: "\"harrass\" should be \"harass\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bharrassment\b/gi,
+        suggestion: "harassment",
+        message: "\"harrassment\" should be \"harassment\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bcommited\b/gi,
+        suggestion: "committed",
+        message: "\"commited\" should be \"committed\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bcommiting\b/gi,
+        suggestion: "committing",
+        message: "\"commiting\" should be \"committing\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bcommitee\b/gi,
+        suggestion: "committee",
+        message: "\"commitee\" should be \"committee\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bcomittee\b/gi,
+        suggestion: "committee",
+        message: "\"comittee\" should be \"committee\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\brecomend\b/gi,
+        suggestion: "recommend",
+        message: "\"recomend\" should be \"recommend\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\brecommand\b/gi,
+        suggestion: "recommend",
+        message: "\"recommand\" should be \"recommend\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bknowledgable\b/gi,
+        suggestion: "knowledgeable",
+        message: "\"knowledgable\" should be \"knowledgeable\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bnoticable\b/gi,
+        suggestion: "noticeable",
+        message: "\"noticable\" should be \"noticeable\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bmanagable\b/gi,
+        suggestion: "manageable",
+        message: "\"managable\" should be \"manageable\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\breplacable\b/gi,
+        suggestion: "replaceable",
+        message: "\"replacable\" should be \"replaceable\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bacheive\b/gi,
+        suggestion: "achieve",
+        message: "\"acheive\" should be \"achieve\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bacheivement\b/gi,
+        suggestion: "achievement",
+        message: "\"acheivement\" should be \"achievement\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bpronounciation\b/gi,
+        suggestion: "pronunciation",
+        message: "\"pronounciation\" should be \"pronunciation\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bmispell\b/gi,
+        suggestion: "misspell",
+        message: "\"mispell\" should be \"misspell\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bmispelled\b/gi,
+        suggestion: "misspelled",
+        message: "\"mispelled\" should be \"misspelled\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bdissapear\b/gi,
+        suggestion: "disappear",
+        message: "\"dissapear\" should be \"disappear\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bdisapear\b/gi,
+        suggestion: "disappear",
+        message: "\"disapear\" should be \"disappear\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bdissapoint\b/gi,
+        suggestion: "disappoint",
+        message: "\"dissapoint\" should be \"disappoint\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bdisapoint\b/gi,
+        suggestion: "disappoint",
+        message: "\"disapoint\" should be \"disappoint\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bpersue\b/gi,
+        suggestion: "pursue",
+        message: "\"persue\" should be \"pursue\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bplaywrite\b/gi,
+        suggestion: "playwright",
+        message: "\"playwrite\" should be \"playwright\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bpasttime\b/gi,
+        suggestion: "pastime",
+        message: "\"pasttime\" should be \"pastime\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bgorilla\s+warfare\b/gi,
+        suggestion: "guerrilla warfare",
+        message: "\"gorilla warfare\" should be \"guerrilla warfare\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bsupercede\b/gi,
+        suggestion: "supersede",
+        message: "\"supercede\" should be \"supersede\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bflorescent\b/gi,
+        suggestion: "fluorescent",
+        message: "\"florescent\" should be \"fluorescent\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bindependant\b/gi,
+        suggestion: "independent",
+        message: "\"independant\" should be \"independent\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bpersistant\b/gi,
+        suggestion: "persistent",
+        message: "\"persistant\" should be \"persistent\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bconsistant\b/gi,
+        suggestion: "consistent",
+        message: "\"consistant\" should be \"consistent\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\brelevent\b/gi,
+        suggestion: "relevant",
+        message: "\"relevent\" should be \"relevant\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\birrelevent\b/gi,
+        suggestion: "irrelevant",
+        message: "\"irrelevent\" should be \"irrelevant\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bconveniant\b/gi,
+        suggestion: "convenient",
+        message: "\"conveniant\" should be \"convenient\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\btemprature\b/gi,
+        suggestion: "temperature",
+        message: "\"temprature\" should be \"temperature\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\btempature\b/gi,
+        suggestion: "temperature",
+        message: "\"tempature\" should be \"temperature\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bcatagory\b/gi,
+        suggestion: "category",
+        message: "\"catagory\" should be \"category\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bcalender\b/gi,
+        suggestion: "calendar",
+        message: "\"calender\" should be \"calendar\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bliason\b/gi,
+        suggestion: "liaison",
+        message: "\"liason\" should be \"liaison\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bmillenium\b/gi,
+        suggestion: "millennium",
+        message: "\"millenium\" should be \"millennium\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\brythm\b/gi,
+        suggestion: "rhythm",
+        message: "\"rythm\" should be \"rhythm\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\brythym\b/gi,
+        suggestion: "rhythm",
+        message: "\"rythym\" should be \"rhythm\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\brhythym\b/gi,
+        suggestion: "rhythm",
+        message: "\"rhythym\" should be \"rhythm\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bbuisness\b/gi,
+        suggestion: "business",
+        message: "\"buisness\" should be \"business\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bbussiness\b/gi,
+        suggestion: "business",
+        message: "\"bussiness\" should be \"business\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\baltough\b/gi,
+        suggestion: "although",
+        message: "\"altough\" should be \"although\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bsuccesful\b/gi,
+        suggestion: "successful",
+        message: "\"succesful\" should be \"successful\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bsuccessfull\b/gi,
+        suggestion: "successful",
+        message: "\"successfull\" should be \"successful\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\btruely\b/gi,
+        suggestion: "truly",
+        message: "\"truely\" should be \"truly\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\barguement\b/gi,
+        suggestion: "argument",
+        message: "\"arguement\" should be \"argument\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bfourty\b/gi,
+        suggestion: "forty",
+        message: "\"fourty\" should be \"forty\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bnineth\b/gi,
+        suggestion: "ninth",
+        message: "\"nineth\" should be \"ninth\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\beigth\b/gi,
+        suggestion: "eighth",
+        message: "\"eigth\" should be \"eighth\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\btwelvth\b/gi,
+        suggestion: "twelfth",
+        message: "\"twelvth\" should be \"twelfth\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bFeburary\b/gi,
+        suggestion: "February",
+        message: "\"Feburary\" should be \"February\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bWensday\b/gi,
+        suggestion: "Wednesday",
+        message: "\"Wensday\" should be \"Wednesday\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bgenuinly\b/gi,
+        suggestion: "genuinely",
+        message: "\"genuinly\" should be \"genuinely\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bpreceed\b/gi,
+        suggestion: "precede",
+        message: "\"preceed\" should be \"precede\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\breluctent\b/gi,
+        suggestion: "reluctant",
+        message: "\"reluctent\" should be \"reluctant\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\brelevence\b/gi,
+        suggestion: "relevance",
+        message: "\"relevence\" should be \"relevance\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bconveniance\b/gi,
+        suggestion: "convenience",
+        message: "\"conveniance\" should be \"convenience\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\binterupted\b/gi,
+        suggestion: "interrupted",
+        message: "\"interupted\" should be \"interrupted\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\binteruption\b/gi,
+        suggestion: "interruption",
+        message: "\"interuption\" should be \"interruption\""
+    },
+
+    // ──────────────────────────────────────────────────────────
+    // COMPOUND WORDS (split incorrectly)
+    // ──────────────────────────────────────────────────────────
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bwhat\s+ever\b/gi,
+        suggestion: "whatever",
+        message: "\"what ever\" should be \"whatever\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bhow\s+ever\b/gi,
+        suggestion: "however",
+        message: "\"how ever\" should be \"however\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bwhen\s+ever\b/gi,
+        suggestion: "whenever",
+        message: "\"when ever\" should be \"whenever\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bwhere\s+ever\b/gi,
+        suggestion: "wherever",
+        message: "\"where ever\" should be \"wherever\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bwhich\s+ever\b/gi,
+        suggestion: "whichever",
+        message: "\"which ever\" should be \"whichever\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bwho\s+ever\b/gi,
+        suggestion: "whoever",
+        message: "\"who ever\" should be \"whoever\""
+    },
+    {
+        type: 'spelling',
+        category: 'spelling',
+        severity: 'error',
+        pattern: /\bnow\s+a\s+days\b/gi,
+        suggestion: "nowadays",
+        message: "\"now a days\" should be \"nowadays\""
+    },
+
+    // ──────────────────────────────────────────────────────────
+    // WORD CONFUSION (additional high-confidence)
+    // ──────────────────────────────────────────────────────────
+    {
+        type: 'word-confusion',
+        category: 'grammar',
+        severity: 'error',
+        pattern: /\birregardless\b/gi,
+        suggestion: "regardless",
+        message: "\"irregardless\" should be \"regardless\""
+    },
+    {
+        type: 'word-confusion',
+        category: 'grammar',
+        severity: 'error',
+        pattern: /\bsuppose\s+to\b/gi,
+        suggestion: "supposed to",
+        message: "\"suppose to\" should be \"supposed to\""
+    },
+    {
+        type: 'word-confusion',
+        category: 'grammar',
+        severity: 'error',
+        pattern: /\buse\s+to\s+(be|go|have|do|get|make|come|take|think|know|say|like|love|hate|want|need|live|work|play|eat|sleep|run|walk|drive|read|write|watch|listen|sit|stand|feel|believe|remember)\b/gi,
+        suggestion: "used to $1",
+        message: "\"use to\" should be \"used to\"",
+        hasCapture: true
+    },
+    {
+        type: 'word-confusion',
+        category: 'grammar',
+        severity: 'warning',
+        pattern: /\bon\s+accident\b/gi,
+        suggestion: "by accident",
+        message: "\"on accident\" should be \"by accident\""
+    },
+    {
+        type: 'word-confusion',
+        category: 'grammar',
+        severity: 'warning',
+        pattern: /\b(should|could|would)a\b/gi,
+        suggestion: "$1've",
+        message: "\"$1a\" should be \"$1've\"",
+        hasCapture: true
+    },
+    {
+        type: 'word-confusion',
+        category: 'grammar',
+        severity: 'warning',
+        pattern: /\bcomprised\s+of\b/gi,
+        suggestion: "composed of",
+        message: "\"comprised of\" is disputed; prefer \"composed of\" or \"comprises\""
+    },
+
+    // ──────────────────────────────────────────────────────────
+    // DOUBLE NEGATIVES
+    // ──────────────────────────────────────────────────────────
+    {
+        type: 'grammar',
+        category: 'grammar',
+        severity: 'warning',
+        pattern: /\bcan'?t\s+hardly\b/gi,
+        suggestion: "can hardly",
+        message: "Double negative: \"can't hardly\" should be \"can hardly\""
+    },
+    {
+        type: 'grammar',
+        category: 'grammar',
+        severity: 'warning',
+        pattern: /\bcan'?t\s+barely\b/gi,
+        suggestion: "can barely",
+        message: "Double negative: \"can't barely\" should be \"can barely\""
+    },
+    {
+        type: 'grammar',
+        category: 'grammar',
+        severity: 'warning',
+        pattern: /\bcouldn'?t\s+hardly\b/gi,
+        suggestion: "could hardly",
+        message: "Double negative: \"couldn't hardly\" should be \"could hardly\""
+    },
+    {
+        type: 'grammar',
+        category: 'grammar',
+        severity: 'warning',
+        pattern: /\bcouldn'?t\s+barely\b/gi,
+        suggestion: "could barely",
+        message: "Double negative: \"couldn't barely\" should be \"could barely\""
+    },
+    {
+        type: 'grammar',
+        category: 'grammar',
+        severity: 'warning',
+        pattern: /\bdon'?t\s+hardly\b/gi,
+        suggestion: "hardly",
+        message: "Double negative: remove one negative"
+    },
+    {
+        type: 'grammar',
+        category: 'grammar',
+        severity: 'warning',
+        pattern: /\bdoesn'?t\s+hardly\b/gi,
+        suggestion: "hardly",
+        message: "Double negative: remove one negative"
+    },
+    {
+        type: 'grammar',
+        category: 'grammar',
+        severity: 'warning',
+        pattern: /\bwon'?t\s+hardly\b/gi,
+        suggestion: "will hardly",
+        message: "Double negative: \"won't hardly\" should be \"will hardly\""
+    },
+
+    // ──────────────────────────────────────────────────────────
+    // ADDITIONAL EGGCORNS
+    // ──────────────────────────────────────────────────────────
+    {
+        type: 'eggcorn',
+        category: 'phrase',
+        severity: 'error',
+        pattern: /\bwithout[\s\-]+further[\s\-]+adieu\b/gi,
+        suggestion: "without further ado",
+        message: "\"without further adieu\" should be \"without further ado\""
+    },
+    {
+        type: 'eggcorn',
+        category: 'phrase',
+        severity: 'error',
+        pattern: /\bmake[\s\-]+due\b/gi,
+        suggestion: "make do",
+        message: "\"make due\" should be \"make do\""
+    },
+    {
+        type: 'eggcorn',
+        category: 'phrase',
+        severity: 'error',
+        pattern: /\bvisa[\s\-]+versa\b/gi,
+        suggestion: "vice versa",
+        message: "\"visa versa\" should be \"vice versa\""
+    },
+    {
+        type: 'eggcorn',
+        category: 'phrase',
+        severity: 'error',
+        pattern: /\bvica[\s\-]+versa\b/gi,
+        suggestion: "vice versa",
+        message: "\"vica versa\" should be \"vice versa\""
+    },
+    {
+        type: 'eggcorn',
+        category: 'phrase',
+        severity: 'error',
+        pattern: /\bvice[\s\-]+a[\s\-]+versa\b/gi,
+        suggestion: "vice versa",
+        message: "\"vice a versa\" should be \"vice versa\""
+    },
+    {
+        type: 'eggcorn',
+        category: 'phrase',
+        severity: 'error',
+        pattern: /\bhere[\s\-]+here\b/gi,
+        suggestion: "hear, hear",
+        message: "\"here here\" should be \"hear, hear\" (expressing agreement)"
+    },
+    {
+        type: 'eggcorn',
+        category: 'phrase',
+        severity: 'error',
+        pattern: /\bchest[\s\-]+of[\s\-]+draws\b/gi,
+        suggestion: "chest of drawers",
+        message: "\"chest of draws\" should be \"chest of drawers\""
+    },
+    {
+        type: 'eggcorn',
+        category: 'phrase',
+        severity: 'error',
+        pattern: /\bpass[\s\-]+mustard\b/gi,
+        suggestion: "pass muster",
+        message: "\"pass mustard\" should be \"pass muster\""
+    },
+    {
+        type: 'eggcorn',
+        category: 'phrase',
+        severity: 'error',
+        pattern: /\bdamp[\s\-]+squid\b/gi,
+        suggestion: "damp squib",
+        message: "\"damp squid\" should be \"damp squib\""
+    },
+    {
+        type: 'eggcorn',
+        category: 'phrase',
+        severity: 'error',
+        pattern: /\bthrough[\s\-]+the[\s\-]+ringer\b/gi,
+        suggestion: "through the wringer",
+        message: "\"through the ringer\" should be \"through the wringer\""
+    },
+    {
+        type: 'eggcorn',
+        category: 'phrase',
+        severity: 'error',
+        pattern: /\bold[\s\-]+timers[\s\-]+disease\b/gi,
+        suggestion: "Alzheimer's disease",
+        message: "\"old timers disease\" should be \"Alzheimer's disease\"",
+        skipCasePreservation: true
+    },
+    {
+        type: 'eggcorn',
+        category: 'phrase',
+        severity: 'error',
+        pattern: /\bbought[\s\-]+of[\s\-]+(depression|anger|illness|flu|sickness|anxiety|panic|laughter|coughing|nausea|rage)\b/gi,
+        suggestion: "bout of $1",
+        message: "\"bought of\" should be \"bout of\"",
+        hasCapture: true
+    },
+    {
+        type: 'eggcorn',
+        category: 'phrase',
+        severity: 'error',
+        pattern: /\bfeeble[\s\-]+position\b/gi,
+        suggestion: "fetal position",
+        message: "\"feeble position\" should be \"fetal position\""
+    },
+    {
+        type: 'eggcorn',
+        category: 'phrase',
+        severity: 'error',
+        pattern: /\bwhet[\s\-]+your[\s\-]+whistle\b/gi,
+        suggestion: "wet your whistle",
+        message: "\"whet your whistle\" should be \"wet your whistle\""
+    },
+    {
+        type: 'eggcorn',
+        category: 'phrase',
+        severity: 'error',
+        pattern: /\bjust[\s\-]+desserts\b/gi,
+        suggestion: "just deserts",
+        message: "\"just desserts\" should be \"just deserts\" (deserts = what is deserved)"
+    },
+
+    // ──────────────────────────────────────────────────────────
+    // REDUNDANT ACRONYMS (RAS syndrome)
+    // ──────────────────────────────────────────────────────────
+    {
+        type: 'redundancy',
+        category: 'style',
+        severity: 'warning',
+        pattern: /\bATM\s+machine\b/gi,
+        suggestion: "ATM",
+        message: "\"ATM machine\" is redundant (ATM = Automated Teller Machine)"
+    },
+    {
+        type: 'redundancy',
+        category: 'style',
+        severity: 'warning',
+        pattern: /\bPIN\s+number\b/gi,
+        suggestion: "PIN",
+        message: "\"PIN number\" is redundant (PIN = Personal Identification Number)"
+    },
+    {
+        type: 'redundancy',
+        category: 'style',
+        severity: 'warning',
+        pattern: /\bHIV\s+virus\b/gi,
+        suggestion: "HIV",
+        message: "\"HIV virus\" is redundant (HIV = Human Immunodeficiency Virus)"
+    },
+    {
+        type: 'redundancy',
+        category: 'style',
+        severity: 'warning',
+        pattern: /\bLCD\s+display\b/gi,
+        suggestion: "LCD",
+        message: "\"LCD display\" is redundant (LCD = Liquid Crystal Display)"
+    },
+    {
+        type: 'redundancy',
+        category: 'style',
+        severity: 'warning',
+        pattern: /\bGPS\s+system\b/gi,
+        suggestion: "GPS",
+        message: "\"GPS system\" is redundant (GPS = Global Positioning System)"
+    },
+    {
+        type: 'redundancy',
+        category: 'style',
+        severity: 'warning',
+        pattern: /\bISBN\s+number\b/gi,
+        suggestion: "ISBN",
+        message: "\"ISBN number\" is redundant (ISBN = International Standard Book Number)"
+    },
+    {
+        type: 'redundancy',
+        category: 'style',
+        severity: 'warning',
+        pattern: /\bVIN\s+number\b/gi,
+        suggestion: "VIN",
+        message: "\"VIN number\" is redundant (VIN = Vehicle Identification Number)"
+    },
+
+    // ──────────────────────────────────────────────────────────
+    // GROCER'S APOSTROPHE (plural acronyms / decades)
+    // ──────────────────────────────────────────────────────────
+    {
+        type: 'apostrophe',
+        category: 'punctuation',
+        severity: 'warning',
+        pattern: /\b(\d{4})'s\b/g,
+        suggestion: "$1s",
+        message: "No apostrophe needed for decade plurals",
+        hasCapture: true
+    },
+
+    // ──────────────────────────────────────────────────────────
+    // SENTENCE START CAPITALIZATION
+    // ──────────────────────────────────────────────────────────
+    {
+        type: 'capitalization',
+        category: 'formatting',
+        severity: 'warning',
+        pattern: /([.!?]\s+)([a-z])/g,
+        suggestion: null,
+        message: "Capitalize the first word of a sentence",
+        hasCapture: true,
+        smartReplace: (match) => {
+            return match.slice(0, -1) + match.slice(-1).toUpperCase();
+        }
     },
     {
         type: 'spelling',

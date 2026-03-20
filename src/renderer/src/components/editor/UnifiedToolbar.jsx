@@ -29,6 +29,7 @@ import {
   Eye,
   Crosshair,
   PenLine,
+  Wand2,
   FolderInput,
   FolderPlus,
   FilePlus,
@@ -288,8 +289,9 @@ const UnifiedToolbar = ({ editor }) => {
     selectedItemId, items,
     toggleSnapshotSidebar, isSnapshotSidebarOpen,
     activeSnapshot, closeSnapshotView,
-    toggleSpellCheckSidebar, isSpellCheckSidebarOpen,
-    toggleGrammarSidebar, isGrammarSidebarOpen,
+    toggleSpellCheckSidebar,
+    toggleGrammarSidebar,
+    isWritingAssistantOpen, writingAssistantTab, toggleWritingAssistant,
     toggleSearchSidebar, isSearchSidebarOpen,
     openFileSearch, toggleShortcutsModal,
     openExportModal, openImportModal,
@@ -527,8 +529,14 @@ const UnifiedToolbar = ({ editor }) => {
 
       {/* Proofing */}
       <ToolGroup>
-        <ModeButton icon={SpellCheck} label="Spelling" onClick={toggleSpellCheckSidebar} isActive={isSpellCheckSidebarOpen} title="Spell Check" />
-        <ModeButton icon={BookOpen} label="Grammar" onClick={toggleGrammarSidebar} isActive={isGrammarSidebarOpen} title="Grammar & Style" />
+        <ModeButton 
+          icon={Wand2} 
+          label="Writing Assistant" 
+          onClick={() => toggleWritingAssistant()} 
+          isActive={isWritingAssistantOpen} 
+          title="Writing Assistant" 
+          desc="Grammar, Style & Spelling"
+        />
       </ToolGroup>
 
       <GroupDivider />
@@ -632,7 +640,7 @@ const UnifiedToolbar = ({ editor }) => {
 
       {/* ── Insert ── */}
       <RibbonSection label="Insert">
-        <IconButton icon={LinkIcon} onClick={() => setShowLinkModal(true)} isActive={editor?.isActive('link')} title="Link" desc="Ctrl+K" />
+        <IconButton icon={LinkIcon} onClick={handleLinkClick} isActive={editor?.isActive('link')} title="Link" desc="Ctrl+K" />
         <IconButton icon={ImageIcon} onClick={() => fileInputRef.current?.click()} title="Image" />
         <IconButton
           icon={Table}

@@ -12,11 +12,10 @@ const WelcomeScreen = lazy(() => import('./components/WelcomeScreen'))
 import Binder from './components/layout/Binder'
 import StoryBible from './components/layout/StoryBible'
 
-const VersionHistorySidebar = lazy(() => import('./components/layout/VersionHistorySidebar'))
-const SpellCheckSidebar = lazy(() => import('./components/layout/SpellCheckSidebar'))
-const GrammarSidebar = lazy(() => import('./components/layout/GrammarSidebar'))
-const SearchSidebar = lazy(() => import('./components/layout/SearchSidebar'))
-const OutlineSidebar = lazy(() => import('./components/layout/OutlineSidebar'))
+const VersionHistorySidebar  = lazy(() => import('./components/layout/VersionHistorySidebar'))
+const WritingAssistantSidebar = lazy(() => import('./components/layout/WritingAssistantSidebar'))
+const SearchSidebar           = lazy(() => import('./components/layout/SearchSidebar'))
+const OutlineSidebar          = lazy(() => import('./components/layout/OutlineSidebar'))
 
 // Lazy Load Editor Components
 const UnifiedToolbar = lazy(() => import('./components/editor/UnifiedToolbar'))
@@ -26,6 +25,7 @@ const SearchWidget = lazy(() => import('./components/editor/SearchWidget'))
 
 import ToastContainer from './components/ui/ToastContainer'
 import TitleBar from './components/TitleBar'
+import LoadingSkeleton from './components/ui/LoadingSkeleton'
 import { useStore } from './store/store'
 import { useProjectStore } from './store/projectStore'
 const FileSearchModal = lazy(() => import('./components/modals/FileSearchModal'))
@@ -53,8 +53,7 @@ const App = () => {
     setSplitPaneRatio,
     loadItemsFromManifest,
     isSnapshotSidebarOpen,
-    isSpellCheckSidebarOpen,
-    isGrammarSidebarOpen,
+    isWritingAssistantOpen,
     isSearchSidebarOpen,
     isOutlineSidebarOpen,
     toggleOutlineSidebar,
@@ -243,11 +242,7 @@ const App = () => {
         {/* Main Content Area */}
         <main className="flex-1 flex flex-col relative min-w-0 bg-[var(--color-notion-bg)] dark:bg-[var(--color-notion-dark-bg)] shadow-xl shadow-gray-200/50 dark:shadow-black/30 z-10 border-x border-[var(--color-notion-border)] dark:border-[var(--color-notion-dark-border)] transition-all duration-300 ease-out">
           <Suspense
-            fallback={
-              <div className="flex-1 flex items-center justify-center text-stone-300 dark:text-neutral-700">
-                <div className="w-8 h-8 border-4 border-current border-t-transparent rounded-full animate-spin"></div>
-              </div>
-            }
+            fallback={<LoadingSkeleton />}
           >
             <UnifiedToolbar editor={activeEditor} />
             <div
@@ -324,10 +319,8 @@ const App = () => {
         </main>
 
         <Suspense fallback={null}>
-          {isSpellCheckSidebarOpen ? (
-            <SpellCheckSidebar />
-          ) : isGrammarSidebarOpen ? (
-            <GrammarSidebar />
+          {isWritingAssistantOpen ? (
+            <WritingAssistantSidebar />
           ) : isSearchSidebarOpen ? (
             <SearchSidebar />
           ) : isSnapshotSidebarOpen ? (

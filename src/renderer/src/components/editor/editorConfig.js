@@ -34,7 +34,7 @@ export const getEditorExtensions = () => [
   GrammarHighlight,
   Link.configure({
     openOnClick: false,
-    autolink: true,
+    autolink: false,
     HTMLAttributes: { class: 'text-blue-600 dark:text-blue-400 underline cursor-pointer' }
   }),
   TextAlign.configure({ types: ['heading', 'paragraph'] }),

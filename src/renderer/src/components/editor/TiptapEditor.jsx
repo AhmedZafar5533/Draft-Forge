@@ -5,6 +5,7 @@ const EditorContextMenu = lazy(() => import('./EditorContextMenu'))
 import { getEditorExtensions } from './editorConfig'
 import spellCheckService from '../../services/SpellCheckService'
 import useGrammarCheck from '../../hooks/useGrammarCheck'
+import LoadingSkeleton from '../ui/LoadingSkeleton'
 import { grammarPluginKey } from '../../extensions/GrammarHighlight'
 import { buildOffsetMap } from '../../utils/pmOffsetMap'
 import { useSessionReentry } from '../../hooks/useSessionReentry'
@@ -13,6 +14,7 @@ import ReentryCard from '../ReentryCard'
 // Fast text extraction from ProseMirror JSON (same pattern as Grammar sidebar)
 // Uses Array.map+join which is well-optimized in V8
 const SPELL_TEXTBLOCKS = new Set(['paragraph', 'heading', 'codeBlock', 'title', 'subheading'])
+const EMPTY_ARRAY = []
 function extractTextFromContent(node) {
     if (!node) return ''
     if (node.text) return node.text
@@ -142,6 +144,8 @@ const TiptapEditor = ({
         }
         clearSessionBackend()
     }, [editor, sessionData, clearSessionBackend])
+
+    const ignoredGrammarIssues = useStore(useCallback(s => s.ignoredGrammarIssues[fileId] || EMPTY_ARRAY, [fileId]))
 
     useEffect(() => {
         // Save on beforeunload
@@ -278,13 +282,15 @@ const TiptapEditor = ({
         }, 1500)
     }, [editor, fileId, isActive])
 
-    // ── Spell check on edit ──
-    // ZERO getJSON()/getText() calls. Reads content from Zustand store
-    // (already saved by saveContent at 1000ms). Extracts text using the same
-    // fast Array.map+join pattern as Grammar sidebar. Sends TEXT (not JSON)
-    // to worker — avoids expensive structured clone of object trees.
+    // ── Spell check on edit — paragraph-level incremental ──────────────
+    // Instead of re-scanning the whole document each time, we detect which
+    // textblock the cursor is in, extract just that paragraph, and send only
+    // it to the worker via updateParagraph().
+    //
+    // Position math mirrors buildOffsetMap — textblocks are joined with '\n',
+    // so paragraphOffset = number of characters before this node (counting
+    // one '\n' per preceding textblock boundary).
     const incrementalSpellCheckRef = useRef(null)
-    const lastSpellCheckHashRef = useRef('')
 
     const incrementalSpellCheck = useCallback(() => {
         if (!fileId || !isActive || !editor) return
@@ -293,19 +299,47 @@ const TiptapEditor = ({
         incrementalSpellCheckRef.current = setTimeout(() => {
             if (editor.isDestroyed) return
 
-            // Use buildOffsetMap to extract text — same traversal used when placing
-            // squiggle decorations, guaranteeing byte-for-byte offset agreement.
-            const doc = editor.state.doc
-            const { text } = buildOffsetMap(doc, '\n')
-            if (!text) return
+            const state = editor.state
+            const doc = state.doc
 
-            // Skip if content hasn't changed since last check
-            const hash = text.length + '-' + text.slice(0, 100) + text.slice(-100)
-            if (hash === lastSpellCheckHashRef.current) return
-            lastSpellCheckHashRef.current = hash
+            // If the service has no prior state for this doc, fall back to a
+            // full-document scan (this path only runs once per file load).
+            if (!spellCheckService.documents.has(fileId)) {
+                const { text } = buildOffsetMap(doc, '\n')
+                if (text) spellCheckService.updateDocument(fileId, text)
+                return
+            }
 
-            spellCheckService.updateDocument(fileId, text)
-        }, 2000) // Fire AFTER saveContent (1000ms) has saved to store
+            // Find the textblock containing the current selection anchor.
+            const $anchor = state.selection.$anchor
+            const changedNode = $anchor.parent  // the textblock node
+            if (!changedNode.isTextblock) return
+
+            // Walk the document to compute the plain-text offset of this node.
+            // Each textblock contributes its text + '\n' (the separator used by
+            // buildOffsetMap and the spell-check worker).
+            let paragraphOffset = 0
+            let found = false
+            doc.descendants((node, _pos) => {
+                if (found) return false           // stop early
+                if (!node.isTextblock) return      // skip non-textblock containers
+                if (node === changedNode) {
+                    found = true
+                    return false
+                }
+                paragraphOffset += node.textContent.length + 1  // +1 for '\n'
+            })
+
+            const paragraphText = changedNode.textContent
+            const { text: fullText } = buildOffsetMap(doc, '\n')
+
+            spellCheckService.updateParagraph(
+                fileId,
+                paragraphText,
+                paragraphOffset,
+                fullText.length
+            )
+        }, 600) // shorter than full-doc debounce — only one paragraph to process
     }, [fileId, isActive, editor])
 
     const saveDiff = useCallback(
@@ -703,9 +737,8 @@ const TiptapEditor = ({
     }, [editor, isActive])
 
     // ── Grammar check integration ──
-    // Extract text from the live ProseMirror document using doc.textBetween()
-    // which correctly inserts '\n' between blocks — preserving sentence boundaries for the grammar checker.
-    const isGrammarSidebarOpen = useStore(useCallback(s => s.isGrammarSidebarOpen, []))
+    const isWritingAssistantOpen = useStore(useCallback(s => s.isWritingAssistantOpen, []))
+    const writingAssistantTab    = useStore(useCallback(s => s.writingAssistantTab, []))
     const [grammarFullText, setGrammarFullText] = useState('')
     const [isGrammarExtracting, setIsGrammarExtracting] = useState(false)
     const grammarExtractRef = useRef(null)
@@ -730,30 +763,51 @@ const TiptapEditor = ({
             }, 500)
         }
 
+        const handleGrammarUpdate = ({ transaction }) => {
+            if (transaction.docChanged) extractGrammarText()
+        }
+
         extractGrammarText()
-        editor.on('update', extractGrammarText)
+        editor.on('update', handleGrammarUpdate)
         window.addEventListener('grammar:forceExtract', extractGrammarText)
 
         return () => {
-            editor.off('update', extractGrammarText)
+            editor.off('update', handleGrammarUpdate)
             window.removeEventListener('grammar:forceExtract', extractGrammarText)
             if (grammarExtractRef.current) clearTimeout(grammarExtractRef.current)
         }
-    }, [editor, isActive, isGrammarSidebarOpen, fileId])
+    }, [editor, isActive, isWritingAssistantOpen, writingAssistantTab, fileId])
 
-    const { issues: grammarIssues, isLoading: grammarLoading } = useGrammarCheck(grammarFullText)
+    const { issues: grammarIssues, isLoading: grammarLoading } = useGrammarCheck(grammarFullText, fileId)
 
     // Dispatch grammar issues to the ProseMirror decoration plugin
     useEffect(() => {
         if (!editor || editor.isDestroyed || !grammarIssues) return
         try {
             editor.view.dispatch(
-                editor.state.tr.setMeta(grammarPluginKey, grammarIssues)
+                editor.state.tr.setMeta(grammarPluginKey, { 
+                    ignoredIssues: ignoredGrammarIssues 
+                })
             )
         } catch (e) {
             // Editor may be destroyed between check
         }
-    }, [grammarIssues, editor])
+    }, [grammarIssues, editor, ignoredGrammarIssues])
+
+    // Refresh decorations when the "Ignore" list changes
+    useEffect(() => {
+        if (!editor || editor.isDestroyed) return
+        try {
+            editor.view.dispatch(
+                editor.state.tr.setMeta(grammarPluginKey, { 
+                    forceRefresh: true, 
+                    ignoredIssues: ignoredGrammarIssues 
+                })
+            )
+        } catch (e) {
+            // ignore
+        }
+    }, [ignoredGrammarIssues, editor])
 
     // Emit grammar results for GrammarSidebar to consume
     useEffect(() => {
@@ -769,7 +823,7 @@ const TiptapEditor = ({
 
     // Re-emit grammar results when sidebar opens so newly mounted sidebar receives current data
     useEffect(() => {
-        if (isGrammarSidebarOpen) {
+        if (isWritingAssistantOpen && writingAssistantTab === 'grammar') {
             // Small delay ensures GrammarSidebar has mounted and registered its event listener
             const timer = setTimeout(() => {
                 window.dispatchEvent(new CustomEvent('grammar:results', {
@@ -782,7 +836,7 @@ const TiptapEditor = ({
             }, 100)
             return () => clearTimeout(timer)
         }
-    }, [isGrammarSidebarOpen])
+    }, [isWritingAssistantOpen, writingAssistantTab, grammarIssues, grammarLoading, grammarFullText])
 
     // Grammar sidebar: scroll to position and highlight when an issue is clicked
     useEffect(() => {
@@ -952,7 +1006,9 @@ const TiptapEditor = ({
 
     }, [editor, searchTarget, fileId])
 
-    const [contextMenu, setContextMenu] = React.useState({ isOpen: false, x: 0, y: 0, spellCheckData: null })
+    const [contextMenu, setContextMenu] = React.useState({ isOpen: false, x: 0, y: 0, spellCheckData: null, grammarCheckData: null })
+
+    const ignoreGrammarIssue = useStore(state => state.ignoreGrammarIssue)
 
     const handleContextMenu = useCallback(async (e) => {
         e.preventDefault()
@@ -961,9 +1017,42 @@ const TiptapEditor = ({
         const { clientX, clientY } = e
         const pos = editor.view.posAtCoords({ left: clientX, top: clientY })
         let spellCheckData = null
+        let grammarCheckData = null
 
         if (pos) {
             try {
+                const doc = editor.state.doc
+                const offsetMap = buildOffsetMap(doc, '\n')
+
+                // Check for Grammar Issues first
+                if (grammarIssues && grammarIssues.length > 0) {
+                    const issueAtPos = grammarIssues.find(issue => {
+                        const startPos = offsetMap.map[issue.start]
+                        const endPos = offsetMap.map[issue.end]
+                        // Use a small buffer or check if it's strictly within
+                        return pos.pos >= startPos && pos.pos <= endPos
+                    })
+
+                    if (issueAtPos) {
+                        const startPos = offsetMap.map[issueAtPos.start]
+                        const endPos = offsetMap.map[issueAtPos.end]
+                        grammarCheckData = {
+                            originalText: doc.textBetween(startPos, endPos),
+                            suggestions: issueAtPos.expected || [],
+                            message: issueAtPos.message,
+                            ruleId: issueAtPos.ruleId,
+                            onIgnore: () => ignoreGrammarIssue(fileId, issueAtPos)
+                        }
+                        
+                        const { from: selFrom, to: selTo } = editor.state.selection
+                        const isClickInSelection = pos.pos >= selFrom && pos.pos <= selTo && (selTo > selFrom)
+                        if (!isClickInSelection) {
+                            editor.chain().setTextSelection({ from: startPos, to: endPos }).run()
+                        }
+                    }
+                }
+
+                // Check for Spell Check
                 const resolvedPos = editor.view.state.doc.resolve(pos.pos)
                 const parent = resolvedPos.parent
                 const parentOffset = resolvedPos.parentOffset
@@ -990,6 +1079,8 @@ const TiptapEditor = ({
                     const absTo = resolvedPos.start() + trueFrom + cleanWord.length
                     const { from: selFrom, to: selTo } = editor.state.selection
                     const isClickInSelection = pos.pos >= selFrom && pos.pos <= selTo && (selTo > selFrom)
+                    
+                    // Only update selection if not already in a (possibly larger grammar) selection
                     if (!isClickInSelection) {
                         editor.chain().setTextSelection({ from: absFrom, to: absTo }).run()
                     }
@@ -1005,9 +1096,6 @@ const TiptapEditor = ({
                             suggestions: suggestions || [],
                             onAddToDictionary: () => spellCheckService.addWordToDictionary(cleanWord)
                         }
-                    } else {
-                        // Clear out spellCheckData so no spelling suggestions are shown for valid words
-                        spellCheckData = null
                     }
                 }
             } catch (err) {
@@ -1015,8 +1103,8 @@ const TiptapEditor = ({
             }
         }
 
-        setContextMenu({ isOpen: true, x: clientX, y: clientY, spellCheckData })
-    }, [editor, fileId])
+        setContextMenu({ isOpen: true, x: clientX, y: clientY, spellCheckData, grammarCheckData })
+    }, [editor, fileId, grammarIssues])
 
     const MainEditorStyles = `
     .focus-mode-editor .ProseMirror > *:not(.focus-visible) {
@@ -1063,16 +1151,22 @@ const TiptapEditor = ({
                 onClick={() => editor?.commands.focus()}
                 onContextMenu={handleContextMenu}
             >
-                {showReentry && sessionData && (
-                    <ReentryCard 
-                        sessionData={sessionData} 
-                        onResume={handleResume} 
-                        onDismiss={dismissSession} 
-                    />
+                {isSwitching ? (
+                    <LoadingSkeleton />
+                ) : (
+                    <>
+                        {showReentry && sessionData && (
+                            <ReentryCard 
+                                sessionData={sessionData} 
+                                onResume={handleResume} 
+                                onDismiss={dismissSession} 
+                            />
+                        )}
+                        <div className={`max-w-[90%] mx-auto ${isFocusMode ? 'focus-mode-editor' : ''}`}>
+                            <EditorContent editor={editor} />
+                        </div>
+                    </>
                 )}
-                <div className={`max-w-[90%] mx-auto ${isFocusMode ? 'focus-mode-editor' : ''}`}>
-                    <EditorContent editor={editor} />
-                </div>
                 <style>{MainEditorStyles}</style>
 
                 {contextMenu.isOpen && (
@@ -1081,6 +1175,7 @@ const TiptapEditor = ({
                             editor={editor}
                             position={{ x: contextMenu.x, y: contextMenu.y }}
                             spellCheckData={contextMenu.spellCheckData}
+                            grammarCheckData={contextMenu.grammarCheckData} // Added
                             onClose={() => setContextMenu({ ...contextMenu, isOpen: false })}
                         />
                     </Suspense>

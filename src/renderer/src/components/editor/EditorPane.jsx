@@ -2,6 +2,7 @@ import React, { useRef, Suspense, lazy } from 'react'
 import { FileText } from 'lucide-react'
 import { useStore } from '../../store/store'
 import ConfirmationModal from '../ui/ConfirmationModal'
+import LoadingSkeleton from '../ui/LoadingSkeleton'
 
 const TiptapEditor = lazy(() => import('./TiptapEditor'))
 const SnapshotDiffView = lazy(() => import('./SnapshotDiffView'))
@@ -124,11 +125,7 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
     return (
       <div className="flex-1 flex flex-col h-full bg-gray-50 dark:bg-neutral-900/50">
         <Suspense
-          fallback={
-            <div className="flex-1 flex items-center justify-center">
-              <div className="w-8 h-8 border-4 border-stone-200 dark:border-neutral-700 border-t-blue-500 rounded-full animate-spin" />
-            </div>
-          }
+          fallback={<LoadingSkeleton />}
         >
           <SnapshotDiffView
             snapshotContent={activeSnapshot.content}

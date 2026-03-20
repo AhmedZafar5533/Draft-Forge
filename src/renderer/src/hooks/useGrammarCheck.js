@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { useStore } from '../store/store'
 import { checkText } from '../extensions/GrammerChecker'
 
 /**
@@ -30,6 +31,7 @@ import { checkText } from '../extensions/GrammerChecker'
 // GrammerChecker types that map to "style" in the sidebar colour scheme.
 // Everything else (grammar, apostrophe, word-confusion, eggcorn …) → 'grammar'.
 const STYLE_TYPES = new Set(['style', 'spacing', 'punctuation', 'repeated-word'])
+const EMPTY_ARRAY = []
 
 function toSidebarType(ruleType) {
     return STYLE_TYPES.has(ruleType) ? 'style' : 'grammar'
@@ -60,12 +62,14 @@ function normaliseIssues(rawIssues, text) {
     })
 }
 
-export function useGrammarCheck(fullText) {
+export function useGrammarCheck(fullText, fileId) {
     const [issues, setIssues] = useState([])
     const [isLoading, setIsLoading] = useState(false)
     const lastProcessedTextRef = useRef('')
     const debounceRef = useRef(null)
     const versionRef = useRef(0)
+
+    const ignoredIssues = useStore(s => s.ignoredGrammarIssues[fileId] || EMPTY_ARRAY)
 
     useEffect(() => {
         versionRef.current += 1
@@ -88,7 +92,16 @@ export function useGrammarCheck(fullText) {
 
             try {
                 const raw = checkText(fullText)
-                const normalised = normaliseIssues(raw, fullText)
+                let normalised = normaliseIssues(raw, fullText)
+
+                // Filter out ignored issues
+                if (ignoredIssues.length > 0) {
+                    normalised = normalised.filter(issue => {
+                        const hash = `${issue.ruleId}|${issue.actual}|${issue.context.before}|${issue.context.after}`
+                        return !ignoredIssues.includes(hash)
+                    })
+                }
+
                 setIssues(normalised)
                 lastProcessedTextRef.current = fullText
             } catch (err) {
@@ -102,7 +115,7 @@ export function useGrammarCheck(fullText) {
         return () => {
             if (debounceRef.current) clearTimeout(debounceRef.current)
         }
-    }, [fullText])
+    }, [fullText, ignoredIssues, fileId])
 
     const isStale = fullText !== lastProcessedTextRef.current
     const effectiveLoading = isLoading || !!(fullText && isStale)

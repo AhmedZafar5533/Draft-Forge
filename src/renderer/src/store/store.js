@@ -44,9 +44,13 @@ export const useStore = create(
       isBibleOpen: true,
       isBinderOpen: true,
       isSnapshotSidebarOpen: false, // Explicitly false default
-      isSpellCheckSidebarOpen: false, // Spell check sidebar
-      isGrammarSidebarOpen: false, // Grammar & style sidebar
-      isOutlineSidebarOpen: false, // NEW: Document outline sidebar
+      isSpellCheckSidebarOpen: false, // Spell check sidebar (kept for compat — delegates to writing assistant)
+      isGrammarSidebarOpen: false, // Grammar & style sidebar (kept for compat — delegates to writing assistant)
+      isOutlineSidebarOpen: false, // Document outline sidebar
+
+      // ── Unified Writing Assistant sidebar ──────────────────────
+      isWritingAssistantOpen: false,
+      writingAssistantTab: 'grammar', // 'grammar' | 'spelling'
 
       lastSidebarState: { isBinderOpen: true, isBibleOpen: true }, // For restoring state
       isPrivacyActive: true,
@@ -168,57 +172,102 @@ export const useStore = create(
       toggleSnapshotSidebar: () =>
         set((state) => ({
           isSnapshotSidebarOpen: !state.isSnapshotSidebarOpen,
-          // Mutually exclusive with spell check and grammar
-          isSpellCheckSidebarOpen: !state.isSnapshotSidebarOpen ? false : state.isSpellCheckSidebarOpen,
-          isGrammarSidebarOpen: !state.isSnapshotSidebarOpen ? false : state.isGrammarSidebarOpen,
-          isSearchSidebarOpen: !state.isSnapshotSidebarOpen ? false : state.isSearchSidebarOpen,
-          isOutlineSidebarOpen: !state.isSnapshotSidebarOpen ? false : state.isOutlineSidebarOpen
+          // Mutually exclusive with writing assistant and other sidebars
+          isWritingAssistantOpen:  !state.isSnapshotSidebarOpen ? false : state.isWritingAssistantOpen,
+          isSpellCheckSidebarOpen: false,
+          isGrammarSidebarOpen:    false,
+          isSearchSidebarOpen:     !state.isSnapshotSidebarOpen ? false : state.isSearchSidebarOpen,
+          isOutlineSidebarOpen:    !state.isSnapshotSidebarOpen ? false : state.isOutlineSidebarOpen
         })),
 
       // Outline Sidebar Actions
       toggleOutlineSidebar: () =>
         set((state) => ({
-          isOutlineSidebarOpen: !state.isOutlineSidebarOpen,
-          isSnapshotSidebarOpen: !state.isOutlineSidebarOpen ? false : state.isSnapshotSidebarOpen,
-          isSpellCheckSidebarOpen: !state.isOutlineSidebarOpen ? false : state.isSpellCheckSidebarOpen,
-          isGrammarSidebarOpen: !state.isOutlineSidebarOpen ? false : state.isGrammarSidebarOpen,
-          isSearchSidebarOpen: !state.isOutlineSidebarOpen ? false : state.isSearchSidebarOpen
+          isOutlineSidebarOpen:    !state.isOutlineSidebarOpen,
+          isWritingAssistantOpen:  !state.isOutlineSidebarOpen ? false : state.isWritingAssistantOpen,
+          isSnapshotSidebarOpen:   !state.isOutlineSidebarOpen ? false : state.isSnapshotSidebarOpen,
+          isSpellCheckSidebarOpen: false,
+          isGrammarSidebarOpen:    false,
+          isSearchSidebarOpen:     !state.isOutlineSidebarOpen ? false : state.isSearchSidebarOpen
         })),
       closeOutlineSidebar: () => set({ isOutlineSidebarOpen: false }),
 
-      // Spell Check Sidebar Actions
-      toggleSpellCheckSidebar: () =>
-        set((state) => ({
-          isSpellCheckSidebarOpen: !state.isSpellCheckSidebarOpen,
-          // Mutually exclusive with snapshot and grammar sidebars
-          isSnapshotSidebarOpen: !state.isSpellCheckSidebarOpen ? false : state.isSnapshotSidebarOpen,
-          isGrammarSidebarOpen: !state.isSpellCheckSidebarOpen ? false : state.isGrammarSidebarOpen,
-          isSearchSidebarOpen: !state.isSpellCheckSidebarOpen ? false : state.isSearchSidebarOpen,
-          isOutlineSidebarOpen: !state.isSpellCheckSidebarOpen ? false : state.isOutlineSidebarOpen
-        })),
-      openSpellCheckSidebar: () =>
+      // ── Unified Writing Assistant Actions ──────────────────────────
+      openWritingAssistant: (tab) =>
         set({
-          isSpellCheckSidebarOpen: true,
-          isSnapshotSidebarOpen: false,
-          isGrammarSidebarOpen: false,
-          isSearchSidebarOpen: false,
-          isOutlineSidebarOpen: false
+          isWritingAssistantOpen:  true,
+          writingAssistantTab:     tab || 'grammar',
+          isSpellCheckSidebarOpen: false,
+          isGrammarSidebarOpen:    false,
+          isSnapshotSidebarOpen:   false,
+          isSearchSidebarOpen:     false,
+          isOutlineSidebarOpen:    false
         }),
-      closeSpellCheckSidebar: () =>
-        set({ isSpellCheckSidebarOpen: false }),
+      closeWritingAssistant: () => set({ isWritingAssistantOpen: false, isSpellCheckSidebarOpen: false, isGrammarSidebarOpen: false }),
+      setWritingAssistantTab: (tab) => set({ writingAssistantTab: tab }),
+      toggleWritingAssistant: (tab) =>
+        set((state) => {
+          const opening = !state.isWritingAssistantOpen || (tab && state.writingAssistantTab !== tab)
+          return {
+            isWritingAssistantOpen:  opening,
+            writingAssistantTab:     tab || state.writingAssistantTab,
+            isSpellCheckSidebarOpen: false,
+            isGrammarSidebarOpen:    false,
+            isSnapshotSidebarOpen:   opening ? false : state.isSnapshotSidebarOpen,
+            isSearchSidebarOpen:     opening ? false : state.isSearchSidebarOpen,
+            isOutlineSidebarOpen:    opening ? false : state.isOutlineSidebarOpen
+          }
+        }),
 
-      // Grammar Sidebar Actions
+      // Spell Check Sidebar Actions — alias to unified panel
+      toggleSpellCheckSidebar: () =>
+        set((state) => {
+          const opening = !state.isWritingAssistantOpen || state.writingAssistantTab !== 'spelling'
+          return {
+            isWritingAssistantOpen:  opening,
+            writingAssistantTab:     'spelling',
+            isSpellCheckSidebarOpen: false,
+            isGrammarSidebarOpen:    false,
+            isSnapshotSidebarOpen:   opening ? false : state.isSnapshotSidebarOpen,
+            isSearchSidebarOpen:     opening ? false : state.isSearchSidebarOpen,
+            isOutlineSidebarOpen:    opening ? false : state.isOutlineSidebarOpen
+          }
+        }),
+      openSpellCheckSidebar: () =>
+        set({ isWritingAssistantOpen: true, writingAssistantTab: 'spelling', isSpellCheckSidebarOpen: false, isGrammarSidebarOpen: false, isSnapshotSidebarOpen: false, isSearchSidebarOpen: false, isOutlineSidebarOpen: false }),
+      closeSpellCheckSidebar: () =>
+        set({ isWritingAssistantOpen: false, isSpellCheckSidebarOpen: false }),
+
+      // Grammar Sidebar Actions — alias to unified panel
       toggleGrammarSidebar: () =>
-        set((state) => ({
-          isGrammarSidebarOpen: !state.isGrammarSidebarOpen,
-          // Mutually exclusive with spell check and snapshot
-          isSpellCheckSidebarOpen: !state.isGrammarSidebarOpen ? false : state.isSpellCheckSidebarOpen,
-          isSnapshotSidebarOpen: !state.isGrammarSidebarOpen ? false : state.isSnapshotSidebarOpen,
-          isSearchSidebarOpen: !state.isGrammarSidebarOpen ? false : state.isSearchSidebarOpen,
-          isOutlineSidebarOpen: !state.isGrammarSidebarOpen ? false : state.isOutlineSidebarOpen
-        })),
+        set((state) => {
+          const opening = !state.isWritingAssistantOpen || state.writingAssistantTab !== 'grammar'
+          return {
+            isWritingAssistantOpen:  opening,
+            writingAssistantTab:     'grammar',
+            isSpellCheckSidebarOpen: false,
+            isGrammarSidebarOpen:    false,
+            isSnapshotSidebarOpen:   opening ? false : state.isSnapshotSidebarOpen,
+            isSearchSidebarOpen:     opening ? false : state.isSearchSidebarOpen,
+            isOutlineSidebarOpen:    opening ? false : state.isOutlineSidebarOpen
+          }
+        }),
       closeGrammarSidebar: () =>
-        set({ isGrammarSidebarOpen: false }),
+        set({ isWritingAssistantOpen: false, isGrammarSidebarOpen: false }),
+
+      // Grammar Ignore State
+      ignoredGrammarIssues: {}, // fileId -> string[] (hashes)
+      ignoreGrammarIssue: (fileId, issue) => set(state => {
+        const hash = `${issue.ruleId}|${issue.actual}|${issue.context.before}|${issue.context.after}`
+        const current = state.ignoredGrammarIssues[fileId] || []
+        if (current.includes(hash)) return state
+        return {
+          ignoredGrammarIssues: {
+            ...state.ignoredGrammarIssues,
+            [fileId]: [...current, hash]
+          }
+        }
+      }),
 
       // Search Sidebar Actions & State
       isSearchSidebarOpen: false,
@@ -227,12 +276,13 @@ export const useStore = create(
 
       toggleSearchSidebar: () =>
         set((state) => ({
-          isSearchSidebarOpen: !state.isSearchSidebarOpen,
+          isSearchSidebarOpen:     !state.isSearchSidebarOpen,
           // Mutually exclusive
-          isSpellCheckSidebarOpen: !state.isSearchSidebarOpen ? false : state.isSpellCheckSidebarOpen,
-          isSnapshotSidebarOpen: !state.isSearchSidebarOpen ? false : state.isSnapshotSidebarOpen,
-          isGrammarSidebarOpen: !state.isSearchSidebarOpen ? false : state.isGrammarSidebarOpen,
-          isOutlineSidebarOpen: !state.isSearchSidebarOpen ? false : state.isOutlineSidebarOpen
+          isWritingAssistantOpen:  !state.isSearchSidebarOpen ? false : state.isWritingAssistantOpen,
+          isSpellCheckSidebarOpen: false,
+          isGrammarSidebarOpen:    false,
+          isSnapshotSidebarOpen:   !state.isSearchSidebarOpen ? false : state.isSnapshotSidebarOpen,
+          isOutlineSidebarOpen:    !state.isSearchSidebarOpen ? false : state.isOutlineSidebarOpen
         })),
 
       closeSearchSidebar: () => set({ isSearchSidebarOpen: false }),
@@ -601,9 +651,10 @@ export const useStore = create(
       toggleSnapshotSidebar: () =>
         set((state) => ({
           isSnapshotSidebarOpen: !state.isSnapshotSidebarOpen,
-          // Mutually exclusive with spell check and grammar
-          isSpellCheckSidebarOpen: !state.isSnapshotSidebarOpen ? false : state.isSpellCheckSidebarOpen,
-          isGrammarSidebarOpen: !state.isSnapshotSidebarOpen ? false : state.isGrammarSidebarOpen
+          // Mutually exclusive with writing assistant and other right sidebars
+          isWritingAssistantOpen:  !state.isSnapshotSidebarOpen ? false : state.isWritingAssistantOpen,
+          isSpellCheckSidebarOpen: false,
+          isGrammarSidebarOpen:    false
         })),
 
 

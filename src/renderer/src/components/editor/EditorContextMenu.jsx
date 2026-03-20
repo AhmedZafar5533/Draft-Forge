@@ -8,10 +8,12 @@ import {
   Italic,
   Underline,
   Strikethrough,
-  Trash2
+  Trash2,
+  Link2Off,
+  EyeOff
 } from 'lucide-react'
 
-const EditorContextMenu = ({ editor, position, onClose, spellCheckData }) => {
+const EditorContextMenu = ({ editor, position, onClose, spellCheckData, grammarCheckData }) => {
   const menuRef = useRef(null)
 
   const [isClosing, setIsClosing] = useState(false)
@@ -163,6 +165,70 @@ const EditorContextMenu = ({ editor, position, onClose, spellCheckData }) => {
           <div className="h-px bg-gray-100 dark:bg-neutral-700 my-1 mx-2" />
         </>
       )}
+
+      {/* Grammar Check Suggestions */}
+      {grammarCheckData && (
+        <>
+          {grammarCheckData.suggestions.length > 0 && (
+            <div className="px-3 py-1 text-[10px] font-semibold text-gray-400 uppercase tracking-tight opacity-70">
+              Grammar Suggestions
+            </div>
+          )}
+          {grammarCheckData.suggestions.slice(0, 3).map((suggestion, index) => (
+            <button
+              key={index}
+              onClick={() => {
+                const { from, to } = editor.state.selection
+                editor.chain().focus().insertContentAt({ from, to }, suggestion).run()
+                handleClose()
+              }}
+              className="w-full text-left px-3 py-1.5 text-sm font-medium text-gray-900 dark:text-gray-100 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 hover:text-emerald-600 dark:hover:text-emerald-400"
+            >
+              <span className="opacity-70 mr-1.5">Change to:</span>
+              {suggestion}
+            </button>
+          ))}
+          {grammarCheckData.message && grammarCheckData.suggestions.length === 0 && (
+             <div className="px-3 py-1.5 text-xs text-gray-500 bg-gray-50/50 dark:bg-neutral-900/50 border-y border-gray-100/50 dark:border-neutral-700/50 my-0.5">
+                <span className="font-semibold block mb-0.5 text-orange-500 dark:text-orange-400">Issue:</span>
+                {grammarCheckData.message}
+             </div>
+          )}
+          <button
+            onClick={() => {
+              grammarCheckData.onIgnore()
+              handleClose()
+            }}
+            className="w-full text-left px-3 py-1.5 text-sm text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-neutral-700 flex items-center gap-2.5"
+          >
+            <div className="w-5 flex justify-center opacity-70">
+              <EyeOff size={14} />
+            </div>
+            <span>Ignore Issue</span>
+          </button>
+          <div className="h-px bg-gray-100 dark:bg-neutral-700 my-1 mx-2" />
+        </>
+      )}
+
+      {/* Link Actions */}
+      {editor.isActive('link') && (
+        <>
+          <button
+            onClick={() => {
+              editor.chain().focus().unsetLink().run()
+              handleClose()
+            }}
+            className="w-full text-left px-3 py-1.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-neutral-700 flex items-center gap-2.5"
+          >
+            <div className="w-5 flex justify-center text-gray-500 dark:text-gray-400">
+              <Link2Off size={14} className="opacity-70" />
+            </div>
+            <span>Remove Link</span>
+          </button>
+          <div className="h-px bg-gray-100 dark:bg-neutral-700 my-1 mx-2" />
+        </>
+      )}
+
       {hasSelection && (
         <div className="px-2 py-1.5 mb-1.5 border-b border-gray-100 dark:border-neutral-700 flex justify-between gap-1">
           <button
