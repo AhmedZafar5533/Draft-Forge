@@ -10,10 +10,13 @@ import {
   Strikethrough,
   Trash2,
   Link2Off,
-  EyeOff
+  EyeOff,
+  MessageSquarePlus
 } from 'lucide-react'
+import { useStore } from '../../store/store'
 
 const EditorContextMenu = ({ editor, position, onClose, spellCheckData, grammarCheckData }) => {
+  const openCommentsSidebar = useStore((state) => state.openCommentsSidebar)
   const menuRef = useRef(null)
 
   const [isClosing, setIsClosing] = useState(false)
@@ -302,6 +305,23 @@ const EditorContextMenu = ({ editor, position, onClose, spellCheckData, grammarC
             <Strikethrough size={16} />
           </button>
         </div>
+      )}
+
+      {hasSelection && (
+        <button
+          onClick={() => {
+            const id = crypto.randomUUID()
+            editor.chain().focus().setComment({ id, text: '', timestamp: Date.now() }).run()
+            openCommentsSidebar()
+            handleClose()
+          }}
+          className="w-full text-left px-3 py-1.5 text-sm text-yellow-700 dark:text-yellow-400 hover:bg-yellow-50 dark:hover:bg-yellow-900/20 flex items-center gap-2.5 font-medium"
+        >
+          <div className="w-5 flex justify-center text-yellow-600 dark:text-yellow-500">
+            <MessageSquarePlus size={14} />
+          </div>
+          <span>Add Comment</span>
+        </button>
       )}
 
       {/* Std Actions */}

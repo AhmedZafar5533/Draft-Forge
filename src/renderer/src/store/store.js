@@ -52,6 +52,9 @@ export const useStore = create(
       isWritingAssistantOpen: false,
       writingAssistantTab: 'grammar', // 'grammar' | 'spelling'
 
+      // ── Comments Sidebar ──────────────────────────────────────
+      isCommentsSidebarOpen: false,
+
       lastSidebarState: { isBinderOpen: true, isBibleOpen: true }, // For restoring state
       isPrivacyActive: true,
       windowWidth: typeof window !== 'undefined' ? window.innerWidth : 1200,
@@ -205,6 +208,26 @@ export const useStore = create(
         }),
       closeWritingAssistant: () => set({ isWritingAssistantOpen: false, isSpellCheckSidebarOpen: false, isGrammarSidebarOpen: false }),
       setWritingAssistantTab: (tab) => set({ writingAssistantTab: tab }),
+
+      // Comments Sidebar Actions
+      openCommentsSidebar: () =>
+        set({
+          isCommentsSidebarOpen: true,
+          isWritingAssistantOpen: false,
+          isSnapshotSidebarOpen: false,
+          isSearchSidebarOpen: false,
+          isOutlineSidebarOpen: false,
+        }),
+      closeCommentsSidebar: () => set({ isCommentsSidebarOpen: false }),
+      toggleCommentsSidebar: () =>
+        set((state) => ({
+          isCommentsSidebarOpen: !state.isCommentsSidebarOpen,
+          isWritingAssistantOpen: state.isCommentsSidebarOpen ? state.isWritingAssistantOpen : false,
+          isSnapshotSidebarOpen: state.isCommentsSidebarOpen ? state.isSnapshotSidebarOpen : false,
+          isSearchSidebarOpen: state.isCommentsSidebarOpen ? state.isSearchSidebarOpen : false,
+          isOutlineSidebarOpen: state.isCommentsSidebarOpen ? state.isOutlineSidebarOpen : false,
+        })),
+
       toggleWritingAssistant: (tab) =>
         set((state) => {
           const opening = !state.isWritingAssistantOpen || (tab && state.writingAssistantTab !== tab)

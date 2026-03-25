@@ -9,6 +9,8 @@ import LoadingSkeleton from '../ui/LoadingSkeleton'
 import { grammarPluginKey } from '../../extensions/GrammarHighlight'
 import { buildOffsetMap } from '../../utils/pmOffsetMap'
 import { useSessionReentry } from '../../hooks/useSessionReentry'
+import { useComments } from '../../hooks/useComments'
+import { CommentTooltip } from '../layout/CommentsSidebar'
 import ReentryCard from '../ReentryCard'
 
 // Fast text extraction from ProseMirror JSON (same pattern as Grammar sidebar)
@@ -146,6 +148,85 @@ const TiptapEditor = ({
     }, [editor, sessionData, clearSessionBackend])
 
     const ignoredGrammarIssues = useStore(useCallback(s => s.ignoredGrammarIssues[fileId] || EMPTY_ARRAY, [fileId]))
+
+    // ── Comments: extract & sync, hover tooltip, actions ──
+    const comments = useComments(editor)
+    const [hoveredComment, setHoveredComment] = useState(null)
+    const [tooltipAnchor, setTooltipAnchor] = useState(null)
+    const tooltipLeaveTimer = useRef(null)
+    const openCommentsSidebar = useStore((state) => state.openCommentsSidebar)
+
+    useEffect(() => {
+        window.dispatchEvent(new CustomEvent('comments:results', { detail: comments }))
+    }, [comments])
+
+    // Hover tooltip — attach to the editor container via event delegation
+    const editorContainerRef = useRef(null)
+    useEffect(() => {
+        const container = editorContainerRef.current
+        if (!container) return
+
+        const onEnter = (e) => {
+            const span = e.target.closest('.comment-highlight')
+            if (!span) return
+            clearTimeout(tooltipLeaveTimer.current)
+            const id = span.getAttribute('data-comment-id')
+            const comment = comments.find(c => c.id === id)
+            if (comment) {
+                setHoveredComment(comment)
+                setTooltipAnchor(span.getBoundingClientRect())
+            }
+        }
+        const onLeave = (e) => {
+            const span = e.target.closest('.comment-highlight')
+            if (!span) return
+            tooltipLeaveTimer.current = setTimeout(() => {
+                setHoveredComment(null)
+                setTooltipAnchor(null)
+            }, 500)
+        }
+
+        container.addEventListener('mouseover', onEnter)
+        container.addEventListener('mouseout', onLeave)
+        return () => {
+            container.removeEventListener('mouseover', onEnter)
+            container.removeEventListener('mouseout', onLeave)
+            clearTimeout(tooltipLeaveTimer.current)
+        }
+    }, [comments])
+
+    // Handle incoming comment actions from sidebar
+    useEffect(() => {
+        if (!editor) return
+        const handleCommentAction = (e) => {
+            const { action, id, text, from, to } = e.detail
+            if (action === 'delete') {
+                editor.chain().focus().removeComment(id).run()
+            } else if (action === 'update') {
+                editor.commands.updateComment(id, { text, timestamp: Date.now() })
+            } else if (action === 'scroll') {
+                if (from !== undefined && to !== undefined) {
+                    // Move cursor to start of comment, but don't select the whole range (less aggressive)
+                    editor.chain().focus().setTextSelection(from).run()
+                    const elements = document.querySelectorAll(`[data-comment-id="${id}"]`)
+                    if (elements.length > 0) {
+                        elements[0].scrollIntoView({ behavior: 'smooth', block: 'center' })
+                        // Clear old highlights first
+                        document.querySelectorAll('.active-comment-scroll').forEach(el => el.classList.remove('active-comment-scroll'))
+                        // Add new temporary visual highlight
+                        elements.forEach(el => el.classList.add('active-comment-scroll'))
+                    }
+                }
+            } else if (action === 'add-to-range') {
+                const { from, to } = e.detail
+                const id = crypto.randomUUID()
+                editor.chain().focus().setTextSelection({ from, to }).setComment({ id, text: '', timestamp: Date.now() }).run()
+                openCommentsSidebar()
+            }
+        }
+        window.addEventListener('comments:action', handleCommentAction)
+        return () => window.removeEventListener('comments:action', handleCommentAction)
+    }, [editor])
 
     useEffect(() => {
         // Save on beforeunload
@@ -660,6 +741,9 @@ const TiptapEditor = ({
             })
         }
 
+        // Immediately center the cursor when typewriter mode is enabled
+        handleSelectionUpdate()
+
         editor.on('selectionUpdate', handleSelectionUpdate)
         return () => {
             editor.off('selectionUpdate', handleSelectionUpdate)
@@ -1143,6 +1227,7 @@ const TiptapEditor = ({
     .focus-mode-editor .ProseMirror *.has-focus {
       opacity: 1 !important;
     }
+    ${isTypewriterMode ? '.ProseMirror { padding-bottom: 55vh !important; }' : ''}
   `
 
     return (
@@ -1158,7 +1243,24 @@ const TiptapEditor = ({
                     opacity: isSwitching ? 0 : 1,
                     transition: 'opacity 0.15s ease-out'
                 }}
-                onClick={() => editor?.commands.focus()}
+                ref={editorContainerRef}
+                onClick={(e) => {
+                    // Clear visual focus highlights on any editor interaction
+                    document.querySelectorAll('.active-comment-scroll').forEach(el => el.classList.remove('active-comment-scroll'))
+
+                    const span = e.target.closest('.comment-highlight')
+                    if (span) {
+                        openCommentsSidebar()
+                        const id = span.getAttribute('data-comment-id')
+                        if (id) {
+                            setTimeout(() => {
+                                window.dispatchEvent(new CustomEvent('comments:scrollToId', { detail: id }))
+                            }, 100)
+                        }
+                    } else {
+                        editor?.commands.focus()
+                    }
+                }}
                 onContextMenu={handleContextMenu}
             >
                 {isSwitching ? (
@@ -1191,6 +1293,40 @@ const TiptapEditor = ({
                     </Suspense>
                 )}
             </div>
+            {/* React hover tooltip for comment highlights */}
+            {hoveredComment && tooltipAnchor && (
+                <CommentTooltip
+                    comment={hoveredComment}
+                    anchorRect={tooltipAnchor}
+                    onEdit={() => {
+                        openCommentsSidebar()
+                        setHoveredComment(null)
+                        setTooltipAnchor(null)
+                        // tell sidebar to open edit for this id
+                        setTimeout(() => {
+                            window.dispatchEvent(new CustomEvent('comments:editId', { detail: hoveredComment.id }))
+                        }, 50)
+                    }}
+                    onDelete={() => {
+                        editor?.chain().focus().removeComment(hoveredComment.id).run()
+                        setHoveredComment(null)
+                        setTooltipAnchor(null)
+                    }}
+                    onClose={() => {
+                        setHoveredComment(null)
+                        setTooltipAnchor(null)
+                    }}
+                    onMouseEnter={() => {
+                        clearTimeout(tooltipLeaveTimer.current)
+                    }}
+                    onMouseLeave={(e) => {
+                        tooltipLeaveTimer.current = setTimeout(() => {
+                            setHoveredComment(null)
+                            setTooltipAnchor(null)
+                        }, 500)
+                    }}
+                />
+            )}
         </>
     )
 }

@@ -51,7 +51,8 @@ import {
   LogOut,
   Download,
   Palette,
-  X
+  X,
+  MessageSquarePlus
 } from 'lucide-react'
 import LinkModal from '../ui/LinkModal'
 import ImportProjectModal from '../modals/ImportProjectModal'
@@ -640,6 +641,20 @@ const UnifiedToolbar = ({ editor }) => {
 
       {/* ── Insert ── */}
       <RibbonSection label="Insert">
+        <IconButton
+          icon={MessageSquarePlus}
+          onClick={() => {
+            if (editor && !editor.state.selection.empty) {
+              const id = crypto.randomUUID()
+              editor.chain().focus().setComment({ id, text: '', timestamp: Date.now() }).run()
+              useStore.getState().openCommentsSidebar()
+            }
+          }}
+          isDisabled={!editor || editor.state.selection.empty}
+          isActive={editor?.isActive('comment')}
+          title="Add Comment"
+        />
+        <InlineDivider />
         <IconButton icon={LinkIcon} onClick={handleLinkClick} isActive={editor?.isActive('link')} title="Link" desc="Ctrl+K" />
         <IconButton icon={ImageIcon} onClick={() => fileInputRef.current?.click()} title="Image" />
         <IconButton

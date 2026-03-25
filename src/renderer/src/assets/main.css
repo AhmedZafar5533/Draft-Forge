@@ -383,3 +383,44 @@ button {
 .ProseMirror p:last-child {
   margin-bottom: 0 !important;
 }
+
+/* --- Inline Comments --- */
+.comment-highlight {
+  cursor: pointer;
+  position: relative;
+  background-color: rgb(254 240 138 / 0.45);
+  border-bottom: 2px solid rgb(234 179 8 / 0.7);
+  border-radius: 2px;
+  transition: background-color 0.15s;
+}
+.comment-highlight:hover {
+  background-color: rgb(253 224 71 / 0.6);
+}
+.dark .comment-highlight {
+  background-color: rgb(161 98 7 / 0.3);
+  border-bottom-color: rgb(202 138 4 / 0.6);
+}
+.dark .comment-highlight:hover {
+  background-color: rgb(161 98 7 / 0.5);
+}
+
+/* Temporary 'Focus' highlight for when scrolling from sidebar */
+@keyframes pulseHighlight {
+  0% { box-shadow: 0 0 0 0 rgba(234, 179, 8, 0.5); }
+  70% { box-shadow: 0 0 0 6px rgba(234, 179, 8, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(234, 179, 8, 0); }
+}
+
+.active-comment-scroll {
+  background-color: rgba(234, 179, 8, 0.5) !important;
+  border-radius: 2px;
+  animation: pulseHighlight 2s infinite cubic-bezier(0.66, 0, 0, 1);
+  box-shadow: 0 0 0 2px rgba(234, 179, 8, 0.7);
+  z-index: 5;
+  position: relative;
+}
+
+.dark .active-comment-scroll {
+  background-color: rgba(234, 240, 0, 0.3) !important;
+  box-shadow: 0 0 0 2px rgba(234, 179, 8, 0.6);
+}

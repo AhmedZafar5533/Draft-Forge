@@ -18,10 +18,12 @@ import { Search } from '../../extensions/Search'
 import { SpellHighlight } from '../../extensions/SpellHighlight'
 import { GrammarHighlight } from '../../extensions/GrammarHighlight'
 import { AutoCapitalize } from '../../extensions/AutoCapitalize'
+import { CommentExtension } from '../../extensions/CommentExtension'
 
 export const getEditorExtensions = () => [
   StarterKit,
   AutoCapitalize,
+  CommentExtension,
   Typography,
   Underline,
   ResizableImage.configure({ inline: false, allowBase64: true }),

@@ -14,6 +14,7 @@ import StoryBible from './components/layout/StoryBible'
 
 const VersionHistorySidebar  = lazy(() => import('./components/layout/VersionHistorySidebar'))
 const WritingAssistantSidebar = lazy(() => import('./components/layout/WritingAssistantSidebar'))
+const CommentsSidebar         = lazy(() => import('./components/layout/CommentsSidebar'))
 const SearchSidebar           = lazy(() => import('./components/layout/SearchSidebar'))
 const OutlineSidebar          = lazy(() => import('./components/layout/OutlineSidebar'))
 
@@ -54,6 +55,7 @@ const App = () => {
     loadItemsFromManifest,
     isSnapshotSidebarOpen,
     isWritingAssistantOpen,
+    isCommentsSidebarOpen,
     isSearchSidebarOpen,
     isOutlineSidebarOpen,
     toggleOutlineSidebar,
@@ -319,7 +321,9 @@ const App = () => {
         </main>
 
         <Suspense fallback={null}>
-          {isWritingAssistantOpen ? (
+          {isCommentsSidebarOpen ? (
+            <CommentsSidebar />
+          ) : isWritingAssistantOpen ? (
             <WritingAssistantSidebar />
           ) : isSearchSidebarOpen ? (
             <SearchSidebar />
