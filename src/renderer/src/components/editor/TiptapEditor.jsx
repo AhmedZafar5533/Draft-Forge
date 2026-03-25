@@ -778,7 +778,7 @@ const TiptapEditor = ({
         }
     }, [editor, isActive, isWritingAssistantOpen, writingAssistantTab, fileId])
 
-    const { issues: grammarIssues, isLoading: grammarLoading } = useGrammarCheck(grammarFullText, fileId)
+    const { issues: grammarIssues, isLoading: grammarLoading } = useGrammarCheck(grammarFullText, fileId, editor)
 
     // Dispatch grammar issues to the ProseMirror decoration plugin
     useEffect(() => {
@@ -1008,7 +1008,10 @@ const TiptapEditor = ({
 
     const [contextMenu, setContextMenu] = React.useState({ isOpen: false, x: 0, y: 0, spellCheckData: null, grammarCheckData: null })
 
-    const ignoreGrammarIssue = useStore(state => state.ignoreGrammarIssue)
+    const ignoreGrammarIssueOnce = useStore(state => state.ignoreGrammarIssueOnce)
+    const ignoreGrammarIssueAll = useStore(state => state.ignoreGrammarIssueAll)
+    const ignoreSpellIssueOnce = useStore(state => state.ignoreSpellIssueOnce)
+    const ignoreSpellIssueAll = useStore(state => state.ignoreSpellIssueAll)
 
     const handleContextMenu = useCallback(async (e) => {
         e.preventDefault()
@@ -1041,7 +1044,8 @@ const TiptapEditor = ({
                             suggestions: issueAtPos.expected || [],
                             message: issueAtPos.message,
                             ruleId: issueAtPos.ruleId,
-                            onIgnore: () => ignoreGrammarIssue(fileId, issueAtPos)
+                            onIgnoreOnce: () => ignoreGrammarIssueOnce(fileId, issueAtPos),
+                            onIgnoreAll: () => ignoreGrammarIssueAll(fileId, issueAtPos)
                         }
                         
                         const { from: selFrom, to: selTo } = editor.state.selection
@@ -1091,10 +1095,16 @@ const TiptapEditor = ({
 
                     if (isMisspelled) {
                         const suggestions = await spellCheckService.getSuggestions(cleanWord)
+                        const errorAtPos = errors.find(err => {
+                            return pos.pos >= err.globalStart && pos.pos <= err.globalEnd
+                        }) || errors.find(err => err.word.toLowerCase() === cleanWord.toLowerCase())
+                        
                         spellCheckData = {
                             originalWord: cleanWord,
                             suggestions: suggestions || [],
-                            onAddToDictionary: () => spellCheckService.addWordToDictionary(cleanWord)
+                            onAddToDictionary: () => spellCheckService.addWordToDictionary(cleanWord),
+                            onIgnoreOnce: () => { if (errorAtPos) ignoreSpellIssueOnce(fileId, errorAtPos) },
+                            onIgnoreAll: () => ignoreSpellIssueAll(fileId, cleanWord)
                         }
                     }
                 }

@@ -3522,8 +3522,25 @@ const compiledRules = rules
 // CORE: checkText
 // ============================================================
 
-function checkText(text, options = {}) {
+const paragraphCache = new Map();
+const MAX_CACHE_SIZE = 500;
+
+function getCacheKey(text, options) {
+    if (!options || Object.keys(options).length === 0) return text;
+    return text + '|' + JSON.stringify(options);
+}
+
+function checkParagraph(text, options) {
     if (!text || !text.trim()) return [];
+
+    const cacheKey = getCacheKey(text, options);
+    if (paragraphCache.has(cacheKey)) {
+        // LRU: move to end (most recently used) by re-inserting
+        const cached = paragraphCache.get(cacheKey);
+        paragraphCache.delete(cacheKey);
+        paragraphCache.set(cacheKey, cached);
+        return cached;
+    }
 
     const {
         includeTypes = null,      // Array of types to include, or null for all
@@ -3554,8 +3571,9 @@ function checkText(text, options = {}) {
         const ruleSeverity = severityLevels[rule.severity] || 2;
         if (ruleSeverity < minSeverityLevel) continue;
 
-        // Clone the regex to avoid shared state mutation
-        const safeRegex = new RegExp(rule.regex.source, rule.regex.flags);
+        // Reset lastIndex to avoid shared state — no need to allocate a new RegExp
+        const safeRegex = rule.regex;
+        safeRegex.lastIndex = 0;
 
         let match;
         while ((match = safeRegex.exec(text)) !== null) {
@@ -3675,7 +3693,40 @@ function checkText(text, options = {}) {
         }
     }
 
+    // LRU eviction: remove oldest entry when full
+    if (paragraphCache.size >= MAX_CACHE_SIZE) {
+        const oldestKey = paragraphCache.keys().next().value;
+        paragraphCache.delete(oldestKey);
+    }
+    paragraphCache.set(cacheKey, filtered);
     return filtered;
+}
+
+function checkText(text, options = {}) {
+    if (!text || !text.trim()) return [];
+
+    let start = 0;
+    const allIssues = [];
+
+    while (start < text.length) {
+        let end = text.indexOf('\n', start);
+        if (end === -1) end = text.length;
+
+        const paragraphText = text.substring(start, end);
+        if (paragraphText.trim()) {
+            const paragraphIssues = checkParagraph(paragraphText, options);
+            for (const issue of paragraphIssues) {
+                allIssues.push({
+                    ...issue,
+                    from: start + issue.from,
+                    to: start + issue.to
+                });
+            }
+        }
+        start = end + 1;
+    }
+
+    return allIssues;
 }
 
 // ============================================================

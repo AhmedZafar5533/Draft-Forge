@@ -22,7 +22,7 @@ export const spellHighlightKey = new PluginKey('spellHighlight')
 //
 // Declared outside the Plugin so the cache persists for the entire
 // lifetime of the editor page.
-const spellCache = new WeakMap()
+let spellCache = new WeakMap()
 
 export const SpellHighlight = Extension.create({
     name: 'spellHighlight',
@@ -99,6 +99,15 @@ export const SpellHighlight = Extension.create({
                         // Pre-sort errors by globalStart once so per-node slicing
                         // can use an early-break linear scan (O(n) amortised total).
                         const sorted = errors.slice().sort((a, b) => a.globalStart - b.globalStart)
+
+                        const ignoreVer = spellCheckService.ignoreVersion || 0
+                        const dictVer = spellCheckService.dictionaryVersion || 0
+                        const currentFiltersVersion = ignoreVer + dictVer
+
+                        if (editorView._spellCacheVersion !== currentFiltersVersion) {
+                            spellCache = new WeakMap()
+                            editorView._spellCacheVersion = currentFiltersVersion
+                        }
 
                         // ── Node-level cached decoration builder ──────────────
                         // Walk every textblock via doc.descendants().

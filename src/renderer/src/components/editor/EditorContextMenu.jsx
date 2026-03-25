@@ -162,6 +162,34 @@ const EditorContextMenu = ({ editor, position, onClose, spellCheckData, grammarC
             </div>
             <span>Add to Dictionary</span>
           </button>
+
+          {spellCheckData.onIgnoreOnce && spellCheckData.onIgnoreAll && (
+            <div className="flex w-full divide-x divide-gray-100 dark:divide-neutral-700 hover:bg-gray-100 dark:hover:bg-neutral-700 rounded-md transition-colors my-0.5">
+              <button
+                onClick={() => {
+                  spellCheckData.onIgnoreOnce()
+                  handleClose()
+                }}
+                className="flex-1 px-3 py-1.5 text-sm font-medium text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100 flex items-center justify-center gap-1.5 transition-colors"
+                title="Ignore this specific occurrence"
+              >
+                <EyeOff size={13} className="opacity-70" />
+                <span>Ignore Once</span>
+              </button>
+              <button
+                onClick={() => {
+                  spellCheckData.onIgnoreAll()
+                  handleClose()
+                }}
+                className="flex-1 px-3 py-1.5 text-sm font-medium text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100 flex items-center justify-center gap-1.5 transition-colors"
+                title="Ignore all occurrences in this file"
+              >
+                <EyeOff size={13} className="opacity-70" />
+                <span>Ignore All</span>
+              </button>
+            </div>
+          )}
+          
           <div className="h-px bg-gray-100 dark:bg-neutral-700 my-1 mx-2" />
         </>
       )}
@@ -194,18 +222,32 @@ const EditorContextMenu = ({ editor, position, onClose, spellCheckData, grammarC
                 {grammarCheckData.message}
              </div>
           )}
-          <button
-            onClick={() => {
-              grammarCheckData.onIgnore()
-              handleClose()
-            }}
-            className="w-full text-left px-3 py-1.5 text-sm text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-neutral-700 flex items-center gap-2.5"
-          >
-            <div className="w-5 flex justify-center opacity-70">
-              <EyeOff size={14} />
+          {grammarCheckData.onIgnoreOnce && grammarCheckData.onIgnoreAll && (
+            <div className="flex w-full divide-x divide-gray-100 dark:divide-neutral-700 hover:bg-gray-100 dark:hover:bg-neutral-700 rounded-md transition-colors my-0.5">
+              <button
+                onClick={() => {
+                  grammarCheckData.onIgnoreOnce()
+                  handleClose()
+                }}
+                className="flex-1 px-3 py-1.5 text-sm font-medium text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100 flex items-center justify-center gap-1.5 transition-colors text-center"
+                title="Ignore this specific occurrence"
+              >
+                <EyeOff size={13} className="opacity-70" />
+                <span>Ignore Once</span>
+              </button>
+              <button
+                onClick={() => {
+                  grammarCheckData.onIgnoreAll()
+                  handleClose()
+                }}
+                className="flex-1 px-3 py-1.5 text-sm font-medium text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100 flex items-center justify-center gap-1.5 transition-colors text-center"
+                title="Ignore all occurrences in this file"
+              >
+                <EyeOff size={13} className="opacity-70" />
+                <span>Ignore All</span>
+              </button>
             </div>
-            <span>Ignore Issue</span>
-          </button>
+          )}
           <div className="h-px bg-gray-100 dark:bg-neutral-700 my-1 mx-2" />
         </>
       )}

@@ -28,24 +28,32 @@ export const GrammarHighlight = Extension.create({
                 key: grammarPluginKey,
                 state: {
                     init(_, { doc }) {
+                        const { decos, rawIssues } = buildDecorationSet(doc, [], [])
                         return {
-                            decos: buildDecorationSet(doc, []),
-                            ignoredIssues: []
+                            decos,
+                            rawIssues,
+                            ignoredIssues: [],
+                            ignoredIssuesAll: []
                         }
                     },
                     apply(tr, prevState) {
                         const meta = tr.getMeta(grammarPluginKey)
-                        let { decos, ignoredIssues } = prevState
+                        let { decos, rawIssues, ignoredIssues, ignoredIssuesAll } = prevState
 
-                        if (meta && meta.ignoredIssues) {
+                        if (meta && meta.ignoredIssues !== undefined) {
                             ignoredIssues = meta.ignoredIssues
+                        }
+                        if (meta && meta.ignoredIssuesAll !== undefined) {
+                            ignoredIssuesAll = meta.ignoredIssuesAll
                         }
 
                         if (tr.docChanged || (meta && meta.forceRefresh)) {
-                            decos = buildDecorationSet(tr.doc, ignoredIssues)
+                            const result = buildDecorationSet(tr.doc, ignoredIssues, ignoredIssuesAll)
+                            decos = result.decos
+                            rawIssues = result.rawIssues
                         }
 
-                        return { decos, ignoredIssues }
+                        return { decos, rawIssues, ignoredIssues, ignoredIssuesAll }
                     }
                 },
                 props: {
@@ -68,8 +76,9 @@ export const GrammarHighlight = Extension.create({
 //   from = pos + 1 + issue.from
 //   to   = pos + 1 + issue.to
 // (pos + 1 skips the opening token of the textblock node itself)
-function buildDecorationSet(doc, ignoredIssues = []) {
+function buildDecorationSet(doc, ignoredIssues = [], ignoredIssuesAll = []) {
     const decos = []
+    const rawIssues = []
 
     doc.descendants((node, pos) => {
         if (!node.isTextblock) return
@@ -88,14 +97,25 @@ function buildDecorationSet(doc, ignoredIssues = []) {
 
         // ── Map issues → absolute PM positions ───────────────
         for (const issue of issues) {
-            if (ignoredIssues.length > 0) {
+            if (ignoredIssues.length > 0 || ignoredIssuesAll.length > 0) {
                 const ruleId = issue.category || issue.type || null
                 const actual = issue.match || node.textContent.slice(issue.from, issue.to)
-                const contextBefore = node.textContent.slice(Math.max(0, issue.from - 30), issue.from)
-                const contextAfter = node.textContent.slice(issue.to, Math.min(node.textContent.length, issue.to + 30))
                 
-                const hash = `${ruleId}|${actual}|${contextBefore}|${contextAfter}`
-                if (ignoredIssues.includes(hash)) continue
+                const hashAll = `${ruleId}|${actual}`
+                if (ignoredIssuesAll.includes(hashAll)) continue
+
+                // Ensure context also clips at newlines if they exist within a textblock (e.g. hardBreak)
+                // for absolute consistency with useGrammarCheck's newline clipping.
+                const contextBeforeFull = node.textContent.slice(Math.max(0, issue.from - 30), issue.from)
+                const lastNewline = contextBeforeFull.lastIndexOf('\n')
+                const contextBefore = lastNewline !== -1 ? contextBeforeFull.slice(lastNewline + 1) : contextBeforeFull
+
+                const contextAfterFull = node.textContent.slice(issue.to, Math.min(node.textContent.length, issue.to + 30))
+                const firstNewline = contextAfterFull.indexOf('\n')
+                const contextAfter = firstNewline !== -1 ? contextAfterFull.slice(0, firstNewline) : contextAfterFull
+                
+                const hashOnce = `${ruleId}|${actual}|${contextBefore}|${contextAfter}`
+                if (ignoredIssues.includes(hashOnce)) continue
             }
 
             const from = pos + 1 + issue.from
@@ -114,8 +134,19 @@ function buildDecorationSet(doc, ignoredIssues = []) {
                     'data-grammar-fixes': JSON.stringify(issue.suggestion ? [issue.suggestion] : [])
                 })
             )
+
+            // Collect raw issues with absolute text offsets for the sidebar.
+            // These offsets are plain-text positions relative to the node,
+            // mapped to the full-document plain-text offset later by useGrammarCheck.
+            rawIssues.push({
+                ...issue,
+                // Store the absolute PM positions so useGrammarCheck can
+                // compute plain-text offsets from the document separately.
+                pmFrom: from,
+                pmTo: to,
+            })
         }
     })
 
-    return DecorationSet.create(doc, decos)
+    return { decos: DecorationSet.create(doc, decos), rawIssues }
 }

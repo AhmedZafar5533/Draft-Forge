@@ -6,7 +6,7 @@
 
 const MAX_CHUNK_SIZE = 2000
 
-// Document Registry: Map<documentId, { chunks, flatErrors, textLength }>
+// Document Registry: Map<documentId, { chunks, flatErrors, textLength, ignoredWords: Set<string> }>
 const documents = new Map()
 
 // Word Cache (Global across all docs)
@@ -73,7 +73,7 @@ function splitIntoChunks(text) {
 /**
  * Extract unique words from text that haven't been checked yet
  */
-function extractUnknownWords(text) {
+function extractUnknownWords(text, docIgnoredWords = new Set()) {
     if (!text) return []
     const wordRegex = /[a-zA-Z]+(?:'[a-zA-Z]+)?/g
     const unique = new Set()
@@ -81,7 +81,7 @@ function extractUnknownWords(text) {
 
     while ((match = wordRegex.exec(text)) !== null) {
         const word = match[0]
-        if (knownWords.has(word) || misspelledWords.has(word) || ignoredWords.has(word)) {
+        if (knownWords.has(word) || misspelledWords.has(word) || ignoredWords.has(word) || docIgnoredWords.has(word)) {
             continue
         }
         if (word.length < 2) continue
@@ -94,37 +94,52 @@ function extractUnknownWords(text) {
 /**
  * Scan chunks and generate error list using cached word status
  */
-function generateErrors(chunks) {
+function generateErrors(doc) {
     const flatErrors = []
-    const wordRegex = /[a-zA-Z]+(?:'[a-zA-Z]+)?/g
+    const docIgnoredWords = doc.ignoredWords || new Set()
 
-    for (const chunk of chunks) {
+    for (const chunk of doc.chunks) {
         if (!chunk.text) continue
 
-        let match
-        wordRegex.lastIndex = 0
-
-        while ((match = wordRegex.exec(chunk.text)) !== null) {
-            const word = match[0]
-            if (misspelledWords.has(word)) {
-                const localIndex = match.index
-                const globalStart = chunk.startOffset + localIndex
-
-                flatErrors.push({
-                    word,
-                    localIndex,
-                    globalStart,
-                    globalEnd: globalStart + word.length,
-                    chunkId: chunk.id,
-                    context: {
-                        before: chunk.text.slice(Math.max(0, localIndex - 20), localIndex),
-                        after: chunk.text.slice(
-                            localIndex + word.length,
-                            Math.min(chunk.text.length, localIndex + word.length + 20)
-                        )
-                    }
-                })
+        if (!chunk._analyzed) {
+            chunk._cachedErrors = []
+            const wordRegex = /[a-zA-Z]+(?:'[a-zA-Z]+)?/g
+            let match
+            while ((match = wordRegex.exec(chunk.text)) !== null) {
+                const word = match[0]
+                if (misspelledWords.has(word)) {
+                    chunk._cachedErrors.push({ word, localIndex: match.index })
+                }
             }
+            chunk._analyzed = true
+        }
+
+        for (const err of chunk._cachedErrors) {
+            const word = err.word
+            if (docIgnoredWords.has(word)) continue
+
+            const localIndex = err.localIndex
+            const contextBefore = chunk.text.slice(Math.max(0, localIndex - 20), localIndex)
+            const contextAfter = chunk.text.slice(
+                localIndex + word.length,
+                Math.min(chunk.text.length, localIndex + word.length + 20)
+            )
+
+            const hash = `${word}|${contextBefore}|${contextAfter}`
+            if (doc.ignoredWordsOnce && doc.ignoredWordsOnce.has(hash)) continue
+
+            const globalStart = chunk.startOffset + localIndex
+            flatErrors.push({
+                word,
+                localIndex,
+                globalStart,
+                globalEnd: globalStart + word.length,
+                chunkId: chunk.id,
+                context: {
+                    before: contextBefore,
+                    after: contextAfter
+                }
+            })
         }
     }
     return flatErrors
@@ -158,6 +173,14 @@ self.onmessage = (e) => {
             handleDictionaryUpdate(payload)
             break
 
+        case 'IGNORE_WORD':
+            handleIgnoreWord(payload)
+            break
+
+        case 'IGNORE_WORD_ONCE':
+            handleIgnoreWordOnce(payload)
+            break
+
         case 'CLEAR_DOCUMENT':
             documents.delete(payload.documentId)
             break
@@ -172,7 +195,13 @@ self.onmessage = (e) => {
         case 'REFRESH_DOCUMENT':
             if (documents.has(payload.documentId)) {
                 const doc = documents.get(payload.documentId)
-                const errors = generateErrors(doc.chunks)
+                if (payload.ignoredWords) {
+                    doc.ignoredWords = new Set(payload.ignoredWords)
+                }
+                if (payload.ignoredWordsOnce) {
+                    doc.ignoredWordsOnce = new Set(payload.ignoredWordsOnce)
+                }
+                const errors = generateErrors(doc)
                 doc.flatErrors = errors
                 self.postMessage({
                     type: 'COMMIT',
@@ -186,14 +215,18 @@ self.onmessage = (e) => {
 /**
  * FULL document scan — used only on initial load / file switch
  */
-function handleProcessDocument({ documentId, text }) {
+function handleProcessDocument({ documentId, text, ignoredWords, ignoredWordsOnce }) {
+    const docIgnoredWords = ignoredWords ? new Set(ignoredWords) : new Set()
+    const docIgnoredWordsOnce = ignoredWordsOnce ? new Set(ignoredWordsOnce) : new Set()
     const newChunks = splitIntoChunks(text)
-    const uniqueUnknown = extractUnknownWords(text)
+    const uniqueUnknown = extractUnknownWords(text, docIgnoredWords)
 
     const docState = {
         chunks: newChunks,
         flatErrors: [],
-        textLength: text.length
+        textLength: text.length,
+        ignoredWords: docIgnoredWords,
+        ignoredWordsOnce: docIgnoredWordsOnce
     }
     documents.set(documentId, docState)
 
@@ -203,7 +236,7 @@ function handleProcessDocument({ documentId, text }) {
             payload: { documentId, words: uniqueUnknown }
         })
     } else {
-        const errors = generateErrors(newChunks)
+        const errors = generateErrors(docState)
         docState.flatErrors = errors
         self.postMessage({
             type: 'COMMIT',
@@ -244,9 +277,9 @@ function extractTextFromJSON(node) {
  * Process document from JSON — text extraction happens HERE (off main thread)
  * instead of on the main thread via editor.getText()
  */
-function handleProcessDocumentJSON({ documentId, json }) {
+function handleProcessDocumentJSON({ documentId, json, ignoredWords, ignoredWordsOnce }) {
     const text = extractTextFromJSON(json)
-    handleProcessDocument({ documentId, text })
+    handleProcessDocument({ documentId, text, ignoredWords, ignoredWordsOnce })
 }
 
 /**
@@ -257,7 +290,7 @@ function handleProcessDocumentJSON({ documentId, json }) {
  * paragraphOffset: character offset of the paragraph start within the full document
  * fullLength: full document text length (for adjusting subsequent chunk offsets)
  */
-function handleUpdateParagraph({ documentId, paragraphText, paragraphOffset, fullLength }) {
+function handleUpdateParagraph({ documentId, paragraphText, paragraphOffset, fullLength, ignoredWords, ignoredWordsOnce }) {
     const doc = documents.get(documentId)
     if (!doc) {
         // No prior state — fall back to full scan approach
@@ -342,9 +375,15 @@ function handleUpdateParagraph({ documentId, paragraphText, paragraphOffset, ful
 
     doc.chunks = allChunks
     doc.textLength = fullLength
+    if (ignoredWords) {
+        doc.ignoredWords = new Set(ignoredWords)
+    }
+    if (ignoredWordsOnce) {
+        doc.ignoredWordsOnce = new Set(ignoredWordsOnce)
+    }
 
     // 6. Check for unknown words in just the changed text
-    const unknowns = extractUnknownWords(paragraphText)
+    const unknowns = extractUnknownWords(paragraphText, doc.ignoredWords)
 
     if (unknowns.length > 0) {
         // Need to check these new words first
@@ -354,7 +393,7 @@ function handleUpdateParagraph({ documentId, paragraphText, paragraphOffset, ful
         })
     } else {
         // All words known — regenerate errors from cache immediately
-        const errors = generateErrors(allChunks)
+        const errors = generateErrors(doc)
         doc.flatErrors = errors
         self.postMessage({
             type: 'COMMIT',
@@ -364,9 +403,6 @@ function handleUpdateParagraph({ documentId, paragraphText, paragraphOffset, ful
 }
 
 function handleCheckWordsResult({ documentId, misspelled, checkedWords }) {
-    const doc = documents.get(documentId)
-    if (!doc) return
-
     const badSet = new Set(misspelled)
     for (const word of checkedWords) {
         if (badSet.has(word)) {
@@ -376,7 +412,10 @@ function handleCheckWordsResult({ documentId, misspelled, checkedWords }) {
         }
     }
 
-    const errors = generateErrors(doc.chunks)
+    const doc = documents.get(documentId)
+    if (!doc) return
+
+    const errors = generateErrors(doc)
     doc.flatErrors = errors
 
     self.postMessage({
@@ -390,7 +429,13 @@ function handleDictionaryUpdate({ word }) {
     knownWords.add(word)
 
     for (const [docId, doc] of documents) {
-        const errors = generateErrors(doc.chunks)
+        for (const chunk of doc.chunks) {
+            if (chunk._analyzed && chunk._cachedErrors) {
+                chunk._cachedErrors = chunk._cachedErrors.filter(e => e.word !== word)
+            }
+        }
+        
+        const errors = generateErrors(doc)
         doc.flatErrors = errors
 
         self.postMessage({
@@ -398,4 +443,40 @@ function handleDictionaryUpdate({ word }) {
             payload: { documentId: docId, errors }
         })
     }
+}
+
+function handleIgnoreWord({ documentId, word }) {
+    const doc = documents.get(documentId)
+    if (!doc) return
+
+    if (!doc.ignoredWords) {
+        doc.ignoredWords = new Set()
+    }
+    doc.ignoredWords.add(word)
+
+    const errors = generateErrors(doc)
+    doc.flatErrors = errors
+
+    self.postMessage({
+        type: 'COMMIT',
+        payload: { documentId, errors }
+    })
+}
+
+function handleIgnoreWordOnce({ documentId, hash }) {
+    const doc = documents.get(documentId)
+    if (!doc) return
+
+    if (!doc.ignoredWordsOnce) {
+        doc.ignoredWordsOnce = new Set()
+    }
+    doc.ignoredWordsOnce.add(hash)
+
+    const errors = generateErrors(doc)
+    doc.flatErrors = errors
+
+    self.postMessage({
+        type: 'COMMIT',
+        payload: { documentId, errors }
+    })
 }

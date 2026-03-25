@@ -4,6 +4,7 @@
  */
 
 import SpellCheckWorker from '../workers/spellcheck.worker?worker'
+import useStore from '../store/store'
 
 const MAX_CACHED_DOCS = 10
 const DEBOUNCE_MS = 400
@@ -24,6 +25,7 @@ class SpellCheckService {
 
         // Dictionary version counter
         this.dictionaryVersion = 0
+        this.ignoreVersion = 0
 
         // Subscribers for UI updates
         this.subscribers = new Set()
@@ -236,9 +238,12 @@ class SpellCheckService {
         this.loadingState.set(documentId, true)
         this._emit(documentId)
 
+        const ignoredWords = Array.from(new Set(useStore.getState().ignoredSpellIssues[documentId] || []))
+        const ignoredWordsOnce = Array.from(new Set(useStore.getState().ignoredSpellIssuesOnce[documentId] || []))
+
         this.worker.postMessage({
             type: 'PROCESS_DOCUMENT',
-            payload: { documentId, text }
+            payload: { documentId, text, ignoredWords, ignoredWordsOnce }
         })
     }
 
@@ -270,13 +275,18 @@ class SpellCheckService {
             this.abortControllers.set(documentId, new AbortController())
         }
 
+        const ignoredWords = Array.from(new Set(useStore.getState().ignoredSpellIssues[documentId] || []))
+        const ignoredWordsOnce = Array.from(new Set(useStore.getState().ignoredSpellIssuesOnce[documentId] || []))
+
         this.worker.postMessage({
             type: 'UPDATE_PARAGRAPH',
             payload: {
                 documentId,
                 paragraphText,
                 paragraphOffset,
-                fullLength
+                fullLength,
+                ignoredWords,
+                ignoredWordsOnce
             }
         })
     }
@@ -303,9 +313,12 @@ class SpellCheckService {
             this.loadingState.set(documentId, true)
             this._emit(documentId)
 
+            const ignoredWords = Array.from(new Set(useStore.getState().ignoredSpellIssues[documentId] || []))
+            const ignoredWordsOnce = Array.from(new Set(useStore.getState().ignoredSpellIssuesOnce[documentId] || []))
+
             this.worker.postMessage({
                 type: 'PROCESS_DOCUMENT_JSON',
-                payload: { documentId, json }
+                payload: { documentId, json, ignoredWords, ignoredWordsOnce }
             })
         }, DEBOUNCE_MS)
 
@@ -332,6 +345,30 @@ class SpellCheckService {
         })
     }
 
+    ignoreWord(documentId, word) {
+        if (!documentId || !word) return
+
+        this.suggestionCache.delete(word)
+        this.ignoreVersion++
+
+        this.worker.postMessage({
+            type: 'IGNORE_WORD',
+            payload: { documentId, word }
+        })
+    }
+
+    ignoreWordOnce(documentId, word, hash) {
+        if (!documentId || !word || !hash) return
+
+        this.suggestionCache.delete(word)
+        this.ignoreVersion++
+
+        this.worker.postMessage({
+            type: 'IGNORE_WORD_ONCE',
+            payload: { documentId, hash }
+        })
+    }
+
     async getSuggestions(word) {
         if (!word) return []
 
@@ -355,9 +392,12 @@ class SpellCheckService {
         this.loadingState.set(docId, true)
         this._emit(docId)
 
+        const ignoredWords = Array.from(new Set(useStore.getState().ignoredSpellIssues[docId] || []))
+        const ignoredWordsOnce = Array.from(new Set(useStore.getState().ignoredSpellIssuesOnce[docId] || []))
+
         this.worker.postMessage({
             type: 'REFRESH_DOCUMENT',
-            payload: { documentId: docId }
+            payload: { documentId: docId, ignoredWords, ignoredWordsOnce }
         })
     }
 

@@ -1,15 +1,15 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { useStore } from '../store/store'
-import { checkText } from '../extensions/GrammerChecker'
+import { grammarPluginKey } from '../extensions/GrammarHighlight'
 
 /**
  * useGrammarCheck — Grammar/style analysis powered by GrammerChecker.js
  *
  * Architecture:
- * - Calls checkText() directly (pure JS, no Web Worker needed)
- * - 800ms debounce to avoid firing on every keystroke
- * - Normalises GrammerChecker issues into the shape expected by
- *   GrammarHighlight (squiggles) and GrammarSidebar
+ * - Reads pre-computed issues from GrammarHighlight's ProseMirror plugin state
+ *   instead of re-running checkText() — avoids duplicate processing and RAM spikes
+ * - 300ms debounce to avoid thrashing on rapid edits
+ * - Normalises issues into the shape expected by GrammarSidebar
  *
  * Issue shape produced:
  * {
@@ -24,7 +24,9 @@ import { checkText } from '../extensions/GrammerChecker'
  *   context: { before: string, after: string }
  * }
  *
- * @param {string} fullText - The full document text
+ * @param {string} fullText - The full document text (used for context extraction)
+ * @param {string} fileId - The active file ID
+ * @param {object} editor - The TipTap editor instance
  * @returns {{ issues: Array, isLoading: boolean, issueCount: number }}
  */
 
@@ -37,19 +39,82 @@ function toSidebarType(ruleType) {
     return STYLE_TYPES.has(ruleType) ? 'style' : 'grammar'
 }
 
-function normaliseIssues(rawIssues, text) {
-    return rawIssues.map((issue) => {
-        const start = issue.from
-        const end = issue.to
+/**
+ * Build a plain-text offset → PM position lookup from the editor document.
+ * Returns { text, pmPositions } where pmPositions[i] is the PM pos for text[i].
+ */
+function buildPlainTextMap(doc) {
+    let text = ''
+    const pmPositions = []
+    let isFirst = true
 
-        const contextBefore = text.slice(Math.max(0, start - 30), start)
-        const contextAfter = text.slice(end, Math.min(text.length, end + 30))
+    doc.descendants((node, pos) => {
+        if (node.isTextblock) {
+            if (!isFirst) {
+                // Separator between blocks
+                text += '\n'
+                pmPositions.push(pos) // newline maps to block boundary
+            }
+            isFirst = false
+
+            let inlineOffset = 0
+            node.forEach((child) => {
+                if (child.isText) {
+                    for (let i = 0; i < child.text.length; i++) {
+                        text += child.text[i]
+                        pmPositions.push(pos + 1 + inlineOffset + i)
+                    }
+                    inlineOffset += child.nodeSize
+                } else if (child.type.name === 'hardBreak') {
+                    text += '\n'
+                    pmPositions.push(pos + 1 + inlineOffset)
+                    inlineOffset += child.nodeSize
+                } else {
+                    inlineOffset += child.nodeSize
+                }
+            })
+            return false // don't descend into textblock children again
+        }
+        return true // descend into non-textblock containers
+    })
+
+    return { text, pmPositions }
+}
+
+function normalisePluginIssues(rawIssues, doc, fullText) {
+    if (!rawIssues || rawIssues.length === 0) return EMPTY_ARRAY
+
+    // Build a reverse map: PM position → plain-text offset
+    const { pmPositions } = buildPlainTextMap(doc)
+    const pmToPlain = new Map()
+    for (let i = 0; i < pmPositions.length; i++) {
+        // First plain-text offset wins (for positions that map to multiple chars)
+        if (!pmToPlain.has(pmPositions[i])) {
+            pmToPlain.set(pmPositions[i], i)
+        }
+    }
+
+    return rawIssues.map((issue) => {
+        const start = pmToPlain.get(issue.pmFrom)
+        const end = pmToPlain.get(issue.pmTo)
+
+        // Skip if we can't map positions (shouldn't happen but be safe)
+        if (start === undefined || end === undefined) return null
+
+        // Context clipped at newlines for stable hashing
+        const contextBeforeFull = fullText.slice(Math.max(0, start - 30), start)
+        const lastNewline = contextBeforeFull.lastIndexOf('\n')
+        const contextBefore = lastNewline !== -1 ? contextBeforeFull.slice(lastNewline + 1) : contextBeforeFull
+
+        const contextAfterFull = fullText.slice(end, Math.min(fullText.length, end + 30))
+        const firstNewline = contextAfterFull.indexOf('\n')
+        const contextAfter = firstNewline !== -1 ? contextAfterFull.slice(0, firstNewline) : contextAfterFull
 
         return {
             start,
             end,
             message: issue.message || `Consider: "${issue.suggestion}"`,
-            actual: issue.match || text.slice(start, end),
+            actual: issue.match || fullText.slice(start, end),
             expected: issue.suggestion ? [issue.suggestion] : [],
             type: toSidebarType(issue.type),
             source: issue.category || issue.type || 'GrammerChecker',
@@ -59,10 +124,10 @@ function normaliseIssues(rawIssues, text) {
                 after: contextAfter,
             },
         }
-    })
+    }).filter(Boolean)
 }
 
-export function useGrammarCheck(fullText, fileId) {
+export function useGrammarCheck(fullText, fileId, editor) {
     const [issues, setIssues] = useState([])
     const [isLoading, setIsLoading] = useState(false)
     const lastProcessedTextRef = useRef('')
@@ -70,6 +135,7 @@ export function useGrammarCheck(fullText, fileId) {
     const versionRef = useRef(0)
 
     const ignoredIssues = useStore(s => s.ignoredGrammarIssues[fileId] || EMPTY_ARRAY)
+    const ignoredIssuesAll = useStore(s => s.ignoredGrammarIssuesAll[fileId] || EMPTY_ARRAY)
 
     useEffect(() => {
         versionRef.current += 1
@@ -91,31 +157,43 @@ export function useGrammarCheck(fullText, fileId) {
             if (currentVersion !== versionRef.current) return
 
             try {
-                const raw = checkText(fullText)
-                let normalised = normaliseIssues(raw, fullText)
+                let normalised = EMPTY_ARRAY
+
+                // Read issues from GrammarHighlight's plugin state (already computed)
+                if (editor && !editor.isDestroyed && editor.state) {
+                    const pluginState = grammarPluginKey.getState(editor.state)
+                    if (pluginState && pluginState.rawIssues) {
+                        normalised = normalisePluginIssues(
+                            pluginState.rawIssues,
+                            editor.state.doc,
+                            fullText
+                        )
+                    }
+                }
 
                 // Filter out ignored issues
-                if (ignoredIssues.length > 0) {
+                if (normalised.length > 0 && (ignoredIssues.length > 0 || ignoredIssuesAll.length > 0)) {
                     normalised = normalised.filter(issue => {
-                        const hash = `${issue.ruleId}|${issue.actual}|${issue.context.before}|${issue.context.after}`
-                        return !ignoredIssues.includes(hash)
+                        const hashOnce = `${issue.ruleId}|${issue.actual}|${issue.context.before}|${issue.context.after}`
+                        const hashAll = `${issue.ruleId}|${issue.actual}`
+                        return !ignoredIssues.includes(hashOnce) && !ignoredIssuesAll.includes(hashAll)
                     })
                 }
 
                 setIssues(normalised)
                 lastProcessedTextRef.current = fullText
             } catch (err) {
-                console.error('[useGrammarCheck] checkText error:', err)
+                console.error('[useGrammarCheck] Error reading plugin state:', err)
                 setIssues([])
             } finally {
                 setIsLoading(false)
             }
-        }, 800)
+        }, 300)
 
         return () => {
             if (debounceRef.current) clearTimeout(debounceRef.current)
         }
-    }, [fullText, ignoredIssues, fileId])
+    }, [fullText, ignoredIssues, fileId, editor])
 
     const isStale = fullText !== lastProcessedTextRef.current
     const effectiveLoading = isLoading || !!(fullText && isStale)

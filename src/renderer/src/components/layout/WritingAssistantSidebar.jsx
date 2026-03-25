@@ -60,7 +60,7 @@ const ISSUE_TYPES = {
 /* ─────────────────────────────────────────────────────────────────
    GRAMMAR ROW
 ───────────────────────────────────────────────────────────────── */
-const GrammarRow = memo(({ index, style, issues, selectedKey, onItemClick, fullTextLength, onApplySuggestion, onIgnore }) => {
+const GrammarRow = memo(({ index, style, issues, selectedKey, onItemClick, fullTextLength, onApplySuggestion, onIgnoreOnce, onIgnoreAll }) => {
     const issue = issues[index]
     if (!issue) return null
 
@@ -167,16 +167,28 @@ const GrammarRow = memo(({ index, style, issues, selectedKey, onItemClick, fullT
                                         </span>
                                     </div>
 
-                                    <button
-                                        onClick={(e) => { e.stopPropagation(); if (onIgnore) onIgnore(issue) }}
-                                        className="flex items-center gap-1.5 px-2 py-1 rounded-md transition-all duration-150 group/ignore"
-                                        style={{ color: 'var(--color-notion-text-dim)', opacity: 0.6 }}
-                                        onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--color-notion-hover)'; e.currentTarget.style.opacity = '1' }}
-                                        onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.opacity = '0.6' }}
-                                    >
-                                        <Slash size={10} strokeWidth={2.5} className="group-hover/ignore:text-red-500 transition-colors" />
-                                        <span>Ignore</span>
-                                    </button>
+                                    <div className="flex items-center gap-1">
+                                        <button
+                                            onClick={(e) => { e.stopPropagation(); if (onIgnoreOnce) onIgnoreOnce(issue) }}
+                                            className="flex items-center gap-1.5 px-2 py-1 rounded-md transition-all duration-150 group/ignore"
+                                            style={{ color: 'var(--color-notion-text-dim)', opacity: 0.6 }}
+                                            onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--color-notion-hover)'; e.currentTarget.style.opacity = '1' }}
+                                            onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.opacity = '0.6' }}
+                                        >
+                                            <Slash size={10} strokeWidth={2.5} className="group-hover/ignore:text-amber-500 transition-colors" />
+                                            <span>Ignore Once</span>
+                                        </button>
+                                        <button
+                                            onClick={(e) => { e.stopPropagation(); if (onIgnoreAll) onIgnoreAll(issue) }}
+                                            className="flex items-center gap-1.5 px-2 py-1 rounded-md transition-all duration-150 group/ignore"
+                                            style={{ color: 'var(--color-notion-text-dim)', opacity: 0.6 }}
+                                            onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--color-notion-hover)'; e.currentTarget.style.opacity = '1' }}
+                                            onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.opacity = '0.6' }}
+                                        >
+                                            <Slash size={10} strokeWidth={2.5} className="group-hover/ignore:text-red-500 transition-colors" />
+                                            <span>Ignore All</span>
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -190,7 +202,7 @@ const GrammarRow = memo(({ index, style, issues, selectedKey, onItemClick, fullT
 /* ─────────────────────────────────────────────────────────────────
    SPELL ROW
 ───────────────────────────────────────────────────────────────── */
-const SpellRow = memo(({ index, style, errors, selectedKey, suggestions, loadingSuggestions, onItemClick, onSuggestionClick, onAddToDictionary, fullTextLength }) => {
+const SpellRow = memo(({ index, style, errors, selectedKey, suggestions, loadingSuggestions, onItemClick, onSuggestionClick, onAddToDictionary, onIgnoreOnce, onIgnoreAll, fullTextLength }) => {
     const error = errors[index]
     if (!error) return null
 
@@ -286,6 +298,28 @@ const SpellRow = memo(({ index, style, errors, selectedKey, suggestions, loading
                                 </span>
                                 Add "{word}" to dictionary
                             </button>
+                            <div className="flex gap-1.5 mt-0.5">
+                                <button
+                                    className="flex-1 flex items-center justify-center gap-2 w-full text-center px-1.5 py-1.5 text-xs rounded-lg transition-all duration-150 group/ignore"
+                                    style={{ color: 'var(--color-notion-text-dim)' }}
+                                    onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--color-notion-hover)'; e.currentTarget.style.color = 'inherit' }}
+                                    onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--color-notion-text-dim)' }}
+                                    onClick={(e) => { e.stopPropagation(); if(onIgnoreOnce) onIgnoreOnce(error) }}
+                                >
+                                    <Slash size={10} strokeWidth={2.5} className="group-hover/ignore:text-amber-500 transition-colors" />
+                                    Ignore Once
+                                </button>
+                                <button
+                                    className="flex-1 flex items-center justify-center gap-2 w-full text-center px-1.5 py-1.5 text-xs rounded-lg transition-all duration-150 group/ignore"
+                                    style={{ color: 'var(--color-notion-text-dim)' }}
+                                    onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--color-notion-hover)'; e.currentTarget.style.color = 'inherit' }}
+                                    onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--color-notion-text-dim)' }}
+                                    onClick={(e) => { e.stopPropagation(); if(onIgnoreAll) onIgnoreAll(word) }}
+                                >
+                                    <Slash size={10} strokeWidth={2.5} className="group-hover/ignore:text-red-500 transition-colors" />
+                                    Ignore All
+                                </button>
+                            </div>
                         </div>
                     </div>
                 )}
@@ -307,7 +341,10 @@ const WritingAssistantSidebar = () => {
         rightSidebarWidth,
         setRightSidebarWidth,
         windowWidth,
-        ignoreGrammarIssue
+        ignoreGrammarIssueOnce,
+        ignoreGrammarIssueAll,
+        ignoreSpellIssueOnce,
+        ignoreSpellIssueAll
     } = useStore()
 
     const isOverlayMode = windowWidth < 900
@@ -468,12 +505,12 @@ const WritingAssistantSidebar = () => {
     const getSpellRowHeight = useCallback((index) => {
         const err = spellErrors[index]
         if (!err || spellSelected !== getErrorKey(err)) return 66
-        const base = 62, div = 20, addBtn = 42, buf = 24
-        if (spellLoadingSugg) return base + div + 36 + addBtn + buf
+        const base = 62, div = 20, addBtn = 42, ignoreBtn = 32, buf = 24
+        if (spellLoadingSugg) return base + div + 36 + addBtn + ignoreBtn + buf
         const n = Math.min(spellSuggestions.length, MAX_SUGG)
-        if (n === 0) return base + div + 34 + addBtn + buf
+        if (n === 0) return base + div + 34 + addBtn + ignoreBtn + buf
         const overflow = spellSuggestions.length > MAX_SUGG ? 22 : 0
-        return base + div + 28 + n * 36 + overflow + addBtn + buf
+        return base + div + 28 + n * 36 + overflow + addBtn + ignoreBtn + buf
     }, [spellSelected, spellErrors, spellSuggestions, spellLoadingSugg])
 
     /* ── counts ── */
@@ -491,7 +528,8 @@ const WritingAssistantSidebar = () => {
         selectedKey: grammarSelected,
         onItemClick: handleGrammarClick,
         onApplySuggestion: handleGrammarApply,
-        onIgnore: (issue) => ignoreGrammarIssue(activeTabId, issue),
+        onIgnoreOnce: (issue) => ignoreGrammarIssueOnce(activeTabId, issue),
+        onIgnoreAll: (issue) => ignoreGrammarIssueAll(activeTabId, issue),
         fullTextLength: grammarFullText.length
     }
     const spellRowProps = {
@@ -502,6 +540,8 @@ const WritingAssistantSidebar = () => {
         onItemClick: handleSpellClick,
         onSuggestionClick: handleSpellSuggestion,
         onAddToDictionary: handleAddToDict,
+        onIgnoreOnce: (error) => ignoreSpellIssueOnce(activeTabId, error),
+        onIgnoreAll: (word) => ignoreSpellIssueAll(activeTabId, word),
         fullTextLength: spellFullTextLen
     }
 

@@ -256,14 +256,73 @@ export const useStore = create(
         set({ isWritingAssistantOpen: false, isGrammarSidebarOpen: false }),
 
       // Grammar Ignore State
-      ignoredGrammarIssues: {}, // fileId -> string[] (hashes)
-      ignoreGrammarIssue: (fileId, issue) => set(state => {
+      ignoredGrammarIssues: {}, // fileId -> string[] (context hashes) - Ignore Once
+      ignoredGrammarIssuesAll: {}, // fileId -> string[] (ruleId|actual) - Ignore All
+      
+      ignoreGrammarIssueOnce: (fileId, issue) => set(state => {
         const hash = `${issue.ruleId}|${issue.actual}|${issue.context.before}|${issue.context.after}`
         const current = state.ignoredGrammarIssues[fileId] || []
         if (current.includes(hash)) return state
         return {
           ignoredGrammarIssues: {
             ...state.ignoredGrammarIssues,
+            [fileId]: [...current, hash]
+          }
+        }
+      }),
+
+      ignoreGrammarIssueAll: (fileId, issue) => set(state => {
+        const hash = `${issue.ruleId}|${issue.actual}`
+        const current = state.ignoredGrammarIssuesAll[fileId] || []
+        if (current.includes(hash)) return state
+        return {
+          ignoredGrammarIssuesAll: {
+            ...state.ignoredGrammarIssuesAll,
+            [fileId]: [...current, hash]
+          }
+        }
+      }),
+
+      // Spelling Ignore State
+      ignoredSpellIssues: {}, // fileId -> string[] (words) - Ignore All
+      ignoredSpellIssuesOnce: {}, // fileId -> string[] (word|before|after) - Ignore Once
+      
+      ignoreSpellIssueAll: (fileId, word) => set(state => {
+        const cleanWord = word.trim()
+        const current = state.ignoredSpellIssues[fileId] || []
+        if (current.includes(cleanWord)) return state
+        
+        // Let the SpellCheckService know immediately so worker updates
+        requestAnimationFrame(() => {
+          import('../services/SpellCheckService').then(({ default: spellCheckService }) => {
+            spellCheckService.ignoreWord(fileId, cleanWord)
+          })
+        })
+
+        return {
+          ignoredSpellIssues: {
+            ...state.ignoredSpellIssues,
+            [fileId]: [...current, cleanWord]
+          }
+        }
+      }),
+
+      ignoreSpellIssueOnce: (fileId, error) => set(state => {
+        // error has word, context: { before, after }
+        const cleanWord = error.word.trim()
+        const hash = `${cleanWord}|${error.context.before}|${error.context.after}`
+        const current = state.ignoredSpellIssuesOnce[fileId] || []
+        if (current.includes(hash)) return state
+
+        requestAnimationFrame(() => {
+          import('../services/SpellCheckService').then(({ default: spellCheckService }) => {
+            spellCheckService.ignoreWordOnce(fileId, cleanWord, hash)
+          })
+        })
+
+        return {
+          ignoredSpellIssuesOnce: {
+            ...state.ignoredSpellIssuesOnce,
             [fileId]: [...current, hash]
           }
         }
@@ -942,7 +1001,11 @@ export const useStore = create(
         selectedItemId: state.selectedItemId,
         openTabs: state.openTabs,
         activeTabId: state.activeTabId,
-        tabScrollPositions: state.tabScrollPositions
+        tabScrollPositions: state.tabScrollPositions,
+        ignoredGrammarIssues: state.ignoredGrammarIssues,
+        ignoredGrammarIssuesAll: state.ignoredGrammarIssuesAll,
+        ignoredSpellIssues: state.ignoredSpellIssues,
+        ignoredSpellIssuesOnce: state.ignoredSpellIssuesOnce
       })
     }
   )
