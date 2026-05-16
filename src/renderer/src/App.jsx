@@ -48,6 +48,7 @@ const App = () => {
     activeTabId,
     isSplitView,
     splitTabs,
+    openTabs,
     activeSplitPane,
     setActiveSplitPane,
     splitPaneRatio,
@@ -69,10 +70,23 @@ const App = () => {
     openCreateProjectModal,
     closeCreateProjectModal,
     isCreateProjectModalOpen,
-    isWorldMapOpen
+    isWorldMapOpen,
+    isChatOpen,
+    toggleChat,
+    loadChatSessions
   } = useStore()
 
-  const { isProjectLoaded, currentProject, openProjectWithDialog, createProject } = useProjectStore()
+  const isChatActive = activeTabId === 'ai-chat'
+
+  const { isProjectLoaded, currentProject, openProjectWithDialog, createProject, syncManifest } = useProjectStore()
+
+  // Load chat sessions and sync manifest on mount
+  useEffect(() => {
+    loadChatSessions()
+    if (isProjectLoaded) {
+      syncManifest()
+    }
+  }, [loadChatSessions, isProjectLoaded, syncManifest])
 
   // Sync file system store with project manifest
   useEffect(() => {
@@ -138,10 +152,16 @@ const App = () => {
         e.stopPropagation()
         toggleOutlineSidebar()
       }
+
+      // Toggle Chat: Ctrl+Alt+C
+      if (isCtrl && e.altKey && code === 'KeyC') {
+        e.preventDefault()
+        toggleChat()
+      }
     }
     window.addEventListener('keydown', handleKeyDown, true) // Capture phase
     return () => window.removeEventListener('keydown', handleKeyDown, true)
-  }, [toggleFileSearch, openCreateProjectModal, openProjectWithDialog, toggleFocusMode, toggleTypewriterMode, toggleBinder, toggleSearchSidebar, toggleOutlineSidebar])
+  }, [toggleFileSearch, openCreateProjectModal, openProjectWithDialog, toggleFocusMode, toggleTypewriterMode, toggleBinder, toggleSearchSidebar, toggleOutlineSidebar, toggleChat])
 
   // Editor references for toolbar
   const [leftEditor, setLeftEditor] = useState(null)
@@ -239,10 +259,10 @@ const App = () => {
           />
         )}
 
-        <Binder />
+        {isChatActive ? null : <Binder />}
 
         {/* Main Content Area */}
-        <main className="flex-1 flex flex-col relative min-w-0 bg-[var(--color-notion-bg)] dark:bg-[var(--color-notion-dark-bg)] shadow-xl shadow-gray-200/50 dark:shadow-black/30 z-10 border-x border-[var(--color-notion-border)] dark:border-[var(--color-notion-dark-border)] transition-all duration-300 ease-out">
+        <main className={`flex-1 flex flex-col relative min-w-0 bg-[var(--color-notion-bg)] dark:bg-[var(--color-notion-dark-bg)] shadow-xl shadow-gray-200/50 dark:shadow-black/30 z-10 ${!isChatActive ? 'border-x' : ''} border-[var(--color-notion-border)] dark:border-[var(--color-notion-dark-border)] transition-all duration-300 ease-out`}>
           <Suspense
             fallback={<LoadingSkeleton />}
           >
@@ -282,11 +302,27 @@ const App = () => {
                 onClick={() => isSplitView && setActiveSplitPane('left')}
               >
                 <TabBar pane={isSplitView ? 'left' : null} />
-                <EditorPane
-                  fileId={isSplitView ? splitTabs.left : activeTabId}
-                  isActive={!isSplitView || activeSplitPane === 'left'}
-                  onEditorReady={handleLeftEditorReady}
-                />
+                
+                {openTabs.length === 0 && (
+                  <EditorPane
+                    fileId={null}
+                    isActive={true}
+                    onEditorReady={handleLeftEditorReady}
+                  />
+                )}
+                
+                {openTabs.map(tabId => {
+                  const isActiveTab = tabId === (isSplitView ? splitTabs.left : activeTabId);
+                  return (
+                    <div key={tabId} className={`flex-1 flex flex-col min-h-0 w-full ${isActiveTab ? 'flex' : 'hidden'}`}>
+                      <EditorPane
+                        fileId={tabId}
+                        isActive={(!isSplitView || activeSplitPane === 'left') && isActiveTab}
+                        onEditorReady={isActiveTab ? handleLeftEditorReady : undefined}
+                      />
+                    </div>
+                  );
+                })}
               </div>
 
               {/* Resizer Handle (Split View Only) */}
@@ -309,11 +345,27 @@ const App = () => {
                   onClick={() => setActiveSplitPane('right')}
                 >
                   <TabBar pane="right" />
-                  <EditorPane
-                    fileId={splitTabs.right}
-                    isActive={activeSplitPane === 'right'}
-                    onEditorReady={handleRightEditorReady}
-                  />
+                  
+                  {openTabs.length === 0 && (
+                    <EditorPane
+                      fileId={null}
+                      isActive={true}
+                      onEditorReady={handleRightEditorReady}
+                    />
+                  )}
+                  
+                  {openTabs.map(tabId => {
+                    const isActiveTab = tabId === splitTabs.right;
+                    return (
+                      <div key={tabId} className={`flex-1 flex flex-col min-h-0 w-full ${isActiveTab ? 'flex' : 'hidden'}`}>
+                        <EditorPane
+                          fileId={tabId}
+                          isActive={activeSplitPane === 'right' && isActiveTab}
+                          onEditorReady={isActiveTab ? handleRightEditorReady : undefined}
+                        />
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -321,7 +373,7 @@ const App = () => {
         </main>
 
         <Suspense fallback={null}>
-          {isCommentsSidebarOpen ? (
+          {isChatActive ? null : (isCommentsSidebarOpen ? (
             <CommentsSidebar />
           ) : isWritingAssistantOpen ? (
             <WritingAssistantSidebar />
@@ -333,7 +385,7 @@ const App = () => {
             <OutlineSidebar editor={activeEditor} />
           ) : (
             <StoryBible />
-          )}
+          ))}
         </Suspense>
         <Suspense fallback={null}>
           <FileSearchModal />

@@ -1227,14 +1227,14 @@ const TiptapEditor = ({
     .focus-mode-editor .ProseMirror *.has-focus {
       opacity: 1 !important;
     }
-    ${isTypewriterMode ? '.ProseMirror { padding-bottom: 55vh !important; }' : ''}
+    ${isTypewriterMode ? '.main-doc-editor .ProseMirror { padding-bottom: 55vh !important; }' : ''}
   `
 
     return (
         <>
             <div
                 className={`
-          relative px-6 pb-12 md:px-10
+          relative px-6 pb-12 md:px-10 main-doc-editor
           ${isFocusMode ? 'focus-mode-active' : ''}
           ${!isActive ? 'opacity-80' : ''}
         `}

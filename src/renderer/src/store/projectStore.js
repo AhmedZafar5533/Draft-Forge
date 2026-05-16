@@ -242,8 +242,10 @@ export const useProjectStore = create(
     {
       name: 'project-storage', // name of the item in the storage (must be unique)
       partialize: (state) => ({
-        recentProjects: state.recentProjects
-      }) // only persist recentProjects
+        recentProjects: state.recentProjects,
+        currentProject: state.currentProject,
+        isProjectLoaded: state.isProjectLoaded
+      })
     }
   )
 )

@@ -12,7 +12,10 @@ import {
   addRecentProject,
   removeRecentProject,
   closeDatabase,
-  getCharactersWithMentions
+  getCharactersWithMentions,
+  saveChatSession,
+  getChatSessions,
+  deleteChatSession
 } from './services/database.js'
 import * as fileManager from './services/fileManager.js'
 import { startWatcher, stopWatcher } from './services/watcherService.js'
@@ -149,6 +152,11 @@ function createWindow() {
       sandbox: false,
       spellcheck: false
     }
+  })
+
+  // Forward renderer console logs to main process terminal
+  mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
+    console.log(`[Renderer] ${message}`);
   })
 
   // Emit maximize event
@@ -770,6 +778,19 @@ function registerIPCHandlers() {
 
   safeHandle('debug:log', (event, message) => {
     console.log(message)
+  })
+
+  // AI Chat Handlers
+  safeHandle('chat:saveSession', async (event, { session }) => {
+    return saveChatSession(session)
+  })
+
+  safeHandle('chat:getSessions', async () => {
+    return getChatSessions()
+  })
+
+  safeHandle('chat:deleteSession', async (event, { sessionId }) => {
+    return deleteChatSession(sessionId)
   })
 
   // Export Handler

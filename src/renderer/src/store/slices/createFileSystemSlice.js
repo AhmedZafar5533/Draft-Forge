@@ -58,9 +58,9 @@ export const createFileSystemSlice = (set, get) => ({
       }
       const newItems = mergeManifest(state.items, manifest?.tree || {})
       // Preserve selection and tabs if they still exist in the new tree
-      const newSelectedId = newItems[state.selectedItemId] ? state.selectedItemId : null
-      const newOpenTabs = state.openTabs.filter((id) => newItems[id])
-      const newActiveTab = newItems[state.activeTabId] ? state.activeTabId : null
+      const newSelectedId = newItems[state.selectedItemId] || state.selectedItemId === 'ai-chat' ? state.selectedItemId : null
+      const newOpenTabs = state.openTabs.filter((id) => newItems[id] || id === 'ai-chat')
+      const newActiveTab = newItems[state.activeTabId] || state.activeTabId === 'ai-chat' ? state.activeTabId : null
 
       // AUTO-SYNC: Populate openNotes based on the active tab (Context Awareness)
       let newOpenNotes = state.openNotes || []

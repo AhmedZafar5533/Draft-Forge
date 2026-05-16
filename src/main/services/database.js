@@ -73,10 +73,36 @@ export const initDatabase = async () => {
     db.run(`CREATE INDEX IF NOT EXISTS idx_mention_char ON character_mentions(character_id)`)
     db.run(`CREATE INDEX IF NOT EXISTS idx_mention_doc ON character_mentions(doc_id)`)
 
+    // AI Chat tables
+    db.run(`
+      CREATE TABLE IF NOT EXISTS chat_sessions (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        project_id TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    `)
+
+    db.run(`
+      CREATE TABLE IF NOT EXISTS chat_messages (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+        role TEXT NOT NULL,
+        content TEXT NOT NULL,
+        timestamp INTEGER NOT NULL
+      )
+    `)
+
+    db.run(`CREATE INDEX IF NOT EXISTS idx_chat_session ON chat_messages(session_id)`)
+
+    // Enable foreign keys
+    db.run(`PRAGMA foreign_keys = ON;`)
+
     // Save after creating tables
     saveDatabase()
 
-    // console.log('[Database] Initialized successfully at:', dbPath)
+    console.log('[Database] Initialized successfully at:', dbPath)
     return true
   } catch (error) {
     console.error('[Database] Initialization error:', error)
@@ -292,15 +318,95 @@ export const closeDatabase = () => {
   }
 }
 
+
+export const saveChatSession = (session) => {
+  if (!db) {
+    console.error('[Database] Cannot save chat: DB not initialized')
+    return false
+  }
+  try {
+    const now = new Date().toISOString()
+    console.log(`[Database] Saving chat session: ${session.id} (${session.title})`)
+    
+    db.run(`
+      INSERT OR REPLACE INTO chat_sessions (id, title, project_id, created_at, updated_at)
+      VALUES ('${session.id}', '${session.title.replace(/'/g, "''")}', '${(session.project_id || '').replace(/'/g, "''")}', '${now}', '${now}')
+    `)
+    
+    // Delete existing messages for this session and re-insert
+    db.run(`DELETE FROM chat_messages WHERE session_id = '${session.id}'`)
+    
+    db.run('BEGIN')
+    for (const msg of session.messages) {
+      db.run(`
+        INSERT INTO chat_messages (id, session_id, role, content, timestamp)
+        VALUES ('${msg.id}', '${session.id}', '${msg.role}', '${msg.content.replace(/'/g, "''")}', ${msg.timestamp})
+      `)
+    }
+    db.run('COMMIT')
+    
+    saveDatabase()
+    console.log(`[Database] Successfully saved ${session.messages.length} messages for session ${session.id}`)
+    return true
+  } catch (err) {
+    if (db) db.run('ROLLBACK')
+    console.error('[Database] saveChatSession error:', err)
+    return false
+  }
+}
+
+export const getChatSessions = () => {
+  if (!db) {
+    console.error('[Database] Cannot get chats: DB not initialized')
+    return {}
+  }
+  try {
+    console.log('[Database] Fetching all chat sessions...')
+    const result = db.exec(`SELECT id, title, project_id FROM chat_sessions ORDER BY updated_at DESC`)
+    if (!result.length) {
+      console.log('[Database] No chat sessions found in DB.')
+      return {}
+    }
+    
+    const sessions = {}
+    for (const [id, title, project_id] of result[0].values) {
+      const msgResult = db.exec(`SELECT id, role, content, timestamp FROM chat_messages WHERE session_id = '${id}' ORDER BY timestamp ASC`)
+      const messages = msgResult.length 
+        ? msgResult[0].values.map(([mid, role, content, timestamp]) => ({ id: mid, role, content, timestamp }))
+        : []
+        
+      sessions[id] = { id, title, project_id, messages }
+    }
+    console.log(`[Database] Loaded ${Object.keys(sessions).length} chat sessions from DB.`)
+    return sessions
+  } catch (err) {
+    console.error('[Database] getChatSessions error:', err)
+    return {}
+  }
+}
+
+export const deleteChatSession = (sessionId) => {
+  if (!db) return false
+  try {
+    db.run(`DELETE FROM chat_sessions WHERE id = '${sessionId}'`)
+    // Messages are deleted by ON DELETE CASCADE
+    saveDatabase()
+    return true
+  } catch (err) {
+    console.error('[Database] deleteChatSession error:', err)
+    return false
+  }
+}
+
 export default {
   initDatabase,
   getRecentProjects,
   addRecentProject,
   removeRecentProject,
   closeDatabase,
-  getProjectCharacters,
-  upsertCharacter,
-  clearMentionsForDoc,
   bulkInsertMentions,
-  getCharactersWithMentions
+  getCharactersWithMentions,
+  saveChatSession,
+  getChatSessions,
+  deleteChatSession
 }

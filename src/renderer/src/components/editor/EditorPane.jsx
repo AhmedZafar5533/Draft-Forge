@@ -6,6 +6,7 @@ import LoadingSkeleton from '../ui/LoadingSkeleton'
 
 const TiptapEditor = lazy(() => import('./TiptapEditor'))
 const SnapshotDiffView = lazy(() => import('./SnapshotDiffView'))
+const AIChatTab = lazy(() => import('../ui/AIChatTab'))
 
 const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
   const activeSnapshot = useStore((state) => state.activeSnapshot)
@@ -43,14 +44,10 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
 
   // Auto-focus Title on mount if simple/untitled
   React.useEffect(() => {
-    // We check if contentTitle is falsy.
-    // If it's a new file (undefined content or empty title), focus.
-    // Note: We delay to allow layout to settle
     const timer = setTimeout(() => {
       const currentItem = useStore.getState().items[fileId]
       const currentTitle = currentItem?.content?.title
 
-      // If no title, focus the title input
       if (!currentTitle && titleRef.current) {
         titleRef.current.focus()
       }
@@ -60,7 +57,6 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
 
   const handleTitleChange = (e) => {
     const val = e.target.value
-    // Handle auto-resize
     e.target.style.height = 'auto'
     e.target.style.height = e.target.scrollHeight + 'px'
 
@@ -70,7 +66,6 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
     if (titleTimeoutRef.current) clearTimeout(titleTimeoutRef.current)
     titleTimeoutRef.current = setTimeout(() => {
       const currentContent = useStore.getState().items[fileId]?.content
-      // Safety check: Don't corrupt string content (legacy HTML)
       if (typeof currentContent === 'string') return
 
       const safeContent = currentContent || { type: 'doc', content: [] }
@@ -81,13 +76,10 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
   const handleTitleBlur = () => {
     let finalTitle = title.trim()
     if (!finalTitle) {
-      // Default to filename if empty on blur
       finalTitle = itemName || 'Untitled'
       setTitle(finalTitle)
     }
     const currentContent = useStore.getState().items[fileId]?.content
-
-    // Safety check
     if (typeof currentContent === 'string') return
 
     const safeContent = currentContent || { type: 'doc', content: [] }
@@ -97,7 +89,6 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
   const handleTitleKeyDown = (e) => {
     if (e.key === 'Enter') {
       e.preventDefault()
-      // Focus the editor
       const editorEl = document.querySelector('.ProseMirror')
       if (editorEl) editorEl.focus()
     }
@@ -147,6 +138,17 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
     )
   }
 
+  // ── AI Chat Tab ──
+  if (fileId === 'ai-chat') {
+    return (
+      <div className="flex-1 flex flex-col h-full overflow-hidden">
+        <Suspense fallback={<LoadingSkeleton />}>
+          <AIChatTab />
+        </Suspense>
+      </div>
+    )
+  }
+
   // ── Empty State ──
   if (!fileId || !itemExists) {
     return (
@@ -173,7 +175,7 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
       <div
         ref={scrollContainerRef}
         className="flex-1 overflow-y-auto h-full"
-        id="editor-scroll-container"
+        id={`editor-scroll-container-${fileId}`}
       >
         <div className="pt-12 shrink-0 max-w-[90%] mx-auto px-6 md:px-10">
           <textarea

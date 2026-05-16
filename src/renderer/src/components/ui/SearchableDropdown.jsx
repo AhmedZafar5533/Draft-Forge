@@ -165,14 +165,14 @@ const SearchableDropdown = ({
               width: width.includes('w-') ? 'auto' : coords.width,
               minWidth: width.includes('w-') ? undefined : coords.width
             } : undefined}
-            className={`
+                className={`
                     ${usePortal ? 'z-[9999]' : 'absolute top-full left-0 mt-1 w-full z-[100]'}
                     min-w-[120px]
                     bg-white dark:bg-neutral-800 
                     border border-gray-200 dark:border-neutral-700 
                     rounded-xl shadow-lg overflow-hidden
-                    transform origin-top-right transition-all duration-200 ease-out
-                    ${isOpen ? 'opacity-100 scale-100 translate-y-0' : 'opacity-0 scale-95 -translate-y-2 pointer-events-none'}
+                    transform origin-top transition-[opacity,transform] duration-200 ease-out
+                    ${isOpen ? 'opacity-100 scale-100 translate-y-0' : 'opacity-0 scale-95 -translate-y-1 pointer-events-none'}
                 `}
           >
             <div className="max-h-48 overflow-y-auto py-1 custom-scrollbar">

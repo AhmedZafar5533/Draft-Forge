@@ -296,7 +296,8 @@ const UnifiedToolbar = ({ editor }) => {
     toggleSearchSidebar, isSearchSidebarOpen,
     openFileSearch, toggleShortcutsModal,
     openExportModal, openImportModal,
-    openThemeModal, toggleWorldMap
+    openThemeModal, toggleWorldMap,
+    isChatOpen, toggleChat
   } = useStore()
 
   const {
@@ -395,7 +396,7 @@ const UnifiedToolbar = ({ editor }) => {
   }, [editor])
 
   /* Cloud Sync */
-  const { syncStatus, isAuth, setSyncStatus, setIsAuth, addNotification } = useStore()
+  const { syncStatus, isAuth, setSyncStatus, setIsAuth, addNotification, activeTabId } = useStore()
 
   useEffect(() => {
     window.api.auth.status().then(setIsAuth)
@@ -548,6 +549,20 @@ const UnifiedToolbar = ({ editor }) => {
         <InlineDivider />
         <LabeledButton icon={Keyboard} label="Shortcuts" onClick={toggleShortcutsModal} title="Keyboard Shortcuts" />
       </ToolGroup>
+
+      <GroupDivider />
+
+      {/* AI & Chat */}
+      <ToolGroup>
+        <ModeButton 
+          icon={MessageSquarePlus} 
+          label="AI Chat" 
+          onClick={toggleChat} 
+          isActive={isChatOpen} 
+          title="AI Chatbot" 
+          desc="Chat with your writing assistant"
+        />
+      </ToolGroup>
     </div>
   )
 
@@ -592,6 +607,7 @@ const UnifiedToolbar = ({ editor }) => {
             renderValue={(opt) => (
               <span style={{ fontFamily: opt?.value }} className="text-[12px] truncate">{opt?.label}</span>
             )}
+            usePortal
           />
         </div>
         <div className="px-0.5 flex items-center">
@@ -602,6 +618,7 @@ const UnifiedToolbar = ({ editor }) => {
             width="w-[54px]"
             placeholder="—"
             allowCustom
+            usePortal
           />
         </div>
         <InlineDivider />
@@ -711,7 +728,36 @@ const UnifiedToolbar = ({ editor }) => {
     </div>
   )
 
-  /* ─── Render ─────────────────────────────────────────────────── */
+  // Auto-switch to 'Tools' tab when AI Chat is opened
+  useEffect(() => {
+    if (activeTabId === 'ai-chat') {
+      setActiveTab('tools')
+    }
+  }, [activeTabId])
+
+  const isChatActive = activeTabId === 'ai-chat'
+  const [isExpanded, setIsExpanded] = useState(false)
+
+  // Reset expansion when switching between files, but handle AI chat special
+  useEffect(() => {
+    if (isChatActive) {
+      // By default, collapse when in AI chat to maximize vertical space
+      // unless the user has explicitly clicked a tab
+      setIsExpanded(false)
+    } else {
+      setIsExpanded(true)
+    }
+  }, [activeTabId])
+
+  const handleTabClick = (tabId) => {
+    if (activeTab === tabId && isChatActive) {
+      setIsExpanded(!isExpanded)
+    } else {
+      setActiveTab(tabId)
+      if (isChatActive) setIsExpanded(true)
+    }
+  }
+
   return (
     <>
       <input
@@ -723,16 +769,19 @@ const UnifiedToolbar = ({ editor }) => {
       />
 
       <div
-        className="sticky top-0 z-50 flex-shrink-0"
-        style={{
-          background: 'var(--color-notion-bg)',
-          borderBottom: '1px solid var(--color-notion-border)'
-        }}
+        className={`
+          flex flex-col shrink-0 
+          bg-[var(--color-notion-bg)]
+          transition-all duration-300 ease-in-out
+          ${isChatActive && !isExpanded ? 'h-[36px]' : 'h-auto'}
+          overflow-hidden
+        `}
+        style={{ borderBottom: '1px solid var(--color-notion-border)' }}
       >
         {/* Tab bar */}
         <div
-          className="flex items-center px-4 py-1.5 gap-1"
-          style={{ borderBottom: '1px solid var(--color-notion-border)' }}
+          className="px-4 h-[35px] flex items-center shrink-0"
+          style={{ borderBottom: isExpanded || !isChatActive ? '1px solid var(--color-notion-border)' : 'none' }}
         >
           <div className="
             inline-flex items-center gap-[2px]
@@ -745,7 +794,7 @@ const UnifiedToolbar = ({ editor }) => {
               return (
                 <button
                   key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
+                  onClick={() => handleTabClick(tab.id)}
                   className={`
                     px-3 py-1 rounded-md
                     text-[11px] font-semibold
@@ -774,7 +823,11 @@ const UnifiedToolbar = ({ editor }) => {
         </div>
 
         {/* Tab content */}
-        <div className="px-3 py-1.5 overflow-visible flex items-start">
+        <div className={`
+          px-3 py-1.5 overflow-visible flex items-start
+          transition-all duration-300
+          ${isChatActive && !isExpanded ? 'opacity-0 -translate-y-2 pointer-events-none' : 'opacity-100 translate-y-0'}
+        `}>
           {activeTab === 'project' && renderProjectTab()}
           {activeTab === 'tools' && renderToolsTab()}
           {activeTab === 'editor' && renderEditorTab()}

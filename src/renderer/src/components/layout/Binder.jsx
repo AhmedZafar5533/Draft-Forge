@@ -322,10 +322,10 @@ const FileItemContent = React.memo(
 
         {/* Hover actions */}
         <div className="
-          flex items-center gap-0
+          flex items-center gap-0.5
           opacity-0 group-hover/item:opacity-100
           transition-opacity duration-100
-          ml-1
+          ml-auto
         ">
           {isFolder && (
             <>
@@ -333,14 +333,14 @@ const FileItemContent = React.memo(
                 onClick={(e) => { e.stopPropagation(); onAddFolder?.(item.id) }}
                 onMouseDown={(e) => e.stopPropagation()}
                 tooltip="New Folder"
-                icon={FolderPlus}
+                icon={Plus}
                 colorClass="hover:!text-amber-500 dark:hover:!text-amber-400 hover:!bg-amber-50 dark:hover:!bg-amber-900/30"
               />
               <ActionButton
                 onClick={(e) => { e.stopPropagation(); onAddFile?.(item.id) }}
                 onMouseDown={(e) => e.stopPropagation()}
                 tooltip="New File"
-                icon={FilePlus}
+                icon={Plus}
                 colorClass="hover:!text-emerald-500 dark:hover:!text-emerald-400 hover:!bg-emerald-50 dark:hover:!bg-emerald-900/30"
               />
             </>
@@ -351,7 +351,7 @@ const FileItemContent = React.memo(
               onClick={(e) => { e.stopPropagation(); onAddNote?.(item.id) }}
               onMouseDown={(e) => e.stopPropagation()}
               tooltip="Add Note"
-              icon={StickyNote}
+              icon={Plus}
               colorClass="hover:!text-violet-500 dark:hover:!text-violet-400 hover:!bg-violet-50 dark:hover:!bg-violet-900/30"
             />
           )}
@@ -580,21 +580,22 @@ const ConnectedProjectRoot = ({
         </span>
 
         <div className="
-          flex items-center gap-0
+          flex items-center gap-0.5
           opacity-0 group-hover/root:opacity-100
           transition-opacity duration-100
+          ml-auto
         ">
           <ActionButton
             onClick={(e) => { e.stopPropagation(); handleCreateClick(id, 'folder') }}
             tooltip="New Folder"
-            icon={FolderPlus}
+            icon={Plus}
             size={13}
             colorClass="hover:!text-amber-500 dark:hover:!text-amber-400 hover:!bg-amber-50 dark:hover:!bg-amber-900/30"
           />
           <ActionButton
             onClick={(e) => { e.stopPropagation(); handleCreateClick(id, 'file') }}
             tooltip="New File"
-            icon={FilePlus}
+            icon={Plus}
             size={13}
             colorClass="hover:!text-emerald-500 dark:hover:!text-emerald-400 hover:!bg-emerald-50 dark:hover:!bg-emerald-900/30"
           />

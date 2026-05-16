@@ -162,6 +162,13 @@ const api = {
       ipcRenderer.invoke('characters:getForProject', { projectId })
   },
 
+  // AI Chat Persistence
+  chat: {
+    saveSession: (session) => ipcRenderer.invoke('chat:saveSession', { session }),
+    getSessions: () => ipcRenderer.invoke('chat:getSessions'),
+    deleteSession: (sessionId) => ipcRenderer.invoke('chat:deleteSession', { sessionId })
+  },
+
   window: {
     minimize: () => ipcRenderer.send('window:minimize'),
     maximize: () => ipcRenderer.send('window:maximize'),
