@@ -31,9 +31,11 @@ import { useStore } from './store/store'
 import { useProjectStore } from './store/projectStore'
 const FileSearchModal = lazy(() => import('./components/modals/FileSearchModal'))
 const KeyboardShortcutsModal = lazy(() => import('./components/modals/KeyboardShortcutsModal'))
+const DatabaseExplorerModal = lazy(() => import('./components/modals/DatabaseExplorerModal'))
 
 const App = () => {
   const isResizingApp = useRef(false) // Ref for resizing splitter
+  const [isDbExplorerOpen, setIsDbExplorerOpen] = useState(false)
 
 
 
@@ -78,7 +80,7 @@ const App = () => {
 
   const isChatActive = activeTabId === 'ai-chat'
 
-  const { isProjectLoaded, currentProject, openProjectWithDialog, createProject, syncManifest } = useProjectStore()
+  const { isProjectLoaded, currentProject, openProjectWithDialog, createProject, syncManifest, closeProject } = useProjectStore()
 
   // Load chat sessions and sync manifest on mount
   useEffect(() => {
@@ -158,10 +160,26 @@ const App = () => {
         e.preventDefault()
         toggleChat()
       }
+
+      // Open Database Explorer: Ctrl+Alt+D (KeyD)
+      if (isCtrl && e.altKey && code === 'KeyD') {
+        e.preventDefault()
+        setIsDbExplorerOpen(prev => !prev)
+      }
+
+      // Close Project / Return to Welcome Screen: Ctrl+Shift+W (KeyW)
+      if (isCtrl && isShift && code === 'KeyW') {
+        e.preventDefault()
+        closeProject().then((result) => {
+          if (result && result.success) {
+            useStore.getState().addNotification('success', 'Project closed')
+          }
+        })
+      }
     }
     window.addEventListener('keydown', handleKeyDown, true) // Capture phase
     return () => window.removeEventListener('keydown', handleKeyDown, true)
-  }, [toggleFileSearch, openCreateProjectModal, openProjectWithDialog, toggleFocusMode, toggleTypewriterMode, toggleBinder, toggleSearchSidebar, toggleOutlineSidebar, toggleChat])
+  }, [toggleFileSearch, openCreateProjectModal, openProjectWithDialog, toggleFocusMode, toggleTypewriterMode, toggleBinder, toggleSearchSidebar, toggleOutlineSidebar, toggleChat, closeProject])
 
   // Editor references for toolbar
   const [leftEditor, setLeftEditor] = useState(null)
@@ -185,6 +203,13 @@ const App = () => {
     window.api.auth.status().then((status) => {
       useStore.getState().setIsAuth(status)
     })
+  }, [])
+
+  // Listen for custom database explorer toggle event
+  useEffect(() => {
+    const handleToggleDb = () => setIsDbExplorerOpen(prev => !prev)
+    window.addEventListener('toggle-db-explorer', handleToggleDb)
+    return () => window.removeEventListener('toggle-db-explorer', handleToggleDb)
   }, [])
 
   // Apply theme class + data attribute
@@ -390,6 +415,7 @@ const App = () => {
         <Suspense fallback={null}>
           <FileSearchModal />
           <KeyboardShortcutsModal />
+          <DatabaseExplorerModal isOpen={isDbExplorerOpen} onClose={() => setIsDbExplorerOpen(false)} />
         </Suspense>
       </div>
     </div>

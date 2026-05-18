@@ -22,7 +22,8 @@ import {
   Check,
   CloudOff,
   RefreshCw,
-  AlertCircle
+  AlertCircle,
+  Database
 } from 'lucide-react'
 import {
   DndContext,
@@ -781,6 +782,15 @@ const BinderFooter = React.memo(() => {
             </>
           )}
         </div>
+
+        {/* Development Database Explorer Trigger */}
+        <button
+          onClick={() => window.dispatchEvent(new CustomEvent('toggle-db-explorer'))}
+          title="Open Database Explorer (Ctrl+Alt+D)"
+          className="p-1 rounded text-stone-400 hover:text-[var(--accent)] hover:bg-[var(--surface-3)] transition-all cursor-pointer flex items-center justify-center"
+        >
+          <Database size={11} />
+        </button>
       </div>
     </div>
   )

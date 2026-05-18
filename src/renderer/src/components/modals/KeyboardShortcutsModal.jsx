@@ -7,6 +7,7 @@ const SHORTCUTS = {
         { keys: ['Ctrl', 'P'], description: 'Quick Open File' },
         { keys: ['Ctrl', 'Shift', 'N'], description: 'New Project' },
         { keys: ['Ctrl', 'Shift', 'O'], description: 'Open Project' },
+        { keys: ['Ctrl', 'Shift', 'W'], description: 'Close Project / Welcome Screen' },
         { keys: ['Ctrl', 'S'], description: 'Save' },
     ],
     'Editor': [

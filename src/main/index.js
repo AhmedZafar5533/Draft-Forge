@@ -15,7 +15,8 @@ import {
   getCharactersWithMentions,
   saveChatSession,
   getChatSessions,
-  deleteChatSession
+  deleteChatSession,
+  runRawQuery
 } from './services/database.js'
 import * as fileManager from './services/fileManager.js'
 import { startWatcher, stopWatcher } from './services/watcherService.js'
@@ -1029,6 +1030,16 @@ function registerIPCHandlers() {
     } catch (err) {
       console.error('[IPC] characters:getForProject error:', err)
       return []
+    }
+  })
+
+  // Development Database Query Runner
+  safeHandle('debug:dbQuery', async (event, { sql }) => {
+    try {
+      return runRawQuery(sql)
+    } catch (err) {
+      console.error('[IPC] debug:dbQuery error:', err)
+      return { success: false, error: err.message }
     }
   })
 

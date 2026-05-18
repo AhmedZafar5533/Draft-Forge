@@ -184,7 +184,8 @@ const api = {
   },
   // Debug operations
   debug: {
-    log: (message) => ipcRenderer.invoke('debug:log', message)
+    log: (message) => ipcRenderer.invoke('debug:log', message),
+    dbQuery: (sql) => ipcRenderer.invoke('debug:dbQuery', { sql })
   }
 
 }

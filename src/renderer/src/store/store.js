@@ -60,16 +60,8 @@ export const useStore = create(
 
       // ── Chatbot Window ────────────────────────────────────────
       isChatOpen: false,
-      activeChatId: 'default',
-      chatSessions: {
-        'default': {
-          id: 'default',
-          title: 'New Conversation',
-          messages: [
-            { id: 'welcome', role: 'assistant', content: "Hello! I'm your writing assistant. How can I help you today?", timestamp: Date.now() }
-          ]
-        }
-      },
+      activeChatId: 'new',
+      chatSessions: {},
 
       lastSidebarState: { isBinderOpen: true, isBibleOpen: true }, // For restoring state
       isPrivacyActive: true,
@@ -324,12 +316,16 @@ export const useStore = create(
       },
 
       createNewChat: () => {
+        set({ activeChatId: 'new' })
+      },
+
+      initNewChatSession: () => {
         const id = crypto.randomUUID()
         const newSession = {
           id,
           title: 'New Conversation',
-          project_id: get().currentProjectPath, // Track which project this chat belongs to
-          messages: [] // Start empty
+          project_id: get().currentProjectPath,
+          messages: []
         }
         
         set((state) => ({
@@ -339,9 +335,7 @@ export const useStore = create(
             [id]: newSession
           }
         }))
-
-        // We don't save to DB immediately anymore. 
-        // Persistence happens after the first message is sent.
+        return id
       },
 
       deleteChatSession: (id) => {
@@ -358,13 +352,7 @@ export const useStore = create(
           window.api.chat.deleteSession(id)
         }
 
-        // If no sessions left, create one
-        if (!newActive) {
-          get().createNewChat()
-          return
-        }
-
-        set({ chatSessions: newSessions, activeChatId: newActive })
+        set({ chatSessions: newSessions, activeChatId: newActive || 'new' })
       },
 
       loadChatSessions: async () => {
@@ -591,20 +579,7 @@ export const useStore = create(
               openTabs: isAlreadyOpen ? state.openTabs : [...state.openTabs, id],
               activeTabId: id,
               selectedItemId: id,
-              // If in split view, update the active pane
-              splitTabs: state.isSplitView
-                ? { ...state.splitTabs, [state.activeSplitPane]: id }
-                : state.splitTabs
-            }
-          }
-
-          // Handle special AI chat tab
-          if (id === 'ai-chat') {
-            const isAlreadyOpen = state.openTabs.includes(id)
-            return {
-              openTabs: isAlreadyOpen ? state.openTabs : [...state.openTabs, id],
-              activeTabId: id,
-              selectedItemId: id,
+              activeChatId: isAlreadyOpen ? state.activeChatId : 'new',
               // If in split view, update the active pane
               splitTabs: state.isSplitView
                 ? { ...state.splitTabs, [state.activeSplitPane]: id }

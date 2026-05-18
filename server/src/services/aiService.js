@@ -7,6 +7,7 @@ const openai = new OpenAI({
 
 class AIService {
   async getChatStream(messages) {
+    console.log(messages)
     return await openai.chat.completions.create({
       model: 'deepseek-v4-flash',
       messages: messages,

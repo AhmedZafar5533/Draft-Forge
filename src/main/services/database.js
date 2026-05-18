@@ -398,6 +398,32 @@ export const deleteChatSession = (sessionId) => {
   }
 }
 
+// Run raw query (DEVELOPMENT ONLY)
+export const runRawQuery = (sql) => {
+  if (!db) return { success: false, error: 'Database not initialized' }
+  try {
+    const result = db.exec(sql)
+    if (result.length === 0) {
+      return { success: true, columns: [], rows: [] }
+    }
+    const columns = result[0].columns
+    const values = result[0].values
+    
+    const rows = values.map(row => {
+      const obj = {}
+      columns.forEach((col, i) => {
+        obj[col] = row[i]
+      })
+      return obj
+    })
+    
+    return { success: true, columns, rows }
+  } catch (error) {
+    console.error('[Database] Raw query error:', error)
+    return { success: false, error: error.message }
+  }
+}
+
 export default {
   initDatabase,
   getRecentProjects,
@@ -408,5 +434,6 @@ export default {
   getCharactersWithMentions,
   saveChatSession,
   getChatSessions,
-  deleteChatSession
+  deleteChatSession,
+  runRawQuery
 }

@@ -203,10 +203,35 @@ export const useProjectStore = create(
                 manifest: result.manifest
               }
             }))
+            return result
           }
-          return result
+
+          // If the main process does not have a project loaded, but the renderer
+          // thinks there is a loaded project, attempt to auto-reopen it!
+          const currentProj = get().currentProject
+          if (currentProj && currentProj.path) {
+            console.log('[ProjectStore] Main process has no active project. Attempting to auto-reopen last project:', currentProj.path)
+            const openResult = await get().openProject(currentProj.path)
+            if (openResult.success) {
+              console.log('[ProjectStore] Successfully auto-reopened project:', currentProj.path)
+              return openResult
+            }
+          }
+
+          // If there's no persisted path or auto-reopening failed, fall back to Welcome Screen
+          console.warn('[ProjectStore] Failed to sync or auto-open project. Resetting state to show Welcome Screen.')
+          set({
+            currentProject: null,
+            isProjectLoaded: false
+          })
+          return { success: false, error: 'Project not loaded in main process' }
         } catch (error) {
           console.error('Failed to sync manifest:', error)
+          set({
+            currentProject: null,
+            isProjectLoaded: false,
+            error: error.message
+          })
           return { success: false, error: error.message }
         }
       },

@@ -304,7 +304,8 @@ const UnifiedToolbar = ({ editor }) => {
     createProject: createNewProject,
     openProjectWithDialog,
     isProjectLoaded,
-    currentProject
+    currentProject,
+    closeProject
   } = useProjectStore()
 
   /* Throttled editor state sync */
@@ -468,6 +469,22 @@ const UnifiedToolbar = ({ editor }) => {
           }}
           title="Save"
         />
+        {isProjectLoaded && (
+          <IconButton
+            icon={LogOut}
+            onClick={async () => {
+              const result = await closeProject()
+              if (result && !result.success) {
+                useStore.getState().addNotification('error', `Close failed: ${result.error}`)
+              } else {
+                useStore.getState().addNotification('success', 'Project closed')
+              }
+            }}
+            title="Close Project"
+            desc="Ctrl+Shift+W"
+            danger
+          />
+        )}
       </ToolGroup>
 
       <ToolGroup>
