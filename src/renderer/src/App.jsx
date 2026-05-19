@@ -29,6 +29,7 @@ import TitleBar from './components/TitleBar'
 import LoadingSkeleton from './components/ui/LoadingSkeleton'
 import { useStore } from './store/store'
 import { useProjectStore } from './store/projectStore'
+import { useAIStore } from './store/aiStore'
 const FileSearchModal = lazy(() => import('./components/modals/FileSearchModal'))
 const KeyboardShortcutsModal = lazy(() => import('./components/modals/KeyboardShortcutsModal'))
 const DatabaseExplorerModal = lazy(() => import('./components/modals/DatabaseExplorerModal'))
@@ -72,11 +73,12 @@ const App = () => {
     openCreateProjectModal,
     closeCreateProjectModal,
     isCreateProjectModalOpen,
-    isWorldMapOpen,
-    isChatOpen,
+  } = useStore()
+
+  const {
     toggleChat,
     loadChatSessions
-  } = useStore()
+  } = useAIStore()
 
   const isChatActive = activeTabId === 'ai-chat'
 
@@ -273,7 +275,6 @@ const App = () => {
           />
           <DeleteConfirmationModal />
           <ThemeModal />
-          {isWorldMapOpen && <WorldMapModal />}
         </Suspense>
 
         {/* Overlay for sidebars in compact/split view */}
@@ -284,10 +285,10 @@ const App = () => {
           />
         )}
 
-        {isChatActive ? null : <Binder />}
+        {(!isChatActive || isSplitView) ? <Binder /> : null}
 
         {/* Main Content Area */}
-        <main className={`flex-1 flex flex-col relative min-w-0 bg-[var(--color-notion-bg)] dark:bg-[var(--color-notion-dark-bg)] shadow-xl shadow-gray-200/50 dark:shadow-black/30 z-10 ${!isChatActive ? 'border-x' : ''} border-[var(--color-notion-border)] dark:border-[var(--color-notion-dark-border)] transition-all duration-300 ease-out`}>
+        <main className={`flex-1 flex flex-col relative min-w-0 bg-[var(--color-notion-bg)] dark:bg-[var(--color-notion-dark-bg)] shadow-xl shadow-gray-200/50 dark:shadow-black/30 z-10 ${(!isChatActive || isSplitView) ? 'border-x' : ''} border-[var(--color-notion-border)] dark:border-[var(--color-notion-dark-border)] transition-all duration-300 ease-out`}>
           <Suspense
             fallback={<LoadingSkeleton />}
           >
@@ -326,7 +327,7 @@ const App = () => {
                 style={isSplitView ? { width: `${splitPaneRatio}%` } : {}}
                 onClick={() => isSplitView && setActiveSplitPane('left')}
               >
-                <TabBar pane={isSplitView ? 'left' : null} />
+                {openTabs.length > 0 && <TabBar pane={isSplitView ? 'left' : null} />}
                 
                 {openTabs.length === 0 && (
                   <EditorPane
@@ -369,7 +370,7 @@ const App = () => {
                   style={{ width: `${100 - splitPaneRatio}%` }}
                   onClick={() => setActiveSplitPane('right')}
                 >
-                  <TabBar pane="right" />
+                  {openTabs.length > 0 && <TabBar pane="right" />}
                   
                   {openTabs.length === 0 && (
                     <EditorPane

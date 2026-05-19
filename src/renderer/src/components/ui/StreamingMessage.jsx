@@ -13,9 +13,183 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter'
 import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism'
-import { Copy, Check, User, Sparkles } from 'lucide-react'
+import { Copy, Check, User, Sparkles, BookOpen, ChevronDown, Lock, Compass, Archive } from 'lucide-react'
+import { useAIStore } from '../../store/aiStore'
+import BibleUpdateSummary from './BibleUpdateSummary'
+
+/* ─── Parsing Helpers ──────────────────────────────────────────────────────── */
+
+function cleanMessageContent(content) {
+  if (!content) return { text: '', snapshot: null }
+
+  const startIdx = content.indexOf('┌')
+  if (startIdx === -1) {
+    return { text: content, snapshot: null }
+  }
+
+  const textBefore = content.substring(0, startIdx).trim()
+  const boxText = content.substring(startIdx)
+
+  const endIdx = boxText.indexOf('┘')
+  if (endIdx === -1) {
+    // Box is currently streaming/incomplete, just return the text before it
+    return { text: textBefore, snapshot: null }
+  }
+
+  const completeBox = boxText.substring(0, endIdx + 1)
+  const textAfter = boxText.substring(endIdx + 1).trim()
+  const cleanText = (textBefore + '\n' + textAfter).trim()
+
+  const lines = completeBox
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l.startsWith('│'))
+    .map((l) => l.replace(/^│|│$/g, '').trim())
+
+  let currentSection = null
+  const sections = {
+    locked: [],
+    exploring: [],
+    setAside: []
+  }
+
+  for (const line of lines) {
+    if (line.includes('🔒 LOCKED')) {
+      currentSection = 'locked'
+      continue
+    } else if (line.includes('🧪 EXPLORING')) {
+      currentSection = 'exploring'
+      continue
+    } else if (line.includes('💭 SET ASIDE')) {
+      currentSection = 'setAside'
+      continue
+    }
+
+    if (currentSection && line) {
+      const lower = line.toLowerCase()
+      if (
+        lower === 'nothing locked yet' ||
+        lower === 'nothing active yet' ||
+        lower === 'nothing set aside yet'
+      ) {
+        continue
+      }
+      sections[currentSection].push(line)
+    }
+  }
+
+  const hasData =
+    sections.locked.length > 0 ||
+    sections.exploring.length > 0 ||
+    sections.setAside.length > 0
+
+  return {
+    text: cleanText,
+    snapshot: hasData ? sections : null
+  }
+}
+
+/* ─── Status Snapshot Card ─────────────────────────────────────────────────── */
+
+const StatusSnapshotCard = memo(({ snapshot }) => {
+  const [isOpen, setIsOpen] = useState(false)
+
+  if (!snapshot) return null
+
+  const totalItems =
+    snapshot.locked.length + snapshot.exploring.length + snapshot.setAside.length
+  if (totalItems === 0) return null
+
+  return (
+    <div className="mt-3 border border-[var(--border)] rounded-xl bg-[var(--surface-2)]/60 dark:bg-neutral-900/10 overflow-hidden max-w-md transition-all duration-200 shadow-sm hover:shadow-md">
+      <button
+        onClick={() => setIsOpen(!isOpen)}
+        className="w-full flex items-center justify-between px-3.5 py-2.5 text-left text-xs font-semibold text-[var(--text)] hover:bg-[var(--surface-3)]/40 dark:hover:bg-neutral-800/20 transition-all select-none cursor-pointer outline-none"
+      >
+        <span className="flex items-center gap-2 font-sans tracking-wide">
+          <span className="flex h-1.5 w-1.5 relative">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
+            <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-blue-500"></span>
+          </span>
+          <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">
+            Story Sandbox Snapshot
+          </span>
+          <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-[var(--surface-3)] dark:bg-neutral-800 text-[var(--muted)]">
+            {totalItems} {totalItems === 1 ? 'item' : 'items'}
+          </span>
+        </span>
+        <ChevronDown
+          size={13}
+          className={`text-[var(--muted)] transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+        />
+      </button>
+
+      {isOpen && (
+        <div className="px-3.5 pb-4 pt-1.5 border-t border-[var(--border)]/40 dark:border-neutral-800/40 bg-[var(--surface-1)]/40 dark:bg-neutral-950/5 space-y-3.5 animate-in fade-in duration-200">
+          
+          {/* Locked */}
+          {snapshot.locked.length > 0 && (
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+                <Lock size={11} className="stroke-[2.5]" />
+                <span className="text-[9.5px] font-bold uppercase tracking-widest">Locked Canon (Story Bible)</span>
+              </div>
+              <div className="grid gap-1 pl-4.5">
+                {snapshot.locked.map((item, i) => (
+                  <div key={i} className="flex items-start gap-1.5 text-[11.5px] text-[var(--text)] leading-relaxed">
+                    <span className="text-emerald-500/80 mt-1.5 shrink-0 h-1 w-1 rounded-full bg-emerald-500"></span>
+                    <span>{item}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Exploring */}
+          {snapshot.exploring.length > 0 && (
+            <div className="space-y-1.5 pt-1 border-t border-[var(--border)]/20 dark:border-neutral-800/10">
+              <div className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400">
+                <Compass size={11} className="stroke-[2.5]" />
+                <span className="text-[9.5px] font-bold uppercase tracking-widest">Active Explorations (Draft)</span>
+              </div>
+              <div className="grid gap-1 pl-4.5">
+                {snapshot.exploring.map((item, i) => (
+                  <div key={i} className="flex items-start gap-1.5 text-[11.5px] text-[var(--text)] leading-relaxed">
+                    <span className="text-blue-500/80 mt-1.5 shrink-0 h-1 w-1 rounded-full bg-blue-500"></span>
+                    <span>{item}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Set Aside */}
+          {snapshot.setAside.length > 0 && (
+            <div className="space-y-1.5 pt-1.5 border-t border-[var(--border)]/20 dark:border-neutral-800/10">
+              <div className="flex items-center gap-1.5 text-neutral-500 dark:text-neutral-400">
+                <Archive size={11} className="stroke-[2]" />
+                <span className="text-[9.5px] font-bold uppercase tracking-widest">Set Aside (Archive)</span>
+              </div>
+              <div className="grid gap-1 pl-4.5">
+                {snapshot.setAside.map((item, i) => (
+                  <div key={i} className="flex items-start gap-1.5 text-[11.5px] text-[var(--muted)] leading-relaxed">
+                    <span className="text-neutral-400/80 mt-1.5 shrink-0 h-1 w-1 rounded-full bg-neutral-400"></span>
+                    <span className="italic">{item}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+})
+
+StatusSnapshotCard.displayName = 'StatusSnapshotCard'
 
 /* ─── Styles ──────────────────────────────────────────────────────────────── */
+
 const CSS = `
   @keyframes cursorPulse {
     0%, 100% { opacity: 1; }
@@ -125,30 +299,54 @@ const SettledMarkdown = memo(({ content }) => (
 ))
 
 /* ─── Typing Dots ─────────────────────────────────────────────────────────── */
-const TypingDots = () => (
-    <div className="flex gap-1 items-center h-4">
-        {[0, 150, 300].map(d => (
-            <div
-                key={d}
-                className="w-1.5 h-1.5 rounded-full bg-[var(--muted)]"
-                style={{
-                    animation: 'bounce 1s ease-in-out infinite',
-                    animationDelay: `${d}ms`,
-                }}
-            />
-        ))}
-    </div>
-)
+const STATUS_LABELS = {
+    connecting:        'Connecting to assistant...',
+    routing:           'Routing your message...',
+    building_context:  'Building context...',
+    reasoning:         'Analyzing memory & creative context...',
+    streaming:         'Drafting response...',
+}
+
+const TypingDots = ({ status }) => {
+    const statusText = STATUS_LABELS[status] || 'Connecting to assistant...'
+
+    return (
+        <div className="flex flex-col gap-2 py-1 select-none animate-in fade-in duration-200">
+            <div className="flex gap-1 items-center h-3">
+                {[0, 150, 300].map(d => (
+                    <div
+                        key={d}
+                        className="w-1.5 h-1.5 rounded-full bg-[var(--muted)] opacity-60"
+                        style={{
+                            animation: 'bounce 1s ease-in-out infinite',
+                            animationDelay: `${d}ms`,
+                        }}
+                    />
+                ))}
+            </div>
+            <span className="text-[11px] font-medium text-[var(--muted)] tracking-wide animate-pulse">
+                {statusText}
+            </span>
+        </div>
+    )
+}
 
 /* ─── AssistantBubbleContent ──────────────────────────────────────────────── */
 const AssistantBubbleContent = memo(({ msg, isGenerating, sessionId }) => {
+    const activeStatus = useAIStore(state => state.activeStatus)
+
     if (isGenerating && !msg.content) {
-        return <TypingDots />
+        return <TypingDots status={activeStatus} />
     }
 
+    const { text, snapshot } = cleanMessageContent(msg.content)
+
     return (
-        <div className={isGenerating ? 'streaming-markdown' : 'settled-markdown'}>
-            <SettledMarkdown content={msg.content} />
+        <div className="flex flex-col gap-1.5">
+            <div className={isGenerating ? 'streaming-markdown' : 'settled-markdown'}>
+                <SettledMarkdown content={text} />
+            </div>
+            {snapshot && <StatusSnapshotCard snapshot={snapshot} />}
         </div>
     )
 })
@@ -185,8 +383,23 @@ CopyButton.displayName = 'CopyButton'
 export const StreamingBubble = memo(({ msg, isGenerating, sessionId }) => {
     ensureCSS()
 
-    const isUser = msg.role === 'user'
+    const isUser      = msg.role === 'user'
     const isAssistant = msg.role === 'assistant'
+    const isBibleUpdate = msg.role === 'system' && msg.type === 'bible_update'
+
+    // ── Bible update card ───────────────────────────────────────────────────
+    if (isBibleUpdate) {
+        return (
+            <div className="flex gap-3 msg-enter">
+                <div className="shrink-0 w-6 h-6 rounded-md border border-amber-200/60 dark:border-amber-800/30 bg-amber-50 dark:bg-amber-950/20 flex items-center justify-center mt-0.5">
+                    <BookOpen size={11} className="text-amber-500" />
+                </div>
+                <div className="flex-1 min-w-0">
+                    <BibleUpdateSummary patch={msg.patch} extractedIdea={msg.extractedIdea} />
+                </div>
+            </div>
+        )
+    }
 
     if (isUser) {
         // Parse and clean up attached file content from user display if present
@@ -244,7 +457,7 @@ export const StreamingBubble = memo(({ msg, isGenerating, sessionId }) => {
                         {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                     </span>
                     {!isGenerating && msg.content && (
-                        <CopyButton text={msg.content} />
+                        <CopyButton text={cleanMessageContent(msg.content).text} />
                     )}
                 </div>
             </div>

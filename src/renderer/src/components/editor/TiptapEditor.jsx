@@ -26,6 +26,38 @@ function extractTextFromContent(node) {
     return SPELL_TEXTBLOCKS.has(node.type) ? children.join('') : children.join('\n')
 }
 
+// Fast calculation of plain text length without building massive strings
+function getPlainTextLength(doc, blockSeparatorLength = 1) {
+    let length = 0;
+    let isFirstBlock = true;
+    doc.descendants((node) => {
+        if (node.isBlock && node.isTextblock) {
+            if (!isFirstBlock) length += blockSeparatorLength;
+            isFirstBlock = false;
+        } else if (node.isText) {
+            length += node.text.length;
+        } else if (node.type.name === 'hardBreak') {
+            length += 1;
+        }
+        return node.isBlock && !node.isTextblock;
+    });
+    return length;
+}
+
+// Fast calculation of meaningful character count without building massive strings
+function getDocumentMetrics(doc) {
+    let charCount = 0;
+    let isEmpty = true;
+    doc.descendants((node) => {
+        if (node.isText) {
+            const text = node.text;
+            if (isEmpty && text.trim().length > 0) isEmpty = false;
+            charCount += text.replace(/\s/g, '').length;
+        }
+    });
+    return { charCount, isEmpty };
+}
+
 const TiptapEditor = ({
     fileId,
     isActive = true,
@@ -131,8 +163,14 @@ const TiptapEditor = ({
     const [showReentry, setShowReentry] = useState(false)
 
     useEffect(() => {
-        // Show ReentryCard only if data exists, applies to this file, and hasn't been dismissed
-        if (!isSessionLoading && sessionData && sessionData.docId === fileId && !isDismissed) {
+        // Show ReentryCard only if data exists, applies to this file, added words > 0, and hasn't been dismissed
+        if (
+            !isSessionLoading &&
+            sessionData &&
+            sessionData.docId === fileId &&
+            sessionData.sessionWordCount > 0 &&
+            !isDismissed
+        ) {
             setShowReentry(true)
         } else {
             setShowReentry(false)
@@ -298,16 +336,22 @@ const TiptapEditor = ({
                     // console.error('Session save failed:', err)
                 }
             }
-        }, 1000)
+        }, 2500)
     }, [fileId, editor, updateItemContent])
 
     const updateWordCount = useCallback(({ skipStats = false } = {}) => {
         if (!editor || !fileId) return
-        const text = editor.getText()
-        const words = text
-            .trim()
-            .split(/\s+/)
-            .filter((w) => w.length > 0).length
+        
+        let words = 0;
+        editor.state.doc.descendants((node) => {
+            if (node.isText) {
+                const text = node.text.trim();
+                if (text) {
+                    const match = text.match(/\S+/g);
+                    if (match) words += match.length;
+                }
+            }
+        });
             
         if (lastWordCountRef.current !== null && words !== lastWordCountRef.current) {
             const delta = words - lastWordCountRef.current
@@ -373,9 +417,21 @@ const TiptapEditor = ({
     // one '\n' per preceding textblock boundary).
     const incrementalSpellCheckRef = useRef(null)
 
-    const incrementalSpellCheck = useCallback(() => {
+    const incrementalSpellCheck = useCallback((transaction) => {
         if (!fileId || !isActive || !editor) return
         if (incrementalSpellCheckRef.current) clearTimeout(incrementalSpellCheckRef.current)
+
+        let changedPos = null
+        if (transaction && transaction.steps) {
+            transaction.steps.forEach(step => {
+                const map = step.getMap()
+                if (map && typeof map.forEach === 'function') {
+                    map.forEach((oldStart, oldEnd, newStart, newEnd) => {
+                        if (changedPos === null) changedPos = newStart
+                    })
+                }
+            })
+        }
 
         incrementalSpellCheckRef.current = setTimeout(() => {
             if (editor.isDestroyed) return
@@ -391,34 +447,79 @@ const TiptapEditor = ({
                 return
             }
 
-            // Find the textblock containing the current selection anchor.
-            const $anchor = state.selection.$anchor
-            const changedNode = $anchor.parent  // the textblock node
-            if (!changedNode.isTextblock) return
+            let changedNode = null
+            if (changedPos !== null && changedPos <= doc.content.size) {
+                try {
+                    const resolved = doc.resolve(changedPos)
+                    for (let d = resolved.depth; d >= 0; d--) {
+                        const parentNode = resolved.node(d)
+                        if (parentNode.isTextblock) {
+                            changedNode = parentNode
+                            break
+                        }
+                    }
+                } catch (e) {
+                    console.warn('[SpellCheck] Failed to resolve changed pos:', e)
+                }
+            }
+
+            // Fallback to current selection anchor
+            if (!changedNode) {
+                const $anchor = state.selection.$anchor
+                changedNode = $anchor.parent
+            }
+
+            if (!changedNode || !changedNode.isTextblock) return
 
             // Walk the document to compute the plain-text offset of this node.
-            // Each textblock contributes its text + '\n' (the separator used by
-            // buildOffsetMap and the spell-check worker).
+            // Matches buildOffsetMap's traversal logic exactly character-for-character
+            // to ensure paragraphOffset aligns perfectly with the worker's document state.
             let paragraphOffset = 0
             let found = false
-            doc.descendants((node, _pos) => {
-                if (found) return false           // stop early
-                if (!node.isTextblock) return      // skip non-textblock containers
-                if (node === changedNode) {
-                    found = true
+            let isFirstBlock = true
+            
+            doc.descendants((node, pmPos) => {
+                if (found) return false
+                if (node.isBlock && node.isTextblock) {
+                    if (node === changedNode) {
+                        found = true
+                        return false
+                    }
+                    if (!isFirstBlock) {
+                        paragraphOffset += 1 // for '\n'
+                    }
+                    isFirstBlock = false
+                    return true
+                }
+                if (node.isText) {
+                    paragraphOffset += node.text.length
                     return false
                 }
-                paragraphOffset += node.textContent.length + 1  // +1 for '\n'
+                if (node.type.name === 'hardBreak') {
+                    paragraphOffset += 1
+                    return false
+                }
+                if (node.isBlock && !node.isTextblock) {
+                    return true
+                }
+                return false
             })
 
-            const paragraphText = changedNode.textContent
-            const { text: fullText } = buildOffsetMap(doc, '\n')
+            const paragraphTextParts = []
+            changedNode.descendants((child) => {
+                if (child.isText) {
+                    paragraphTextParts.push(child.text)
+                } else if (child.type.name === 'hardBreak') {
+                    paragraphTextParts.push('\n')
+                }
+            })
+            const paragraphText = paragraphTextParts.join('')
 
             spellCheckService.updateParagraph(
                 fileId,
                 paragraphText,
                 paragraphOffset,
-                fullText.length
+                getPlainTextLength(doc, 1)
             )
         }, 600) // shorter than full-doc debounce — only one paragraph to process
     }, [fileId, isActive, editor])
@@ -599,13 +700,13 @@ const TiptapEditor = ({
 
             saveContent()
             // debouncedUpdateWordCount() - Moved after undo/redo detection
-            incrementalSpellCheck()
+            incrementalSpellCheck(transaction)
 
             if (diffSaveTimeoutRef.current) clearTimeout(diffSaveTimeoutRef.current)
             diffSaveTimeoutRef.current = setTimeout(() => {
                 const content = editor.getJSON()
                 saveDiff(content)
-            }, 3000)
+            }, 10000)
 
             const currentSize = transaction.doc.content.size
 
@@ -619,11 +720,10 @@ const TiptapEditor = ({
             const isUndoRedo = historyPlugin && transaction?.getMeta(historyPlugin)
 
             if (isUndoRedo) {
-                const text = editor.getText()
-                const meaningfulText = text.replace(/\s/g, '')
+                const { charCount } = getDocumentMetrics(editor.state.doc)
                 lastSnapshotRef.current = {
                     time: Date.now(),
-                    charCount: meaningfulText.length,
+                    charCount: charCount,
                     docSize: currentSize
                 }
                 updateWordCount({ skipStats: true })
@@ -637,26 +737,25 @@ const TiptapEditor = ({
             const sizeDiff = Math.abs(currentSize - lastSnapshotRef.current.docSize)
 
             if (sizeDiff > 500) {
-                const text = editor.getText()
-                createSnapshotWrapper(null, text)
+                const metrics = getDocumentMetrics(editor.state.doc)
+                createSnapshotWrapper(null, metrics)
                 return
             }
 
             if (timeSinceSnap > 300000) {
-                const text = editor.getText()
-                createSnapshotWrapper(null, text)
+                const metrics = getDocumentMetrics(editor.state.doc)
+                createSnapshotWrapper(null, metrics)
                 return
             }
 
             if (idleTimeoutRef.current) clearTimeout(idleTimeoutRef.current)
             idleTimeoutRef.current = setTimeout(() => {
-                const currentText = editor.getText()
-                const meaningfulCurrent = currentText.replace(/\s/g, '').length
+                const { charCount } = getDocumentMetrics(editor.state.doc)
                 const charDiff = lastSnapshotRef.current.charCount > 0
-                    ? Math.abs(meaningfulCurrent - lastSnapshotRef.current.charCount)
+                    ? Math.abs(charCount - lastSnapshotRef.current.charCount)
                     : 51
                 if (charDiff > 50) {
-                    createSnapshotWrapper(null, currentText)
+                    createSnapshotWrapper(null, { charCount, isEmpty: charCount === 0 })
                 }
             }, 15000)
         },
@@ -665,24 +764,23 @@ const TiptapEditor = ({
 
     const isCreatingSnapshot = useRef(false)
 
-    const createSnapshotWrapper = async (contentOrNull, textContent = '') => {
+    const createSnapshotWrapper = async (contentOrNull, metrics = { charCount: 0, isEmpty: true }) => {
         if (isCreatingSnapshot.current) return
         const content = contentOrNull || editor?.getJSON()
         if (!content) return
 
-        const isEmpty =
-            textContent.trim().length === 0 &&
+        const isContentEmpty = metrics.isEmpty &&
             (!content?.content ||
                 content.content.length === 0 ||
                 (content.content.length === 1 && !content.content[0].content))
-        if (isEmpty) return
+        if (isContentEmpty) return
 
         isCreatingSnapshot.current = true
         try {
             await window.api.snapshot.create(fileId, content, null, false)
             lastSnapshotRef.current = {
                 time: Date.now(),
-                charCount: textContent.replace(/\s/g, '').length,
+                charCount: metrics.charCount,
                 docSize: editor.state.doc.content.size
             }
         } catch (e) {

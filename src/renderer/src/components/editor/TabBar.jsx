@@ -1,6 +1,6 @@
-import React from 'react'
-import { X, FileText, Columns, Sparkles } from 'lucide-react'
+import { X, FileText, Columns, Sparkles, Book } from 'lucide-react'
 import { useStore } from '../../store/store'
+import React from 'react'
 
 const TabBar = React.memo(({ pane = null }) => {
   const {
@@ -186,18 +186,51 @@ const TabBar = React.memo(({ pane = null }) => {
                 >
                   <Sparkles size={14} className="flex-shrink-0 text-indigo-500" />
                   <span className="truncate">AI Chat</span>
-                  {openTabs.length > 1 && (
-                    <span
-                      onClick={(e) => handleCloseTab(e, tabId)}
-                      className={`
-                        ml-auto p-0.5 rounded transition-colors
-                        ${isActive ? 'opacity-60 hover:opacity-100' : 'opacity-0 group-hover:opacity-60'}
-                      `}
-                      style={{ color: 'var(--color-notion-text)' }}
-                    >
-                      <X size={12} />
-                    </span>
-                  )}
+                  <span
+                    onClick={(e) => handleCloseTab(e, tabId)}
+                    className={`
+                      ml-auto p-0.5 rounded transition-colors
+                      ${isActive ? 'opacity-60 hover:opacity-100' : 'opacity-0 group-hover:opacity-60'}
+                    `}
+                    style={{ color: 'var(--color-notion-text)' }}
+                  >
+                    <X size={12} />
+                  </span>
+                </button>
+              )
+            }
+
+            if (tabId === 'ai-story-bible') {
+              const isActive = pane ? splitTabs[pane] === tabId : activeTabId === tabId
+              return (
+                <button
+                  key={tabId}
+                  onClick={() => handleTabClick(tabId)}
+                  onContextMenu={(e) => handleTabContextMenu(e, tabId)}
+                  className={`
+                    group flex items-center gap-1.5 px-3 py-1.5 rounded-t-md text-sm font-medium transition-all
+                    max-w-[160px] min-w-[80px] shrink-0 select-none border border-b-0
+                  `}
+                  style={{
+                    background: isActive ? 'var(--color-notion-bg)' : 'transparent',
+                    color: isActive ? 'var(--color-notion-text)' : 'var(--color-notion-text-dim)',
+                    borderColor: isActive ? 'var(--color-notion-border)' : 'transparent',
+                    marginBottom: '-1px',
+                    zIndex: isActive ? 10 : 0
+                  }}
+                >
+                  <Book size={14} className="flex-shrink-0 text-indigo-500" />
+                  <span className="truncate">Story Bible</span>
+                  <span
+                    onClick={(e) => handleCloseTab(e, tabId)}
+                    className={`
+                      ml-auto p-0.5 rounded transition-colors
+                      ${isActive ? 'opacity-60 hover:opacity-100' : 'opacity-0 group-hover:opacity-60'}
+                    `}
+                    style={{ color: 'var(--color-notion-text)' }}
+                  >
+                    <X size={12} />
+                  </span>
                 </button>
               )
             }
@@ -229,20 +262,18 @@ const TabBar = React.memo(({ pane = null }) => {
                 <FileText size={14} className="flex-shrink-0 opacity-60" />
                 <span className="truncate">{item.name}</span>
 
-                {openTabs.length > 1 && (
-                  <span
-                    onClick={(e) => handleCloseTab(e, tabId)}
-                    className={`
-                      ml-auto p-0.5 rounded transition-colors
-                      ${isActive ? 'opacity-60 hover:opacity-100' : 'opacity-0 group-hover:opacity-60'}
-                    `}
-                    style={{ color: 'var(--color-notion-text)' }}
-                    onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--color-notion-hover)'}
-                    onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
-                  >
-                    <X size={12} />
-                  </span>
-                )}
+                <span
+                  onClick={(e) => handleCloseTab(e, tabId)}
+                  className={`
+                    ml-auto p-0.5 rounded transition-colors
+                    ${isActive ? 'opacity-60 hover:opacity-100' : 'opacity-0 group-hover:opacity-60'}
+                  `}
+                  style={{ color: 'var(--color-notion-text)' }}
+                  onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--color-notion-hover)'}
+                  onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
+                >
+                  <X size={12} />
+                </span>
               </button>
             )
           })}

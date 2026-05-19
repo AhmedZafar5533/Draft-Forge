@@ -99,44 +99,72 @@ const getDiffsAfter = (snapshotDir, time) => {
  * Core: Ensure Initialized
  */
 const ensureInitialized = (projectPath, fileId) => {
-    if (memoryStore[fileId]) return memoryStore[fileId]
+    if (memoryStore[fileId]) {
+        memoryStore[fileId].lastAccessed = Date.now()
+        return memoryStore[fileId]
+    }
 
     const snapshotDir = getSnapshotDir(projectPath, fileId)
+    let storeEntry = null
+
     if (!existsSync(snapshotDir)) {
-        memoryStore[fileId] = { content: {}, lastVersionId: 0 }
-        return memoryStore[fileId]
-    }
+        storeEntry = { content: {}, lastVersionId: 0 }
+    } else {
+        const index = getIndex(snapshotDir)
+        if (index.length === 0) {
+            storeEntry = { content: {}, lastVersionId: 0 }
+        } else {
+            // Load last snapshot
+            const lastSnapEntry = index[index.length - 1]
+            let content = {}
 
-    const index = getIndex(snapshotDir)
-    if (index.length === 0) {
-        memoryStore[fileId] = { content: {}, lastVersionId: 0 }
-        return memoryStore[fileId]
-    }
+            try {
+                const snapPath = join(snapshotDir, \`\${lastSnapEntry.id}.json.gz\`)
+                if (existsSync(snapPath)) {
+                    const compressed = readFileSync(snapPath)
+                    content = JSON.parse(gunzipSync(compressed).toString())
+                }
+            } catch (e) {
+                console.error('[Worker] Failed to load base snapshot:', e)
+            }
 
-    // Load last snapshot
-    const lastSnapEntry = index[index.length - 1]
-    let content = {}
+            // Apply diffs
+            const diffs = getDiffsAfter(snapshotDir, lastSnapEntry.timestamp)
+            diffs.forEach((diff) => {
+                applyPatch(content, diff.changes)
+            })
 
-    try {
-        const snapPath = join(snapshotDir, \`\${lastSnapEntry.id}.json.gz\`)
-        if (existsSync(snapPath)) {
-            const compressed = readFileSync(snapPath)
-            content = JSON.parse(gunzipSync(compressed).toString())
+            storeEntry = {
+                content,
+                lastVersionId: lastSnapEntry.versionId + diffs.length
+            }
         }
-    } catch (e) {
-        console.error('[Worker] Failed to load base snapshot:', e)
     }
 
-    // Apply diffs
-    const diffs = getDiffsAfter(snapshotDir, lastSnapEntry.timestamp)
-    diffs.forEach((diff) => {
-        applyPatch(content, diff.changes)
-    })
+    storeEntry.lastAccessed = Date.now()
+    memoryStore[fileId] = storeEntry
 
-    memoryStore[fileId] = {
-        content,
-        lastVersionId: lastSnapEntry.versionId + diffs.length
+    // Prune worker in-memory cache to keep at most 3 documents
+    const keys = Object.keys(memoryStore)
+    if (keys.length > 3) {
+        let oldestKey = null
+        let oldestTime = Infinity
+        for (const key of keys) {
+            if (memoryStore[key].lastAccessed < oldestTime) {
+                oldestTime = memoryStore[key].lastAccessed
+                oldestKey = key
+            }
+        }
+        if (oldestKey) {
+            delete memoryStore[oldestKey]
+        }
+        if (global.gc) {
+            try {
+                global.gc()
+            } catch (e) {}
+        }
     }
+
     return memoryStore[fileId]
 }
 
@@ -180,7 +208,9 @@ const handlers = {
 
             // Init/Sync memory store
             if (!memoryStore[fileId]) {
-                memoryStore[fileId] = { content: {}, lastVersionId: 0 }
+                memoryStore[fileId] = { content: {}, lastVersionId: 0, lastAccessed: Date.now() }
+            } else {
+                memoryStore[fileId].lastAccessed = Date.now()
             }
 
             const contentObj = typeof content === 'string' ? tryParse(content) : content
@@ -222,7 +252,7 @@ const handlers = {
                 compressed: true
             })
 
-            memoryStore[fileId] = { content: contentObj, lastVersionId: versionId }
+            memoryStore[fileId] = { content: contentObj, lastVersionId: versionId, lastAccessed: Date.now() }
 
             // Prune logic
             if (index.length >= MAX_SNAPSHOTS) {
@@ -272,6 +302,22 @@ const handlers = {
 
     pruneDuplicates: ({ projectPath, fileId }) => {
         return { success: true, pruned: 0 }
+    },
+
+    clearCache: ({ fileId }) => {
+        if (fileId) {
+            delete memoryStore[fileId]
+        } else {
+            for (const key in memoryStore) {
+                delete memoryStore[key]
+            }
+        }
+        if (global.gc) {
+            try {
+                global.gc()
+            } catch (e) {}
+        }
+        return { success: true }
     }
 }
 
@@ -292,7 +338,11 @@ parentPort.on('message', async ({ id, type, payload }) => {
 
 const initWorker = () => {
   // Use inline worker code to avoid file resolution issues in bundled main process
-  worker = new Worker(WORKER_CODE, { eval: true })
+  // Worker inherits GC capabilities from the main process's --expose-gc flag.
+  worker = new Worker(WORKER_CODE, {
+    eval: true,
+    execArgv: []
+  })
 
   worker.on('message', ({ id, result, error }) => {
     const resolve = pendingRequests.get(id)
@@ -371,6 +421,10 @@ export const pruneDuplicates = (projectPath, fileId) => {
   return sendToWorker('pruneDuplicates', { projectPath, fileId })
 }
 
+export const clearCache = (fileId = null) => {
+  return sendToWorker('clearCache', { fileId })
+}
+
 export default {
   createSnapshot,
   saveDiff,
@@ -378,5 +432,6 @@ export default {
   getSnapshots,
   deleteSnapshots,
   shouldCreateAutoSnapshot,
-  pruneDuplicates
+  pruneDuplicates,
+  clearCache
 }

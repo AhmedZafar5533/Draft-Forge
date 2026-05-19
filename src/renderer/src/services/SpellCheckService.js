@@ -100,6 +100,9 @@ class SpellCheckService {
             this.loadingState.set(documentId, false)
             this._emit(documentId) // Always emit final result immediately
         }
+
+        // Enforce document cache size limit
+        this._maybeEvict()
     }
 
     /**
@@ -442,7 +445,6 @@ class SpellCheckService {
 
     clearAll() {
         this.documents.clear()
-        this.contentCache.clear()
         this.suggestionCache.clear()
         this.activeDocumentId = null
         this.dictionaryVersion = 0

@@ -8,6 +8,7 @@ import {
   X,
   StickyNote,
   BookOpen,
+  Book,
   Check
 } from 'lucide-react'
 import { useEditor, EditorContent } from '@tiptap/react'
@@ -696,7 +697,9 @@ const StoryBible = () => {
     isSplitView,
     openNotes,
     items,
-    activeTabId
+    activeTabId,
+    openTabs,
+    openTab
   } = useStore()
 
   const isCompactView = windowWidth < 900
@@ -761,14 +764,29 @@ const StoryBible = () => {
   const activeFile = items[activeTabId]
 
   const PRIORITY_ORDER = { critical: 0, high: 1, medium: 2, low: 3 }
-  const sortedNotes = [...(openNotes || [])].sort((aId, bId) => {
-    const a = items[aId]
-    const b = items[bId]
-    if (!a || !b) return 0
-    const pA = PRIORITY_ORDER[a.priority] ?? 3
-    const pB = PRIORITY_ORDER[b.priority] ?? 3
-    return pA - pB
-  })
+  const sortedNotes = [...(openNotes || [])]
+    .filter((noteId) => {
+      const note = items[noteId]
+      if (!note) return false
+      // Find the parent item of this note
+      const parentId = Object.keys(items).find((key) =>
+        items[key]?.children?.includes(noteId)
+      )
+      const parent = items[parentId]
+      // If the parent is a file, it MUST be open in openTabs
+      if (parent && parent.type === 'file') {
+        return openTabs.includes(parentId)
+      }
+      return true
+    })
+    .sort((aId, bId) => {
+      const a = items[aId]
+      const b = items[bId]
+      if (!a || !b) return 0
+      const pA = PRIORITY_ORDER[a.priority] ?? 3
+      const pB = PRIORITY_ORDER[b.priority] ?? 3
+      return pA - pB
+    })
 
   const overlayStyles = isOverlayMode
     ? { position: 'fixed', right: 0, top: '32px', height: 'calc(100vh - 32px)', zIndex: 40 }
@@ -906,11 +924,25 @@ const StoryBible = () => {
           </div>
 
           <div className="flex items-center gap-1">
-            {openNotes?.length > 0 && (
+            {sortedNotes?.length > 0 && (
               <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-stone-800 text-stone-400 dark:text-stone-500">
-                {openNotes.length}
+                {sortedNotes.length}
               </span>
             )}
+            <button
+              onClick={() => openTab('ai-story-bible')}
+              className="
+                p-1.5 rounded-md
+                text-stone-400 hover:text-indigo-500
+                dark:text-stone-500 dark:hover:text-indigo-400
+                hover:bg-stone-100 dark:hover:bg-stone-800
+                transition-colors duration-150
+              "
+              title="Open full Story Bible"
+              aria-label="Open full Story Bible"
+            >
+              <Book size={15} />
+            </button>
             <button
               onClick={handleClose}
               className="
@@ -936,7 +968,7 @@ const StoryBible = () => {
               'color-mix(in srgb, var(--color-notion-text-dim) 20%, transparent) transparent'
           }}
         >
-          {openNotes.length === 0 ? (
+          {sortedNotes.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full pb-16 opacity-60">
               <div className="w-14 h-14 rounded-2xl mb-4 flex items-center justify-center bg-stone-100/80 dark:bg-stone-800/50 border border-stone-200/50 dark:border-stone-700/30">
                 <StickyNote

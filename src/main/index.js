@@ -23,7 +23,8 @@ import { startWatcher, stopWatcher } from './services/watcherService.js'
 import snapshotManager from './services/snapshotManager.js'
 import { exportFilesToDocx } from './services/docxService.js'
 import { writeFileSync } from 'fs'
-import SpellChecker from 'simple-spellchecker'
+import nspell from 'nspell'
+import dictionary from 'dictionary-en-us'
 import SyncManager from './services/SyncManager.js'
 import { importScrivenerProject } from './services/scrivenerImporter.js'
 import { saveSessionState, getSessionState } from './sessionStore.js'
@@ -49,8 +50,23 @@ app.whenReady().then(async () => {
   } catch (e) {
     console.error("Cache clear failed", e);
   }
+
+  // Proactive periodic garbage collection to enforce strict memory footprint
+  if (global.gc) {
+    setInterval(() => {
+      try {
+        global.gc();
+        console.log('[Main] Garbage collection triggered successfully');
+      } catch (e) {
+        console.error('[Main] Periodic GC failed:', e);
+      }
+    }, 60000);
+  }
 });
 app.commandLine.appendSwitch("disable-http-cache");
+app.commandLine.appendSwitch("js-flags", "--expose-gc --max-old-space-size=256");
+app.commandLine.appendSwitch("force-gpu-mem-available-mb", "64");
+app.commandLine.appendSwitch("disable-gpu-process-crash-limit");
 if (!gotTheLock) {
   console.log('[Main] Quitting because lock was not obtained.')
   app.quit()
@@ -108,20 +124,30 @@ async function saveCustomWords() {
   }
 }
 
-// Initialize spell checker dictionary
+// Regex patterns to skip checking
+const IGNORE_PATTERNS = [
+  /^\d+$/, // Numbers
+  /^[\w.-]+@[\w.-]+\.[a-z]{2,}$/i, // Emails
+  /^https?:\/\/.+$/i // URLs
+]
+
+function shouldIgnoreWord(word) {
+  return IGNORE_PATTERNS.some(regex => regex.test(word))
+}
+
+// Initialize spell checker dictionary using advanced en-US dictionary and nspell
 function initSpellChecker() {
-  const dictPath = join(__dirname, '../../node_modules/simple-spellchecker/dict')
-  SpellChecker.getDictionary('en-US', dictPath, (err, dictionary) => {
+  dictionary((err, dict) => {
     if (err) {
-      console.error('[Spell] Failed to load dictionary:', err)
+      console.error('[Spell] Failed to load advanced dictionary:', err)
       return
     }
-    spellDictionary = dictionary
-    // Add common regex patterns to avoid false positives
-    spellDictionary.addRegex(/^\d+$/) // Numbers
-    spellDictionary.addRegex(/^[\w.-]+@[\w.-]+\.[a-z]{2,}$/i) // Emails
-    spellDictionary.addRegex(/^https?:\/\/.+$/i) // URLs
-    console.log('[Spell] Dictionary loaded successfully')
+    try {
+      spellDictionary = nspell(dict)
+      console.log('[Spell] Advanced dictionary loaded successfully via nspell')
+    } catch (nspellErr) {
+      console.error('[Spell] Failed to initialize nspell:', nspellErr)
+    }
   })
 }
 
@@ -353,6 +379,16 @@ function registerIPCHandlers() {
     currentManifest = null
     stopWatcher()
     SyncManager.setCurrentProject(null)
+    try {
+      await snapshotManager.clearCache()
+    } catch (e) {
+      console.error('[Main] Failed to clear snapshot cache on close:', e)
+    }
+    if (global.gc) {
+      try {
+        global.gc()
+      } catch (e) {}
+    }
     return { success: true }
   })
 
@@ -556,7 +592,13 @@ function registerIPCHandlers() {
     if (!currentProjectPath || !currentManifest) {
       return { success: false, error: 'No project loaded' }
     }
-    return fileManager.deleteItem(currentProjectPath, currentManifest, itemId)
+    const result = await fileManager.deleteItem(currentProjectPath, currentManifest, itemId)
+    if (result.success) {
+      try {
+        await snapshotManager.clearCache(itemId)
+      } catch (e) {}
+    }
+    return result
   })
 
   // Rename item
@@ -675,7 +717,7 @@ function registerIPCHandlers() {
     return new Promise((resolve) => {
       const errors = []
       // Match words (including contractions like "don't")
-      const wordRegex = /[a-zA-Z]+(?:'[a-zA-Z]+)?/g
+      const wordRegex = /[a-zA-Z]+(?:['’][a-zA-Z]+)?/g
       let match
 
       const processChunk = () => {
@@ -689,11 +731,13 @@ function registerIPCHandlers() {
           if (word.length < 2) continue
           if (word === word.toUpperCase() && word.length <= 4) continue
 
+          const normalizedWord = word.replace(/’/g, "'")
+          if (shouldIgnoreWord(normalizedWord)) continue
           // Skip words in custom dictionary
-          if (customWords.has(word.toLowerCase())) continue
+          if (customWords.has(normalizedWord.toLowerCase())) continue
 
           // Check if misspelled
-          if (spellDictionary.isMisspelled(word)) {
+          if (!spellDictionary.correct(normalizedWord)) {
             errors.push({
               word,
               localIndex,
@@ -731,9 +775,12 @@ function registerIPCHandlers() {
 
           if (word.length < 2) continue
           if (word === word.toUpperCase() && word.length <= 4) continue
-          if (customWords.has(word.toLowerCase())) continue
 
-          if (spellDictionary.isMisspelled(word)) {
+          const normalizedWord = word.replace(/’/g, "'")
+          if (shouldIgnoreWord(normalizedWord)) continue
+          if (customWords.has(normalizedWord.toLowerCase())) continue
+
+          if (!spellDictionary.correct(normalizedWord)) {
             misspelled.push(word)
           }
 
@@ -752,7 +799,8 @@ function registerIPCHandlers() {
   // Get suggestions for a single word (lazy-loaded on click)
   safeHandle('spell:getSuggestions', async (event, { word }) => {
     if (!spellDictionary || !word) return []
-    return spellDictionary.getSuggestions(word, 5, 2)
+    const normalizedWord = word.replace(/’/g, "'")
+    return spellDictionary.suggest(normalizedWord).slice(0, 5)
   })
 
   // Add word to custom dictionary

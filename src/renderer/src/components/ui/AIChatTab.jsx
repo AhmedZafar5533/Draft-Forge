@@ -18,11 +18,13 @@ import {
   ArrowUp,
   Zap,
   ChevronDown,
+  Check,
 } from 'lucide-react'
 import { useStore } from '../../store/store'
 import { useAIStore } from '../../store/aiStore'
 import Tooltip from '../ui/Tooltip'
 import { StreamingBubble } from './StreamingMessage'
+import BibleDiffModal from './BibleDiffModal'
 
 /* ─── Delete Modal ───────────────────────────────────────────────── */
 const DeleteModal = ({ isOpen, onConfirm, onCancel, title }) => {
@@ -125,10 +127,17 @@ const extractPlainText = (content) => {
   return String(content)
 }
 
-
+const CHAT_MODES = [
+  { id: 'brainstormer', label: 'Brainstormer', icon: Sparkles },
+  { id: 'character-drafting', label: 'Character Drafting', icon: User },
+  { id: 'editor', label: 'Editor', icon: PenLine },
+  { id: 'critique', label: 'Critique', icon: MessageSquare },
+  { id: 'consistency-checker', label: 'Consistency Checker', icon: Zap }
+]
 
 /* ─── Main Component ─────────────────────────────────────────────── */
 const AIChatTab = () => {
+  const { items } = useStore()
   const {
     chatSessions,
     activeChatId,
@@ -136,11 +145,17 @@ const AIChatTab = () => {
     addChatMessage,
     createNewChat,
     deleteChatSession,
-    items,
     initNewChatSession,
-  } = useStore()
-  const { sendMessage, isGenerating } = useAIStore()
+    sendMessage,
+    isGenerating,
+    pendingBibleDiff,
+    contradictionWarnings,
+    dismissContradictionWarning,
+    setPinnedContext,
+  } = useAIStore()
 
+  const [activeMode, setActiveMode] = useState(CHAT_MODES[0])
+  const [showModeDropdown, setShowModeDropdown] = useState(false)
   const [showFilePicker, setShowFilePicker] = useState(false)
   const [attachedFileId, setAttachedFileId] = useState(null)
   const [searchQuery, setSearchQuery] = useState('')
@@ -148,6 +163,8 @@ const AIChatTab = () => {
   const [fileSearchQuery, setFileSearchQuery] = useState('')
   const [showScrollBtn, setShowScrollBtn] = useState(false)
   const [hasText, setHasText] = useState(false)
+  const [showPinPopover, setShowPinPopover] = useState(false)
+  const [pinnedText, setPinnedText] = useState('')
 
   // Uncontrolled textarea — avoids re-render on every keystroke
   const inputRef = useRef('')
@@ -160,6 +177,12 @@ const AIChatTab = () => {
     : (chatSessions[activeChatId] || Object.values(chatSessions)[0] || { id: 'new', title: 'New Conversation', messages: [] })
 
   const isWelcome = activeSession?.messages.length === 0
+
+  // Sync pinned context text with session
+  useEffect(() => {
+    const session = chatSessions[activeChatId]
+    setPinnedText(session?.pinnedContext || '')
+  }, [activeChatId, chatSessions])
 
   // Show/hide scroll-to-bottom button based on scroll position
   useEffect(() => {
@@ -177,6 +200,39 @@ const AIChatTab = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
     setShowScrollBtn(false)
   }, [])
+
+  // Persist draft on switch or unmount
+  useEffect(() => {
+    const draftText = useAIStore.getState().draftChatInputs?.[activeChatId] || ''
+    inputRef.current = draftText
+    if (textareaRef.current) {
+      textareaRef.current.value = draftText
+      textareaRef.current.style.height = 'auto'
+      textareaRef.current.style.height = Math.min(textareaRef.current.scrollHeight, 180) + 'px'
+    }
+    setHasText(draftText.trim().length > 0)
+
+    return () => {
+      const currentText = inputRef.current || ''
+      useAIStore.getState().setDraftChatInput(activeChatId, currentText)
+    }
+  }, [activeChatId])
+
+  // Close mode selector on click outside
+  useEffect(() => {
+    if (!showModeDropdown) return
+    const handleClickOutside = (event) => {
+      if (showModeDropdown && !event.target.closest('.mode-selector-container')) {
+        setShowModeDropdown(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [showModeDropdown])
+
+  const handleTextareaBlur = useCallback((e) => {
+    useAIStore.getState().setDraftChatInput(activeChatId, e.target.value)
+  }, [activeChatId])
 
   const handleSend = useCallback(async (customValue) => {
     const finalValue = typeof customValue === 'string' ? customValue : (inputRef.current || '')
@@ -201,12 +257,10 @@ const AIChatTab = () => {
     }
 
     let chatIdToUse = activeChatId
-    let sessionToUse = activeSession
 
     if (activeChatId === 'new' || !chatSessions[activeChatId]) {
       const realId = initNewChatSession()
       chatIdToUse = realId
-      sessionToUse = { id: realId, title: 'New Conversation', messages: [] }
     }
 
     const userMessage = { id: Date.now(), role: 'user', content, timestamp: Date.now() }
@@ -221,13 +275,20 @@ const AIChatTab = () => {
     setHasText(false)
     setAttachedFileId(null)
 
+    // Clear the store draft immediately
+    useAIStore.getState().setDraftChatInput(chatIdToUse, '')
+    useAIStore.getState().setDraftChatInput(activeChatId, '')
+
     // Scroll to bottom when user sends
     setTimeout(() => scrollToBottom(), 30)
 
     try {
-      await sendMessage(chatIdToUse, [...sessionToUse.messages, userMessage])
+      // Delta-context approach: the store reads resolvedContext + lastResponse
+      // from the session and sends only userMessage content to the server.
+      // No history array needed — Pass 1 merges the delta every turn.
+      await sendMessage(chatIdToUse, content, activeMode.id)
     } catch { /* handled by store */ }
-  }, [attachedFileId, isGenerating, items, addChatMessage, sendMessage, activeChatId, activeSession, scrollToBottom, chatSessions, initNewChatSession])
+  }, [attachedFileId, isGenerating, items, addChatMessage, sendMessage, activeChatId, scrollToBottom, chatSessions, initNewChatSession, activeMode])
 
   const handleKeyDown = useCallback((e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -249,7 +310,16 @@ const AIChatTab = () => {
     }
   }, [hasText])
 
-  const sessions = Object.values(chatSessions).sort((a, b) => b.id === 'default' ? -1 : 1)
+  const sessions = Object.values(chatSessions).sort((a, b) => {
+    const getLatestTimestamp = (session) => {
+      if (!session.messages || session.messages.length === 0) {
+        if (session.id === activeChatId) return Infinity
+        return 0
+      }
+      return Math.max(...session.messages.map(m => m.timestamp || 0))
+    }
+    return getLatestTimestamp(b) - getLatestTimestamp(a)
+  })
   const filteredSessions = sessions.filter(s =>
     s.title.toLowerCase().includes(searchQuery.toLowerCase())
   )
@@ -257,6 +327,7 @@ const AIChatTab = () => {
 
   return (
     <>
+      {/* ── CSS Variables ── */}
       {/* ── CSS Variables ── */}
       <style>{`
         .chat-root {
@@ -421,7 +492,7 @@ const AIChatTab = () => {
             }`}
           >
             <div className="max-w-3xl mx-auto">
-              <div className="rounded-xl border border-[var(--border-strong)] bg-[var(--surface-2)] overflow-hidden focus-within:border-[var(--border-strong)] transition-colors shadow-sm">
+              <div className="rounded-xl border border-[var(--border-strong)] bg-[var(--surface-2)] focus-within:border-[var(--border-strong)] transition-colors shadow-sm relative">
 
                 {/* Attached file chip */}
                 {attachedFileId && (
@@ -445,6 +516,7 @@ const AIChatTab = () => {
                   rows={1}
                   defaultValue=""
                   onChange={handleTextareaChange}
+                  onBlur={handleTextareaBlur}
                   onKeyDown={handleKeyDown}
                   placeholder="Ask your writing assistant anything…"
                   className="w-full px-4 py-3 bg-transparent text-[var(--text)] text-[13.5px] placeholder:text-[var(--muted)] outline-none resize-none leading-relaxed"
@@ -452,16 +524,74 @@ const AIChatTab = () => {
                 />
 
                 {/* Toolbar */}
-                <div className="flex items-center justify-between px-3 py-2 border-t border-[var(--border)]">
-                  <div className="flex items-center gap-0.5">
+                <div className="flex items-center justify-between px-3 py-2 border-t border-[var(--border)] rounded-b-xl">
+                  <div className="flex items-center gap-1 relative">
                     <Tooltip title="Attach file" position="top">
                       <button
                         onClick={() => setShowFilePicker(true)}
-                        className={`p-1.5 rounded-md transition-colors text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-3)] ${attachedFileId ? 'text-[var(--accent)]' : ''}`}
+                        className={`p-1.5 rounded-md transition-colors text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-3)] cursor-pointer ${attachedFileId ? 'text-[var(--accent)]' : ''}`}
                       >
                         <Plus size={15} />
                       </button>
                     </Tooltip>
+
+                    <div className="w-px h-4 bg-gray-200 dark:bg-neutral-800 self-center mx-1" />
+
+                    {/* Pin Instructions button */}
+                    <Tooltip title="Pin instructions" description="Always sent with every message" position="top">
+                      <button
+                        onClick={() => setShowPinPopover(v => !v)}
+                        className={`p-1.5 rounded-md transition-colors cursor-pointer ${
+                          pinnedText
+                            ? 'text-[var(--accent)] bg-[var(--accent)]/8'
+                            : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-3)]'
+                        }`}
+                      >
+                        <Mic size={15} />
+                      </button>
+                    </Tooltip>
+
+                    <div className="w-px h-4 bg-gray-200 dark:bg-neutral-800 self-center mx-1" />
+
+                    {/* Mode Selector within Input Field */}
+                    <div className="relative mode-selector-container animate-in fade-in duration-250">
+                      <button
+                        onClick={() => setShowModeDropdown(!showModeDropdown)}
+                        className="flex items-center gap-1 px-2.5 py-1 rounded-lg hover:bg-gray-100 dark:hover:bg-neutral-700 text-xs font-semibold text-gray-600 dark:text-neutral-300 transition-colors duration-150 cursor-pointer outline-none select-none"
+                      >
+                        {activeMode.icon && <activeMode.icon size={11} className="text-[var(--accent)]" />}
+                        <span>{activeMode.label}</span>
+                        <ChevronDown size={11} className={`text-gray-400 transition-transform duration-200 ${showModeDropdown ? 'rotate-180' : ''}`} />
+                      </button>
+
+                      {showModeDropdown && (
+                        <div className="absolute bottom-full left-0 mb-1.5 w-48 bg-white dark:bg-neutral-800 border border-gray-200 dark:border-neutral-700 rounded-xl shadow-lg overflow-hidden z-[100] animate-in fade-in slide-in-from-bottom-1 duration-150">
+                          <div className="py-1">
+                            {CHAT_MODES.map((mode) => (
+                              <button
+                                key={mode.id}
+                                onClick={() => {
+                                  setActiveMode(mode)
+                                  setShowModeDropdown(false)
+                                }}
+                                className={`w-full text-left px-3 py-2 text-xs transition-colors flex items-center justify-between cursor-pointer outline-none
+                                  ${activeMode.id === mode.id
+                                    ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 font-semibold'
+                                    : 'text-gray-600 dark:text-neutral-300 hover:bg-gray-50 dark:hover:bg-neutral-700/50'
+                                  }
+                                `}
+                              >
+                                <span className="flex items-center gap-2">
+                                  {mode.icon && <mode.icon size={11} className="opacity-70" />}
+                                  <span>{mode.label}</span>
+                                </span>
+                                {activeMode.id === mode.id && <Check size={11} className="text-blue-500 flex-shrink-0" />}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   <button
@@ -489,6 +619,31 @@ const AIChatTab = () => {
                 </span>
                 <span>⇧ Enter for new line</span>
               </div>
+
+              {/* Pinned context popover */}
+              {showPinPopover && (
+                <div className="mt-2 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-2)] p-3 space-y-2 animate-in fade-in slide-in-from-bottom-1 duration-150">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-semibold uppercase tracking-widest text-[var(--muted)]">Pinned Instructions</span>
+                    <button
+                      onClick={() => {
+                        setPinnedContext(activeChatId, pinnedText)
+                        setShowPinPopover(false)
+                      }}
+                      className="text-[10px] font-medium text-[var(--accent)] hover:opacity-80 transition-opacity"
+                    >
+                      Save
+                    </button>
+                  </div>
+                  <textarea
+                    rows={3}
+                    value={pinnedText}
+                    onChange={e => setPinnedText(e.target.value)}
+                    placeholder="Instructions always sent with every message (e.g. 'Always respond in British English')…"
+                    className="w-full bg-[var(--surface-1)] border border-[var(--border)] rounded-lg px-3 py-2 text-[12px] text-[var(--text)] placeholder:text-[var(--muted)] outline-none resize-none focus:border-[var(--border-strong)] transition-colors leading-relaxed"
+                  />
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -618,6 +773,34 @@ const AIChatTab = () => {
           onCancel={() => setDeleteConfirm(null)}
           onConfirm={() => { deleteChatSession(deleteConfirm.id); setDeleteConfirm(null) }}
         />
+
+        {/* ── Bible Diff Modal (commit confirmation) ── */}
+        {pendingBibleDiff && <BibleDiffModal sessionId={activeChatId} />}
+
+        {/* ── Contradiction warning banner ── */}
+        {contradictionWarnings.length > 0 && (
+          <div className="absolute bottom-[var(--input-height,160px)] left-0 right-0 px-4 z-50 pointer-events-none">
+            <div className="max-w-3xl mx-auto space-y-2 pointer-events-auto">
+              {contradictionWarnings.map(w => (
+                <div
+                  key={w.id}
+                  className="flex items-start gap-2.5 px-4 py-2.5 rounded-xl border border-amber-200 dark:border-amber-800/50 bg-amber-50 dark:bg-amber-950/30 shadow-sm animate-in fade-in slide-in-from-bottom-2 duration-200"
+                >
+                  <span className="text-amber-500 shrink-0 mt-0.5">⚠</span>
+                  <span className="flex-1 text-[12px] text-amber-800 dark:text-amber-200 leading-relaxed">
+                    {w.text}
+                  </span>
+                  <button
+                    onClick={() => dismissContradictionWarning(w.id)}
+                    className="shrink-0 text-amber-500 hover:text-amber-700 dark:hover:text-amber-300 transition-colors p-0.5"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </>
   )

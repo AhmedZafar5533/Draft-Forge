@@ -7,6 +7,7 @@ import LoadingSkeleton from '../ui/LoadingSkeleton'
 const TiptapEditor = lazy(() => import('./TiptapEditor'))
 const SnapshotDiffView = lazy(() => import('./SnapshotDiffView'))
 const AIChatTab = lazy(() => import('../ui/AIChatTab'))
+const AIStoryBibleTab = lazy(() => import('../ui/AIStoryBibleTab'))
 
 const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
   const activeSnapshot = useStore((state) => state.activeSnapshot)
@@ -149,12 +150,23 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
     )
   }
 
+  // ── AI Story Bible Tab ──
+  if (fileId === 'ai-story-bible') {
+    return (
+      <div className="flex-1 flex flex-col h-full overflow-hidden">
+        <Suspense fallback={<LoadingSkeleton />}>
+          <AIStoryBibleTab />
+        </Suspense>
+      </div>
+    )
+  }
+
   // ── Empty State ──
   if (!fileId || !itemExists) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-8 text-stone-300 dark:text-neutral-600 select-none">
         <FileText size={64} strokeWidth={1} className="mb-4 opacity-50" />
-        <p className="text-lg font-serif italic">Open a file to start writing</p>
+        <p className="text-lg font-serif italic">Open a file to begin</p>
         <ConfirmationModal
           isOpen={showSuccess}
           title="Snapshot Restored"

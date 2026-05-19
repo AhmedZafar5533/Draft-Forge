@@ -334,14 +334,14 @@ const FileItemContent = React.memo(
                 onClick={(e) => { e.stopPropagation(); onAddFolder?.(item.id) }}
                 onMouseDown={(e) => e.stopPropagation()}
                 tooltip="New Folder"
-                icon={Plus}
+                icon={FolderPlus}
                 colorClass="hover:!text-amber-500 dark:hover:!text-amber-400 hover:!bg-amber-50 dark:hover:!bg-amber-900/30"
               />
               <ActionButton
                 onClick={(e) => { e.stopPropagation(); onAddFile?.(item.id) }}
                 onMouseDown={(e) => e.stopPropagation()}
                 tooltip="New File"
-                icon={Plus}
+                icon={FilePlus}
                 colorClass="hover:!text-emerald-500 dark:hover:!text-emerald-400 hover:!bg-emerald-50 dark:hover:!bg-emerald-900/30"
               />
             </>
@@ -352,7 +352,7 @@ const FileItemContent = React.memo(
               onClick={(e) => { e.stopPropagation(); onAddNote?.(item.id) }}
               onMouseDown={(e) => e.stopPropagation()}
               tooltip="Add Note"
-              icon={Plus}
+              icon={StickyNote}
               colorClass="hover:!text-violet-500 dark:hover:!text-violet-400 hover:!bg-violet-50 dark:hover:!bg-violet-900/30"
             />
           )}
@@ -589,14 +589,14 @@ const ConnectedProjectRoot = ({
           <ActionButton
             onClick={(e) => { e.stopPropagation(); handleCreateClick(id, 'folder') }}
             tooltip="New Folder"
-            icon={Plus}
+            icon={FolderPlus}
             size={13}
             colorClass="hover:!text-amber-500 dark:hover:!text-amber-400 hover:!bg-amber-50 dark:hover:!bg-amber-900/30"
           />
           <ActionButton
             onClick={(e) => { e.stopPropagation(); handleCreateClick(id, 'file') }}
             tooltip="New File"
-            icon={Plus}
+            icon={FilePlus}
             size={13}
             colorClass="hover:!text-emerald-500 dark:hover:!text-emerald-400 hover:!bg-emerald-50 dark:hover:!bg-emerald-900/30"
           />
@@ -917,6 +917,13 @@ const Binder = () => {
       const items = itemsRef.current
       const item = items[id]
       if (item?.type === 'note') {
+        const parentId = Object.keys(items).find((key) =>
+          items[key]?.children?.includes(id)
+        )
+        const parent = items[parentId]
+        if (parent && parent.type === 'file') {
+          openTab(parentId)
+        }
         addOpenNote(id)
         selectItem(id)
       } else if (item?.type === 'file') {
@@ -1071,7 +1078,7 @@ const Binder = () => {
         ref={sidebarRef}
         style={{
           width: isBinderOpen ? (isCompactView ? 280 : binderWidth) : 0,
-          ...(isOverlayMode && isCompactView
+          ...(isOverlayMode
             ? { position: 'fixed', zIndex: 40, top: '32px', height: 'calc(100vh - 32px)', left: 0 }
             : {}),
           background: 'var(--color-notion-sidebar)',
@@ -1081,7 +1088,7 @@ const Binder = () => {
           flex-shrink-0 flex flex-col relative border-r
           transition-all duration-300 ease-[cubic-bezier(0.25,0.46,0.45,0.94)]
           ${!isBinderOpen ? 'opacity-0 overflow-hidden' : ''}
-          ${isCompactView ? 'shadow-2xl' : ''}
+          ${isOverlayMode ? 'shadow-2xl' : ''}
           select-none
         `}
       >
@@ -1154,6 +1161,13 @@ const Binder = () => {
               icon={FolderPlus}
               size={14}
               colorClass="hover:!text-amber-500 dark:hover:!text-amber-400 hover:!bg-amber-50 dark:hover:!bg-amber-900/30"
+            />
+            <ActionButton
+              onClick={() => openTab('ai-story-bible')}
+              tooltip="Open Story Bible"
+              icon={Book}
+              size={14}
+              colorClass="hover:!text-indigo-500 dark:hover:!text-indigo-400 hover:!bg-indigo-50 dark:hover:!bg-indigo-900/30"
             />
 
             <div

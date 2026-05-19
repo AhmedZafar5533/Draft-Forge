@@ -75,7 +75,7 @@ function splitIntoChunks(text) {
  */
 function extractUnknownWords(text, docIgnoredWords = new Set()) {
     if (!text) return []
-    const wordRegex = /[a-zA-Z]+(?:'[a-zA-Z]+)?/g
+    const wordRegex = /[a-zA-Z]+(?:['’][a-zA-Z]+)?/g
     const unique = new Set()
     let match
 
@@ -103,7 +103,7 @@ function generateErrors(doc) {
 
         if (!chunk._analyzed) {
             chunk._cachedErrors = []
-            const wordRegex = /[a-zA-Z]+(?:'[a-zA-Z]+)?/g
+            const wordRegex = /[a-zA-Z]+(?:['’][a-zA-Z]+)?/g
             let match
             while ((match = wordRegex.exec(chunk.text)) !== null) {
                 const word = match[0]
@@ -300,6 +300,9 @@ function handleUpdateParagraph({ documentId, paragraphText, paragraphOffset, ful
 
     // 1. Find which chunk(s) overlap the changed region
     const paragraphEnd = paragraphOffset + paragraphText.length
+    const oldFullLength = doc.textLength || 0
+    const suffixLength = fullLength - paragraphEnd
+    const oldParagraphEnd = oldFullLength - suffixLength
     const oldChunks = doc.chunks
 
     // Find the range of chunks that are fully or partially covered
@@ -311,7 +314,7 @@ function handleUpdateParagraph({ documentId, paragraphText, paragraphOffset, ful
         if (firstIdx === -1 && cEnd > paragraphOffset) {
             firstIdx = i
         }
-        if (c.startOffset < paragraphEnd) {
+        if (c.startOffset < oldParagraphEnd) {
             lastIdx = i
         }
     }
@@ -343,8 +346,8 @@ function handleUpdateParagraph({ documentId, paragraphText, paragraphOffset, ful
     if (lastIdx >= 0 && lastIdx < oldChunks.length) {
         const lc = oldChunks[lastIdx]
         const lcEnd = lc.startOffset + lc.text.length
-        if (paragraphEnd < lcEnd) {
-            postamble = lc.text.slice(paragraphEnd - lc.startOffset)
+        if (oldParagraphEnd < lcEnd) {
+            postamble = lc.text.slice(oldParagraphEnd - lc.startOffset)
         }
     }
 

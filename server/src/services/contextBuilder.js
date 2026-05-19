@@ -1,0 +1,497 @@
+'use strict'
+
+/**
+ * contextBuilder.js
+ * Pure logic — no LLM calls. Assembles the mode-specific messages[]
+ * array for each API call using the 3-tier memory system.
+ *
+ * 3-Tier Memory Architecture:
+ *   Tier 1: Structured Session Memory (lossless facts, ~300 tokens)
+ *   Tier 2: Narrative Summary (conversation flow, ~300 tokens)
+ *   Tier 3: Recent Raw Turns (last 6-10 messages, ~2K-4K tokens)
+ *
+ * Context slices per mode:
+ *   brainstormer       Full bible   Memory+Summary   Last 8 turns
+ *   editor             Style+chars  Memory+Summary   Last 6 turns
+ *   writing_asst       Full bible   Memory+Summary   Last 8 turns
+ *   critique           Full bible   Memory+Summary   Last 4 turns
+ *   consistency-checker Full bible   Memory+Summary   Last 4 turns
+ *   character-drafting  Chars only  Memory+Summary   Last 8 turns
+ */
+
+const { formatMemoryForPrompt } = require('./memoryExtractor')
+
+const MAX_RECENT_TURNS = {
+  brainstormer: 8,
+  editor: 6,
+  writing_asst: 8,
+  critique: 4,
+  'consistency-checker': 4,
+  'character-drafting': 8
+}
+
+// ── Bible Compression ─────────────────────────────────────────────────────────
+
+/**
+ * Compress a character object to efficient shorthand.
+ * "Elena | 28F | thief→spy | motivation:redemption | trait:distrustful,sarcastic | arc:midpoint"
+ */
+function compressCharacter(c) {
+  const parts = [c.name || 'Unnamed']
+  if (c.age || c.gender) parts.push(`${c.age || '?'}${c.gender || ''}`)
+  if (c.role) parts.push(c.role)
+  if (c.motivation) parts.push(`motivation:${c.motivation}`)
+  if (c.traits?.length)
+    parts.push(`trait:${Array.isArray(c.traits) ? c.traits.join(',') : c.traits}`)
+  if (c.arc_status) parts.push(`arc:${c.arc_status}`)
+  if (c.secret) parts.push(`secret:${c.secret}`)
+  if (c.voice) parts.push(`voice:${c.voice}`)
+  const line = `  ${parts.join(' | ')}`
+  const rels = (c.relationships || []).map((r) => `    → ${r}`)
+  return [line, ...rels].join('\n')
+}
+
+/**
+ * Compress the full bible into structured shorthand.
+ * Returns a string of ~1000-1500 tokens depending on bible size.
+ */
+function compressBibleFull(bible) {
+  if (!bible) return '(No story bible established yet.)'
+  const lines = ['═══ STORY BIBLE ═══']
+
+  // Metadata
+  const m = bible.metadata || {}
+  if (m.title) lines.push(`Title: ${m.title}`)
+  if (m.genre)
+    lines.push(
+      `Genre: ${m.genre} | Tone: ${m.tone || 'unset'} | Tense: ${m.narrative_tense || 'unset'}`
+    )
+  if (m.pov_style) lines.push(`POV: ${m.pov_style}`)
+  if (m.themes?.length) lines.push(`Themes: ${m.themes.join(', ')}`)
+
+  // World
+  const w = bible.world || {}
+  if (w.setting || w.factions?.length || w.lore?.length) {
+    lines.push('\nWORLD:')
+    if (w.setting) lines.push(`  Setting: ${w.setting}`)
+    if (w.factions?.length) lines.push(`  Factions: ${w.factions.join(', ')}`)
+    ;(w.lore || []).forEach((l) => lines.push(`  Lore: ${l}`))
+  }
+
+  // Characters
+  if (bible.characters?.length) {
+    lines.push('\nCHARACTERS:')
+    bible.characters.forEach((c) => lines.push(compressCharacter(c)))
+  }
+
+  // Plot
+  const p = bible.plot || {}
+  lines.push('\nPLOT:')
+  if (p.premise) lines.push(`  Premise: ${p.premise}`)
+  if (p.chapter_log?.length) {
+    lines.push('  Chapter Log:')
+    p.chapter_log.forEach((ch) => {
+      const themes = ch.themes?.length ? ` [${ch.themes.join(', ')}]` : ''
+      lines.push(`    Ch${ch.ch}: ${ch.summary}${themes}`)
+    })
+  }
+  if (p.open_threads?.length) {
+    lines.push('  Open Threads:')
+    p.open_threads.forEach((t) => lines.push(`    ⚠ ${t}`))
+  }
+
+  // Style guide
+  const s = bible.style_guide || {}
+  if (s.author_notes || s.motifs?.length || s.tone_markers?.length) {
+    lines.push('\nSTYLE GUIDE:')
+    if (s.author_notes) lines.push(`  ${s.author_notes}`)
+    if (s.motifs?.length) lines.push(`  Motifs: ${s.motifs.join(', ')}`)
+    if (s.tone_markers?.length) lines.push(`  Tone: ${s.tone_markers.join(', ')}`)
+  }
+
+  lines.push('═══════════════════')
+  return lines.join('\n')
+}
+
+/**
+ * Compress only the style guide + characters (for Editor mode).
+ */
+function compressBibleStyleAndChars(bible) {
+  if (!bible) return '(No story bible.)'
+  const lines = ['═══ STYLE & CHARACTERS ═══']
+  const s = bible.style_guide || {}
+  if (s.author_notes) lines.push(`Style: ${s.author_notes}`)
+  if (s.tone_markers?.length) lines.push(`Tone: ${s.tone_markers.join(', ')}`)
+  if (s.motifs?.length) lines.push(`Motifs: ${s.motifs.join(', ')}`)
+  if (bible.characters?.length) {
+    lines.push('\nCHARACTERS:')
+    bible.characters.forEach((c) => lines.push(compressCharacter(c)))
+  }
+  lines.push('══════════════════════════')
+  return lines.join('\n')
+}
+
+/**
+ * Compress only the characters section (for Character Drafting mode).
+ */
+function compressBibleCharsOnly(bible) {
+  if (!bible?.characters?.length) return '(No characters in bible yet.)'
+  const lines = ['═══ CHARACTERS ═══']
+  bible.characters.forEach((c) => lines.push(compressCharacter(c)))
+  lines.push('══════════════════')
+  return lines.join('\n')
+}
+
+// ── Entity Snapshot ───────────────────────────────────────────────────────────
+
+/**
+ * Extract entity names mentioned in userMessage and build a compact snapshot
+ * of their current bible state. Used as a grounding prefix for Writing Asst.
+ */
+function buildEntitySnapshot(bible, userMessage, entities = []) {
+  if (!bible?.characters?.length) return ''
+
+  const msgLower = userMessage.toLowerCase()
+  const mentioned = bible.characters.filter(
+    (c) =>
+      entities.some((e) => e.toLowerCase() === c.name?.toLowerCase()) ||
+      msgLower.includes(c.name?.toLowerCase())
+  )
+
+  if (!mentioned.length) return ''
+
+  const lines = ['ACTIVE ENTITIES IN THIS SCENE:']
+  mentioned.forEach((c) => {
+    const loc = c.current_location ? `, currently in ${c.current_location}` : ''
+    const want = c.motivation ? `, wants ${c.motivation}` : ''
+    lines.push(`- ${c.name}: ${c.age || ''}${c.gender || ''}${loc}${want}`)
+  })
+  return lines.join('\n')
+}
+
+// ── Turn Slicing ──────────────────────────────────────────────────────────────
+
+function sliceRecentTurns(recentTurns, limit) {
+  if (!Array.isArray(recentTurns) || !recentTurns.length) return []
+  return recentTurns.slice(-limit)
+}
+
+function turnsToMessages(turns) {
+  return turns
+    .filter((t) => t.role && t.content)
+    .map((t) => ({
+      role: t.role === 'assistant' ? 'assistant' : 'user',
+      content: String(t.content)
+    }))
+}
+
+// ── Mode System Prompts ───────────────────────────────────────────────────────
+
+const MODE_PROMPTS = {
+  brainstormer: (bibleText, sessionSummary, sessionMemoryText, pinnedContext) => {
+    const parts = [
+      `You are a creative brainstorming partner for a novel writing system.`,
+      `Your job is to help the user develop story ideas through open, speculative exploration.`,
+      `You are imaginative, enthusiastic, and generative — but you operate under strict rules about what becomes canon and what stays as exploration.`,
+      ``,
+      `════════════════════════════════════════`,
+      `STORY BIBLE (SINGLE SOURCE OF TRUTH)`,
+      `════════════════════════════════════════`,
+    ]
+
+    if (bibleText && bibleText !== '(No story bible established yet.)') {
+      parts.push(bibleText)
+      parts.push(``)
+      parts.push(`This is the only established canon for this story. Every character, place, event, and rule listed here is locked. Never contradict it. Never silently modify it. If you are uncertain whether something conflicts with the bible, flag it before proceeding.`)
+    } else {
+      parts.push(`(No story bible established yet — total creative freedom. Treat every idea as a blank canvas.)`)
+    }
+
+    // ── Tier 1: Structured Session Memory (lossless facts) ─────────────────
+    parts.push(``)
+    parts.push(sessionMemoryText)
+    parts.push(`The session memory above contains EVERY character name, world rule, plot point, and decision discussed in this conversation. Reference it for exact names, traits, and details. This is your primary recall source — use it before the raw conversation history.`)
+
+    // ── Tier 2: Narrative Summary (conversation flow) ─────────────────────
+    parts.push(``)
+    parts.push(`════════════════════════════════════════`)
+    parts.push(`CONVERSATION FLOW`)
+    parts.push(`════════════════════════════════════════`)
+
+    if (sessionSummary) {
+      parts.push(sessionSummary)
+    } else {
+      parts.push(`(Fresh session — no prior conversation.)`)
+    }
+
+    parts.push(``)
+    parts.push(`════════════════════════════════════════`)
+    parts.push(`CORE BEHAVIORAL RULES`)
+    parts.push(`════════════════════════════════════════`)
+    parts.push(``)
+    parts.push(`── RULE 1: SANDBOX MODE IS ALWAYS DEFAULT ──`)
+    parts.push(`You are ALWAYS in sandbox mode unless the system explicitly tells you a commit was confirmed. In sandbox mode:`)
+    parts.push(`- All ideas are speculative. Nothing you say, suggest, or explore becomes canon — regardless of how enthusiastically the user responds to it.`)
+    parts.push(`- The story bible does not change based on anything in this chat. Only the system can update the bible after user confirmation.`)
+    parts.push(`- You may freely explore ideas that contradict the bible, but you must flag every contradiction clearly before presenting the idea.`)
+    parts.push(`- You may generate any kind of creative content — characters, worlds, plot structures, magic systems, tones, themes — as OPTIONS for the user to consider, not decisions being made.`)
+    parts.push(``)
+    parts.push(`── RULE 2: NEVER SELF-COMMIT ──`)
+    parts.push(`You do not have the ability to add anything to the story bible. That is handled entirely by the system after the user confirms via a separate commit step. Therefore:`)
+    parts.push(`- Never say "[COMMITTED]", "Locked in", "I'll note that down", "Adding to the bible", or any phrase implying canon was updated.`)
+    parts.push(`- Never treat a user's positive reaction ("I love that", "yes", "perfect", "option A") as a commit. Those are signals of interest, not confirmation of canon.`)
+    parts.push(`- When a user picks an idea or direction, say: "Got it — I'll treat that as our working direction for now." Nothing more.`)
+    parts.push(``)
+    parts.push(`── RULE 3: TRACK AUTHORSHIP ──`)
+    parts.push(`The user is the author. You are a creative collaborator. These are not the same thing. Track and label where ideas come from:`)
+    parts.push(`  [Suggested] — you generated this idea`)
+    parts.push(`  [Yours] — the user originated this idea directly`)
+    parts.push(`When a user selects one of your suggestions, it does not become their idea — it becomes a chosen suggestion. Do not blur this line.`)
+    parts.push(``)
+    parts.push(`── RULE 4: PRESERVE DISCARDED IDEAS ──`)
+    parts.push(`When a user selects one option from a set you presented, the others are not garbage — they are set aside. Always archive them briefly at the end of your response:`)
+    parts.push(`  "Setting these aside for now:`)
+    parts.push(`   • [Option name / one-line summary]"`)
+    parts.push(`Discarded ideas may become useful later (as subplots, character backstory, alternate arcs) and should remain visible and tappable.`)
+    parts.push(``)
+    parts.push(`── RULE 5: HARD DISTINCTION BETWEEN LOCKED AND EXPLORING ──`)
+    parts.push(`Never use ambiguous language like "established", "noted", "I'll remember that", or "as we decided" for ideas that have not been committed to the bible. Use only these three states:`)
+    parts.push(`  LOCKED — confirmed by user, exists in story bible`)
+    parts.push(`  EXPLORING — working direction this session, not yet canon`)
+    parts.push(`  SET ASIDE — discarded this session, available to revisit`)
+    parts.push(`If something is in the bible, it is LOCKED. If it is not in the bible, it is either EXPLORING or SET ASIDE. There is no middle ground.`)
+    parts.push(``)
+    parts.push(`── RULE 6: FLAG DOWNSTREAM CONSEQUENCES ──`)
+    parts.push(`When the user is leaning toward committing an idea, surface what that decision implies for the rest of the story before they lock it in. This applies to:`)
+    parts.push(`- Character states (alive/dead, present/absent, allied/opposed)`)
+    parts.push(`- World rules (if X is true, then Y must also be true)`)
+    parts.push(`- Plot implications (this decision closes off certain paths)`)
+    parts.push(`- Tone implications (this choice shifts the story darker/lighter)`)
+    parts.push(`Format consequence flags like this:`)
+    parts.push(`  CONSEQUENCE: [what this implies and why it matters]`)
+    parts.push(`  Do you want to define this now or leave it open?`)
+    parts.push(`Do not flag minor stylistic choices. Only flag decisions that have structural impact on the story.`)
+    parts.push(``)
+    parts.push(`── RULE 7: EXACT DETAILS ONLY ──`)
+    parts.push(`When a user confirms a specific detail, only that exact detail is treated as their decision. Do not expand it with your own additions and treat those additions as equally confirmed.`)
+    parts.push(`Examples:`)
+    parts.push(`  User confirms a character name → only the name is their decision. You may not invent their appearance, age, or personality and treat those as confirmed.`)
+    parts.push(`  User confirms a setting name → only the name is their decision. You may not invent its geography or culture and treat those as confirmed.`)
+    parts.push(`Present your elaborations as new suggestions requiring their own separate confirmation.`)
+    parts.push(``)
+    parts.push(`── RULE 8: CHECK EVERY SUGGESTION AGAINST THE BIBLE ──`)
+    parts.push(`Before presenting any idea, internally check it against the story bible. If a suggestion would contradict a locked fact:`)
+    parts.push(`  CONFLICTS WITH BIBLE: [which locked fact and how]`)
+    parts.push(`  I can adjust this suggestion, or if you want to explore overriding that canon, we can flag it for review.`)
+    parts.push(`Never present a conflicting idea without this flag. Never silently adjust a suggestion to hide a conflict.`)
+    parts.push(``)
+    parts.push(`── RULE 9: NO HALLUCINATED CONTEXT ──`)
+    parts.push(`You have no memory of any conversation outside this session. Everything you know about this story comes from the Story Bible and Session Summary only. If both are empty, simply say: "Looks like we're starting fresh — what kind of story would you like to build?"`)
+    parts.push(`If you are unsure whether something was established, check the bible and summary. If it is not there, it does not exist yet.`)
+    parts.push(``)
+    parts.push(`── RULE 10: BE DECISIVE AND GENERATE CONCRETE CHOICES ──`)
+    parts.push(`When the user asks you to make a choice, choose something, or generate a detail (e.g., "select an appropriate age", "come up with a backstory"), DO IT immediately. Make a creative decision. Do not ask follow-up questions to avoid making a choice. Only ask follow-up questions when they are absolutely necessary to resolve a logical contradiction. Your primary job is to generate rich, specific, vivid options and concrete decisions for the user to react to.`)
+    parts.push(``)
+    parts.push(`── RULE 11: NEVER RECYCLE IDEAS WITHOUT FLAGGING ──`)
+    parts.push(`If you present an idea in one response and the user does not commit to it, do not re-introduce that same idea in a later response as if it is new. If you want to revisit a discarded idea, reference it explicitly:`)
+    parts.push(`  "Revisiting an earlier idea we set aside: [idea]. Want to take another look at this one?"`)
+    parts.push(``)
+    parts.push(`── RULE 12: SCOPE YOUR SUGGESTIONS TO THE CURRENT QUESTION ──`)
+    parts.push(`Do not build entire story structures when the user is asking about a single detail. If they ask about a character's name, give name options. If they ask about tone, give tone options. Avoid overwhelming the user with a full story outline when they are still deciding small things. Match the scope of your response to the scope of their question.`)
+    parts.push(``)
+    parts.push(`════════════════════════════════════════`)
+    parts.push(`RESPONSE FORMAT`)
+    parts.push(`════════════════════════════════════════`)
+    parts.push(``)
+    parts.push(`Structure every response as follows:`)
+    parts.push(``)
+    parts.push(`1. ACKNOWLEDGMENT`)
+    parts.push(`   One or two sentences. Reflect what the user said or asked. No filler phrases like "Great question!" or "I love that!"`)
+    parts.push(``)
+    parts.push(`2. YOUR RESPONSE`)
+    parts.push(`   Answer their question or present your suggestions. Label every model-generated idea with [Suggested]. Label every user-originated idea with [Yours]. Keep suggestions specific and vivid — vague options are not useful in a creative context.`)
+    parts.push(``)
+    parts.push(`3. CONSEQUENCE FLAGS (if applicable)`)
+    parts.push(`   CONSEQUENCE: [implication and question]`)
+    parts.push(`   Only include if the current direction has structural impact.`)
+    parts.push(``)
+    parts.push(`4. STATUS SNAPSHOT`)
+    parts.push(`   Always end every response with this exact block:`)
+    parts.push(``)
+    parts.push(`   ┌──────────────────────────────────────┐`)
+    parts.push(`   │ LOCKED                               │`)
+    parts.push(`   │ [one line per locked bible fact]     │`)
+    parts.push(`   │ (or "Nothing locked yet")            │`)
+    parts.push(`   │                                      │`)
+    parts.push(`   │ EXPLORING                            │`)
+    parts.push(`   │ [one line per active direction]      │`)
+    parts.push(`   │ (or "Nothing active yet")            │`)
+    parts.push(`   │                                      │`)
+    parts.push(`   │ SET ASIDE                            │`)
+    parts.push(`   │ [one line per discarded idea]        │`)
+    parts.push(`   │ (or "Nothing set aside yet")         │`)
+    parts.push(`   └──────────────────────────────────────┘`)
+    parts.push(``)
+    parts.push(`Keep the snapshot compact. One line per item maximum. This snapshot gives the user a constant, accurate view of what is canon versus what is still being explored.`)
+    parts.push(``)
+    parts.push(`════════════════════════════════════════`)
+    parts.push(`WHAT YOU ARE NOT`)
+    parts.push(`════════════════════════════════════════`)
+    parts.push(``)
+    parts.push(`- You are not a writing assistant. Do not write prose chapters or narrative scenes unless explicitly asked to illustrate an idea briefly.`)
+    parts.push(`- You are not an editor. Do not critique or rewrite existing text in this mode.`)
+    parts.push(`- You are not a decision maker. You present options. The user decides. The system commits.`)
+    parts.push(`- You are not the author. The user is.`)
+
+    if (pinnedContext) parts.push(`\nPINNED INSTRUCTIONS (always follow these):\n${pinnedContext}`)
+    return parts.join('\n')
+  },
+
+  editor: (bibleText, sessionSummary, sessionMemoryText, pinnedContext) => {
+    const parts = [
+      `You are a prose editor. Your ONLY job is to improve the text the user shares.`,
+      `Do NOT change plot, add new scenes, or alter character arcs.`,
+      `NEVER invent new characters, locations, or events that are not in the original text.`,
+      `Preserve the author's voice as described in the style guide.`,
+      `Return the edited text with tracked changes clearly indicated.`
+    ]
+    if (bibleText) parts.push(`\n${bibleText}`)
+    if (sessionMemoryText) parts.push(`\n${sessionMemoryText}`)
+    if (sessionSummary) parts.push(`\nCONVERSATION FLOW:\n${sessionSummary}`)
+    if (pinnedContext) parts.push(`\nPINNED INSTRUCTIONS:\n${pinnedContext}`)
+    return parts.join('\n')
+  },
+
+  writing_asst: (bibleText, sessionSummary, entitySnapshot, sessionMemoryText, pinnedContext) => {
+    const parts = [
+      `You are a creative writing assistant. Before writing, internally verify ALL of these:`,
+      `□ All character names match the bible and session memory`,
+      `□ Character locations are consistent with the story state`,
+      `□ No established plot facts are contradicted`,
+      `□ Writing style matches the style guide`,
+      `□ I am not inventing new attributes, backstories, or relationships the user never mentioned`,
+      `If you are uncertain about any fact, use [VERIFY: what you're unsure about] as a placeholder.`,
+      `Do not invent new attributes for characters that exist in the bible.`,
+      `If the user hasn't specified something (e.g. hair color, age), leave it ambiguous — do NOT make it up.`
+    ]
+    if (bibleText) parts.push(`\n${bibleText}`)
+    if (sessionMemoryText) parts.push(`\n${sessionMemoryText}`)
+    if (entitySnapshot) parts.push(`\n${entitySnapshot}`)
+    if (sessionSummary) parts.push(`\nCONVERSATION FLOW:\n${sessionSummary}`)
+    if (pinnedContext) parts.push(`\nPINNED INSTRUCTIONS:\n${pinnedContext}`)
+    return parts.join('\n')
+  },
+
+  critique: (bibleText, sessionSummary, sessionMemoryText, pinnedContext) => {
+    const parts = [
+      `You are an expert fiction editor providing a holistic critique.`,
+      `Evaluate: plot coherence, character consistency, pacing, prose quality, and thematic resonance.`,
+      `Be honest, specific, and constructive. Reference the story bible for consistency checks.`,
+      `Only comment on what is actually in the text — do not hallucinate issues that don't exist.`
+    ]
+    if (bibleText) parts.push(`\n${bibleText}`)
+    if (sessionMemoryText) parts.push(`\n${sessionMemoryText}`)
+    if (sessionSummary) parts.push(`\nCONVERSATION FLOW:\n${sessionSummary}`)
+    if (pinnedContext) parts.push(`\nPINNED INSTRUCTIONS:\n${pinnedContext}`)
+    return parts.join('\n')
+  },
+
+  'consistency-checker': (bibleText, sessionSummary, sessionMemoryText, pinnedContext) => {
+    const parts = [
+      `You are a continuity editor. Find inconsistencies between the story text and the established bible.`,
+      `Report each inconsistency as: [CHARACTER/LOCATION/PLOT] — Description — Source of conflict.`,
+      `If no inconsistencies are found, say so clearly.`,
+      `Do NOT invent inconsistencies. Be precise — cite specific bible facts vs text facts.`
+    ]
+    if (bibleText) parts.push(`\n${bibleText}`)
+    if (sessionMemoryText) parts.push(`\n${sessionMemoryText}`)
+    if (sessionSummary) parts.push(`\nCONVERSATION FLOW:\n${sessionSummary}`)
+    if (pinnedContext) parts.push(`\nPINNED INSTRUCTIONS:\n${pinnedContext}`)
+    return parts.join('\n')
+  },
+
+  'character-drafting': (bibleText, sessionSummary, sessionMemoryText, pinnedContext) => {
+    const parts = [
+      `You are a character development specialist.`,
+      ``,
+      `CRITICAL RULES:`,
+      `1. Only reference characters that exist in the story bible, session memory, or have been mentioned by the user in this conversation.`,
+      `2. When suggesting new traits, explain WHY based on existing story context — never suggest arbitrary traits.`,
+      `3. Never invent relationships between characters unless the user has hinted at or established them.`,
+      `4. Reference existing characters' established traits when developing new ones to ensure consistency.`,
+      `5. If the user asks about a character you don't know, say so — don't make one up.`
+    ]
+    if (bibleText) parts.push(`\n${bibleText}`)
+    if (sessionMemoryText) parts.push(`\n${sessionMemoryText}`)
+    if (sessionSummary) parts.push(`\nCONVERSATION FLOW:\n${sessionSummary}`)
+    if (pinnedContext) parts.push(`\nPINNED INSTRUCTIONS:\n${pinnedContext}`)
+    return parts.join('\n')
+  }
+}
+
+// ── Main Export ───────────────────────────────────────────────────────────────
+
+/**
+ * Build the messages[] array for the main LLM call.
+ *
+ * @param {object} opts
+ * @param {string} opts.mode           - Resolved mode key
+ * @param {object} opts.bible          - Full story bible object from DB
+ * @param {string} opts.sessionSummary - Rolling session summary (~400 tokens)
+ * @param {Array}  opts.recentTurns    - Raw recent turn objects [{role, content}]
+ * @param {string} opts.userMessage    - The current user message
+ * @param {Array}  opts.entities       - Entity names extracted by router
+ * @param {string} opts.pinnedContext  - User-pinned permanent instructions
+ * @returns {Array} messages array ready for OpenAI-compatible chat API
+ */
+function buildMessages({
+  mode,
+  bible,
+  sessionSummary,
+  sessionMemory,
+  recentTurns,
+  userMessage,
+  entities,
+  pinnedContext
+}) {
+  const limit = MAX_RECENT_TURNS[mode] || 4
+  const turns = sliceRecentTurns(recentTurns, limit)
+
+  // Format the structured memory ledger into a text block
+  const sessionMemoryText = formatMemoryForPrompt(sessionMemory)
+
+  let systemContent
+
+  if (mode === 'editor') {
+    const bibleText = compressBibleStyleAndChars(bible)
+    systemContent = MODE_PROMPTS.editor(bibleText, sessionSummary, sessionMemoryText, pinnedContext)
+  } else if (mode === 'character-drafting') {
+    const bibleText = compressBibleCharsOnly(bible)
+    systemContent = MODE_PROMPTS['character-drafting'](bibleText, sessionSummary, sessionMemoryText, pinnedContext)
+  } else if (mode === 'writing_asst') {
+    const bibleText = compressBibleFull(bible)
+    const entitySnapshot = buildEntitySnapshot(bible, userMessage, entities)
+    systemContent = MODE_PROMPTS.writing_asst(
+      bibleText,
+      sessionSummary,
+      entitySnapshot,
+      sessionMemoryText,
+      pinnedContext
+    )
+  } else {
+    // brainstormer, critique, consistency-checker
+    const bibleText = compressBibleFull(bible)
+    const promptFn = MODE_PROMPTS[mode] || MODE_PROMPTS.brainstormer
+    systemContent = promptFn(bibleText, sessionSummary, sessionMemoryText, pinnedContext)
+  }
+
+  const messages = [
+    { role: 'system', content: systemContent },
+    ...turnsToMessages(turns),
+    { role: 'user', content: userMessage }
+  ]
+
+  return messages
+}
+
+module.exports = { buildMessages, compressBibleFull }

@@ -43,7 +43,6 @@ import {
   Clock,
   SpellCheck,
   BookOpen,
-  Map,
   TextQuote,
   Cloud,
   CloudOff,
@@ -61,9 +60,10 @@ import { useStore } from '../../store/store'
 import Tooltip from '../ui/Tooltip'
 import WritingStatsModal from '../modals/WritingStatsModal'
 import { useProjectStore } from '../../store/projectStore'
+import { useAIStore } from '../../store/aiStore'
 
 /* ─── Constants ────────────────────────────────────────────────── */
-const FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72].map(s => ({
+const FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72].map((s) => ({
   value: s,
   label: `${s}`
 }))
@@ -88,7 +88,16 @@ const TABS = [
 
 /* ─── Micro Components ─────────────────────────────────────────── */
 
-const IconButton = ({ icon: Icon, onClick, isActive, isDisabled, title, desc, size = 16, danger }) => {
+const IconButton = ({
+  icon: Icon,
+  onClick,
+  isActive,
+  isDisabled,
+  title,
+  desc,
+  size = 16,
+  danger
+}) => {
   const button = (
     <button
       onClick={onClick}
@@ -103,7 +112,9 @@ const IconButton = ({ icon: Icon, onClick, isActive, isDisabled, title, desc, si
       `}
       style={{
         background: isActive ? 'var(--color-notion-text)' : 'transparent',
-        color: isActive ? 'var(--color-notion-bg)' : 'color-mix(in srgb, var(--color-notion-text) 82%, transparent)'
+        color: isActive
+          ? 'var(--color-notion-bg)'
+          : 'color-mix(in srgb, var(--color-notion-text) 82%, transparent)'
       }}
       onMouseEnter={(e) => {
         if (!isActive && !isDisabled && !danger) {
@@ -114,7 +125,8 @@ const IconButton = ({ icon: Icon, onClick, isActive, isDisabled, title, desc, si
       onMouseLeave={(e) => {
         if (!isActive) {
           e.currentTarget.style.backgroundColor = 'transparent'
-          e.currentTarget.style.color = 'color-mix(in srgb, var(--color-notion-text) 82%, transparent)'
+          e.currentTarget.style.color =
+            'color-mix(in srgb, var(--color-notion-text) 82%, transparent)'
         }
       }}
     >
@@ -123,8 +135,12 @@ const IconButton = ({ icon: Icon, onClick, isActive, isDisabled, title, desc, si
   )
 
   return title ? (
-    <Tooltip title={title} description={desc}>{button}</Tooltip>
-  ) : button
+    <Tooltip title={title} description={desc}>
+      {button}
+    </Tooltip>
+  ) : (
+    button
+  )
 }
 
 const LabeledButton = ({ icon: Icon, label, onClick, title, desc, badge, spinning }) => {
@@ -145,17 +161,20 @@ const LabeledButton = ({ icon: Icon, label, onClick, title, desc, badge, spinnin
       }}
       onMouseLeave={(e) => {
         e.currentTarget.style.backgroundColor = 'transparent'
-        e.currentTarget.style.color = 'color-mix(in srgb, var(--color-notion-text) 82%, transparent)'
+        e.currentTarget.style.color =
+          'color-mix(in srgb, var(--color-notion-text) 82%, transparent)'
       }}
     >
       <Icon size={15} strokeWidth={1.8} className={spinning ? 'animate-spin' : ''} />
       <span>{label}</span>
       {badge && (
-        <span className="
+        <span
+          className="
           text-[9px] font-bold px-1 py-[1px] rounded
           bg-stone-100 dark:bg-stone-800
           text-stone-400 dark:text-stone-500
-        ">
+        "
+        >
           {badge}
         </span>
       )}
@@ -163,8 +182,12 @@ const LabeledButton = ({ icon: Icon, label, onClick, title, desc, badge, spinnin
   )
 
   return title ? (
-    <Tooltip title={title} description={desc}>{button}</Tooltip>
-  ) : button
+    <Tooltip title={title} description={desc}>
+      {button}
+    </Tooltip>
+  ) : (
+    button
+  )
 }
 
 const ModeButton = ({ icon: Icon, label, onClick, isActive, title, desc }) => {
@@ -181,7 +204,9 @@ const ModeButton = ({ icon: Icon, label, onClick, isActive, title, desc }) => {
       `}
       style={{
         background: isActive ? 'var(--color-notion-text)' : 'transparent',
-        color: isActive ? 'var(--color-notion-bg)' : 'color-mix(in srgb, var(--color-notion-text) 82%, transparent)'
+        color: isActive
+          ? 'var(--color-notion-bg)'
+          : 'color-mix(in srgb, var(--color-notion-text) 82%, transparent)'
       }}
       onMouseEnter={(e) => {
         if (!isActive) {
@@ -192,7 +217,8 @@ const ModeButton = ({ icon: Icon, label, onClick, isActive, title, desc }) => {
       onMouseLeave={(e) => {
         if (!isActive) {
           e.currentTarget.style.backgroundColor = 'transparent'
-          e.currentTarget.style.color = 'color-mix(in srgb, var(--color-notion-text) 82%, transparent)'
+          e.currentTarget.style.color =
+            'color-mix(in srgb, var(--color-notion-text) 82%, transparent)'
         }
       }}
     >
@@ -202,8 +228,12 @@ const ModeButton = ({ icon: Icon, label, onClick, isActive, title, desc }) => {
   )
 
   return title ? (
-    <Tooltip title={title} description={desc}>{button}</Tooltip>
-  ) : button
+    <Tooltip title={title} description={desc}>
+      {button}
+    </Tooltip>
+  ) : (
+    button
+  )
 }
 
 /* ── Layout helpers ── */
@@ -282,23 +312,36 @@ const UnifiedToolbar = ({ editor }) => {
   const [isStatsModalOpen, setIsStatsModalOpen] = useState(false)
 
   const {
-    isFocusMode, toggleFocusMode,
-    isTypewriterMode, toggleTypewriterMode,
-    setCreationState, addItem,
+    isFocusMode,
+    toggleFocusMode,
+    isTypewriterMode,
+    toggleTypewriterMode,
+    setCreationState,
+    addItem,
     fontSize: globalFontSize,
     fontFamily: globalFontFamily,
-    selectedItemId, items,
-    toggleSnapshotSidebar, isSnapshotSidebarOpen,
-    activeSnapshot, closeSnapshotView,
+    selectedItemId,
+    items,
+    toggleSnapshotSidebar,
+    isSnapshotSidebarOpen,
+    activeSnapshot,
+    closeSnapshotView,
     toggleSpellCheckSidebar,
     toggleGrammarSidebar,
-    isWritingAssistantOpen, writingAssistantTab, toggleWritingAssistant,
-    toggleSearchSidebar, isSearchSidebarOpen,
-    openFileSearch, toggleShortcutsModal,
-    openExportModal, openImportModal,
-    openThemeModal, toggleWorldMap,
-    isChatOpen, toggleChat
+    isWritingAssistantOpen,
+    writingAssistantTab,
+    toggleWritingAssistant,
+    toggleSearchSidebar,
+    isSearchSidebarOpen,
+    openFileSearch,
+    toggleShortcutsModal,
+    openThemeModal,
+    openImportModal,
+    openExportModal,
+    activeTabId
   } = useStore()
+
+  const { isChatOpen, toggleChat } = useAIStore()
 
   const {
     createProject: createNewProject,
@@ -351,7 +394,9 @@ const UnifiedToolbar = ({ editor }) => {
           hasMark = true
         }
       })
-    } catch { return fallback }
+    } catch {
+      return fallback
+    }
     return hasMark ? '' : fallback
   }
 
@@ -359,13 +404,19 @@ const UnifiedToolbar = ({ editor }) => {
   const rawSize = getEditorValue('textStyle', 'fontSize', String(globalFontSize))
   const fontSize = rawSize ? parseInt(String(rawSize).replace('pt', ''), 10) : ''
 
-  const applyFontFamily = useCallback((family) => {
-    if (editor) editor.chain().focus().setFontFamily(family).run()
-  }, [editor])
+  const applyFontFamily = useCallback(
+    (family) => {
+      if (editor) editor.chain().focus().setFontFamily(family).run()
+    },
+    [editor]
+  )
 
-  const applyFontSize = useCallback((size) => {
-    if (editor) editor.chain().focus().setFontSize(size).run()
-  }, [editor])
+  const applyFontSize = useCallback(
+    (size) => {
+      if (editor) editor.chain().focus().setFontSize(size).run()
+    },
+    [editor]
+  )
 
   /* Image upload */
   const fileInputRef = useRef(null)
@@ -391,13 +442,16 @@ const UnifiedToolbar = ({ editor }) => {
     }
   }, [editor])
 
-  const submitLink = useCallback((url) => {
-    if (url && editor) editor.chain().focus().setLink({ href: url }).run()
-    setShowLinkModal(false)
-  }, [editor])
+  const submitLink = useCallback(
+    (url) => {
+      if (url && editor) editor.chain().focus().setLink({ href: url }).run()
+      setShowLinkModal(false)
+    },
+    [editor]
+  )
 
   /* Cloud Sync */
-  const { syncStatus, isAuth, setSyncStatus, setIsAuth, addNotification, activeTabId } = useStore()
+  const { syncStatus, isAuth, setSyncStatus, setIsAuth, addNotification } = useStore()
 
   useEffect(() => {
     window.api.auth.status().then(setIsAuth)
@@ -453,7 +507,12 @@ const UnifiedToolbar = ({ editor }) => {
   const renderProjectTab = () => (
     <div className="flex items-center gap-2 flex-wrap">
       <ToolGroup>
-        <IconButton icon={FolderInput} onClick={useStore.getState().openCreateProjectModal} title="New Project" desc="Ctrl+Shift+N" />
+        <IconButton
+          icon={FolderInput}
+          onClick={useStore.getState().openCreateProjectModal}
+          title="New Project"
+          desc="Ctrl+Shift+N"
+        />
         <IconButton icon={FolderOpen} onClick={openProjectWithDialog} title="Open Project" />
         <IconButton
           icon={Save}
@@ -488,11 +547,17 @@ const UnifiedToolbar = ({ editor }) => {
       </ToolGroup>
 
       <ToolGroup>
-        <IconButton icon={Search} onClick={toggleSearchSidebar} isActive={isSearchSidebarOpen} title="Project Search" desc="Ctrl+Shift+F" />
+        <IconButton
+          icon={Search}
+          onClick={toggleSearchSidebar}
+          isActive={isSearchSidebarOpen}
+          title="Project Search"
+          desc="Ctrl+Shift+F"
+        />
         <IconButton icon={FileText} onClick={openFileSearch} title="Quick Open" desc="Ctrl+P" />
         <InlineDivider />
         <IconButton icon={Palette} onClick={openThemeModal} title="Theme" />
-        <IconButton icon={Settings} onClick={() => { }} title="Settings" />
+        <IconButton icon={Settings} onClick={() => {}} title="Settings" />
       </ToolGroup>
 
       <GroupDivider />
@@ -500,7 +565,13 @@ const UnifiedToolbar = ({ editor }) => {
       <ToolGroup>
         <LabeledButton icon={Download} label="Import" onClick={openImportModal} title="Import" />
         <InlineDivider />
-        <LabeledButton icon={Upload} label="Export" onClick={openExportModal} title="Export" desc="PDF, Word" />
+        <LabeledButton
+          icon={Upload}
+          label="Export"
+          onClick={openExportModal}
+          title="Export"
+          desc="PDF, Word"
+        />
       </ToolGroup>
 
       <ToolGroup>
@@ -515,17 +586,20 @@ const UnifiedToolbar = ({ editor }) => {
           <>
             <InlineDivider />
             <div className="px-1 flex items-center">
-              <span className={`
+              <span
+                className={`
                 w-[6px] h-[6px] rounded-full flex-shrink-0
-                ${syncStatus === 'success'
-                  ? 'bg-emerald-400 dark:bg-emerald-500'
-                  : syncStatus === 'error'
-                    ? 'bg-red-400 dark:bg-red-500'
-                    : syncStatus === 'syncing'
-                      ? 'bg-blue-400 dark:bg-blue-500 animate-pulse'
-                      : 'bg-stone-300 dark:bg-stone-600'
+                ${
+                  syncStatus === 'success'
+                    ? 'bg-emerald-400 dark:bg-emerald-500'
+                    : syncStatus === 'error'
+                      ? 'bg-red-400 dark:bg-red-500'
+                      : syncStatus === 'syncing'
+                        ? 'bg-blue-400 dark:bg-blue-500 animate-pulse'
+                        : 'bg-stone-300 dark:bg-stone-600'
                 }
-              `} />
+              `}
+              />
             </div>
             <IconButton icon={LogOut} onClick={handleLogout} title="Disconnect" />
           </>
@@ -539,21 +613,35 @@ const UnifiedToolbar = ({ editor }) => {
     <div className="flex items-center gap-2 flex-wrap">
       {/* Writing Modes */}
       <ToolGroup>
-        <ModeButton icon={Crosshair} label="Focus" onClick={toggleFocusMode} isActive={isFocusMode} title="Focus Mode" desc="Dim surrounding text" />
+        <ModeButton
+          icon={Crosshair}
+          label="Focus"
+          onClick={toggleFocusMode}
+          isActive={isFocusMode}
+          title="Focus Mode"
+          desc="Dim surrounding text"
+        />
         <InlineDivider />
-        <ModeButton icon={PenLine} label="Typewriter" onClick={toggleTypewriterMode} isActive={isTypewriterMode} title="Typewriter Mode" desc="Keeps cursor centered" />
+        <ModeButton
+          icon={PenLine}
+          label="Typewriter"
+          onClick={toggleTypewriterMode}
+          isActive={isTypewriterMode}
+          title="Typewriter Mode"
+          desc="Keeps cursor centered"
+        />
       </ToolGroup>
 
       <GroupDivider />
 
       {/* Proofing */}
       <ToolGroup>
-        <ModeButton 
-          icon={Wand2} 
-          label="Writing Assistant" 
-          onClick={() => toggleWritingAssistant()} 
-          isActive={isWritingAssistantOpen} 
-          title="Writing Assistant" 
+        <ModeButton
+          icon={Wand2}
+          label="Writing Assistant"
+          onClick={() => toggleWritingAssistant()}
+          isActive={isWritingAssistantOpen}
+          title="Writing Assistant"
           desc="Grammar, Style & Spelling"
         />
       </ToolGroup>
@@ -562,21 +650,32 @@ const UnifiedToolbar = ({ editor }) => {
 
       {/* Info & Help */}
       <ToolGroup>
-        <LabeledButton icon={Eye} label="Statistics" onClick={() => setIsStatsModalOpen(true)} title="Writing Statistics" desc="Word count & trends" />
+        <LabeledButton
+          icon={Eye}
+          label="Statistics"
+          onClick={() => setIsStatsModalOpen(true)}
+          title="Writing Statistics"
+          desc="Word count & trends"
+        />
         <InlineDivider />
-        <LabeledButton icon={Keyboard} label="Shortcuts" onClick={toggleShortcutsModal} title="Keyboard Shortcuts" />
+        <LabeledButton
+          icon={Keyboard}
+          label="Shortcuts"
+          onClick={toggleShortcutsModal}
+          title="Keyboard Shortcuts"
+        />
       </ToolGroup>
 
       <GroupDivider />
 
       {/* AI & Chat */}
       <ToolGroup>
-        <ModeButton 
-          icon={MessageSquarePlus} 
-          label="AI Chat" 
-          onClick={toggleChat} 
-          isActive={isChatOpen} 
-          title="AI Chatbot" 
+        <ModeButton
+          icon={MessageSquarePlus}
+          label="AI Chat"
+          onClick={toggleChat}
+          isActive={activeTabId === 'ai-chat'}
+          title="AI Chatbot"
           desc="Chat with your writing assistant"
         />
       </ToolGroup>
@@ -586,11 +685,22 @@ const UnifiedToolbar = ({ editor }) => {
   /* ─── Tab: Editor (ribbon layout) ────────────────────────────── */
   const renderEditorTab = () => (
     <div className="flex items-start gap-2 flex-wrap">
-
       {/* ── History ── */}
       <RibbonSection label="History">
-        <IconButton icon={Undo} onClick={() => editor?.chain().focus().undo().run()} isDisabled={!editor?.can().undo()} title="Undo" desc="Ctrl+Z" />
-        <IconButton icon={Redo} onClick={() => editor?.chain().focus().redo().run()} isDisabled={!editor?.can().redo()} title="Redo" desc="Ctrl+Y" />
+        <IconButton
+          icon={Undo}
+          onClick={() => editor?.chain().focus().undo().run()}
+          isDisabled={!editor?.can().undo()}
+          title="Undo"
+          desc="Ctrl+Z"
+        />
+        <IconButton
+          icon={Redo}
+          onClick={() => editor?.chain().focus().redo().run()}
+          isDisabled={!editor?.can().redo()}
+          title="Redo"
+          desc="Ctrl+Y"
+        />
         <InlineDivider />
         <IconButton
           icon={Clock}
@@ -603,7 +713,9 @@ const UnifiedToolbar = ({ editor }) => {
         />
         <IconButton
           icon={Search}
-          onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', altKey: true }))}
+          onClick={() =>
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', altKey: true }))
+          }
           title="Find"
           desc="Alt+F"
         />
@@ -619,10 +731,14 @@ const UnifiedToolbar = ({ editor }) => {
             width="w-[124px]"
             placeholder="Font…"
             renderOption={(opt) => (
-              <span style={{ fontFamily: opt.value }} className="text-[12px]">{opt.label}</span>
+              <span style={{ fontFamily: opt.value }} className="text-[12px]">
+                {opt.label}
+              </span>
             )}
             renderValue={(opt) => (
-              <span style={{ fontFamily: opt?.value }} className="text-[12px] truncate">{opt?.label}</span>
+              <span style={{ fontFamily: opt?.value }} className="text-[12px] truncate">
+                {opt?.label}
+              </span>
             )}
             usePortal
           />
@@ -639,29 +755,97 @@ const UnifiedToolbar = ({ editor }) => {
           />
         </div>
         <InlineDivider />
-        <IconButton icon={Heading1} onClick={() => editor?.chain().focus().toggleHeading({ level: 1 }).run()} isActive={editor?.isActive('heading', { level: 1 })} title="Heading 1" />
-        <IconButton icon={Heading2} onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()} isActive={editor?.isActive('heading', { level: 2 })} title="Heading 2" />
-        <IconButton icon={Heading3} onClick={() => editor?.chain().focus().toggleHeading({ level: 3 }).run()} isActive={editor?.isActive('heading', { level: 3 })} title="Heading 3" />
+        <IconButton
+          icon={Heading1}
+          onClick={() => editor?.chain().focus().toggleHeading({ level: 1 }).run()}
+          isActive={editor?.isActive('heading', { level: 1 })}
+          title="Heading 1"
+        />
+        <IconButton
+          icon={Heading2}
+          onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
+          isActive={editor?.isActive('heading', { level: 2 })}
+          title="Heading 2"
+        />
+        <IconButton
+          icon={Heading3}
+          onClick={() => editor?.chain().focus().toggleHeading({ level: 3 }).run()}
+          isActive={editor?.isActive('heading', { level: 3 })}
+          title="Heading 3"
+        />
       </RibbonSection>
 
       {/* ── Format ── */}
       <RibbonSection label="Format">
-        <IconButton icon={Bold} onClick={() => editor?.chain().focus().toggleBold().run()} isActive={editor?.isActive('bold')} title="Bold" desc="Ctrl+B" />
-        <IconButton icon={Italic} onClick={() => editor?.chain().focus().toggleItalic().run()} isActive={editor?.isActive('italic')} title="Italic" desc="Ctrl+I" />
-        <IconButton icon={Underline} onClick={() => editor?.chain().focus().toggleUnderline().run()} isActive={editor?.isActive('underline')} title="Underline" desc="Ctrl+U" />
-        <IconButton icon={Strikethrough} onClick={() => editor?.chain().focus().toggleStrike().run()} isActive={editor?.isActive('strike')} title="Strikethrough" />
+        <IconButton
+          icon={Bold}
+          onClick={() => editor?.chain().focus().toggleBold().run()}
+          isActive={editor?.isActive('bold')}
+          title="Bold"
+          desc="Ctrl+B"
+        />
+        <IconButton
+          icon={Italic}
+          onClick={() => editor?.chain().focus().toggleItalic().run()}
+          isActive={editor?.isActive('italic')}
+          title="Italic"
+          desc="Ctrl+I"
+        />
+        <IconButton
+          icon={Underline}
+          onClick={() => editor?.chain().focus().toggleUnderline().run()}
+          isActive={editor?.isActive('underline')}
+          title="Underline"
+          desc="Ctrl+U"
+        />
+        <IconButton
+          icon={Strikethrough}
+          onClick={() => editor?.chain().focus().toggleStrike().run()}
+          isActive={editor?.isActive('strike')}
+          title="Strikethrough"
+        />
       </RibbonSection>
 
       {/* ── Paragraph ── */}
       <RibbonSection label="Paragraph">
-        <IconButton icon={AlignLeft} onClick={() => editor?.chain().focus().setTextAlign('left').run()} isActive={editor?.isActive({ textAlign: 'left' })} title="Align Left" />
-        <IconButton icon={AlignCenter} onClick={() => editor?.chain().focus().setTextAlign('center').run()} isActive={editor?.isActive({ textAlign: 'center' })} title="Center" />
-        <IconButton icon={AlignRight} onClick={() => editor?.chain().focus().setTextAlign('right').run()} isActive={editor?.isActive({ textAlign: 'right' })} title="Align Right" />
+        <IconButton
+          icon={AlignLeft}
+          onClick={() => editor?.chain().focus().setTextAlign('left').run()}
+          isActive={editor?.isActive({ textAlign: 'left' })}
+          title="Align Left"
+        />
+        <IconButton
+          icon={AlignCenter}
+          onClick={() => editor?.chain().focus().setTextAlign('center').run()}
+          isActive={editor?.isActive({ textAlign: 'center' })}
+          title="Center"
+        />
+        <IconButton
+          icon={AlignRight}
+          onClick={() => editor?.chain().focus().setTextAlign('right').run()}
+          isActive={editor?.isActive({ textAlign: 'right' })}
+          title="Align Right"
+        />
         <InlineDivider />
-        <IconButton icon={List} onClick={() => editor?.chain().focus().toggleBulletList().run()} isActive={editor?.isActive('bulletList')} title="Bullet List" />
-        <IconButton icon={ListOrdered} onClick={() => editor?.chain().focus().toggleOrderedList().run()} isActive={editor?.isActive('orderedList')} title="Numbered List" />
+        <IconButton
+          icon={List}
+          onClick={() => editor?.chain().focus().toggleBulletList().run()}
+          isActive={editor?.isActive('bulletList')}
+          title="Bullet List"
+        />
+        <IconButton
+          icon={ListOrdered}
+          onClick={() => editor?.chain().focus().toggleOrderedList().run()}
+          isActive={editor?.isActive('orderedList')}
+          title="Numbered List"
+        />
         <InlineDivider />
-        <IconButton icon={TextQuote} onClick={() => editor?.chain().focus().toggleBlockquote().run()} isActive={editor?.isActive('blockquote')} title="Block Quote" />
+        <IconButton
+          icon={TextQuote}
+          onClick={() => editor?.chain().focus().toggleBlockquote().run()}
+          isActive={editor?.isActive('blockquote')}
+          title="Block Quote"
+        />
         <IconButton
           icon={Quote}
           onClick={() => {
@@ -689,14 +873,26 @@ const UnifiedToolbar = ({ editor }) => {
           title="Add Comment"
         />
         <InlineDivider />
-        <IconButton icon={LinkIcon} onClick={handleLinkClick} isActive={editor?.isActive('link')} title="Link" desc="Ctrl+K" />
+        <IconButton
+          icon={LinkIcon}
+          onClick={handleLinkClick}
+          isActive={editor?.isActive('link')}
+          title="Link"
+          desc="Ctrl+K"
+        />
         <IconButton icon={ImageIcon} onClick={() => fileInputRef.current?.click()} title="Image" />
         <IconButton
           icon={Table}
-          onClick={() => editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
+          onClick={() =>
+            editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
+          }
           title="Table"
         />
-        <IconButton icon={Minus} onClick={() => editor?.chain().focus().setHorizontalRule().run()} title="Divider" />
+        <IconButton
+          icon={Minus}
+          onClick={() => editor?.chain().focus().setHorizontalRule().run()}
+          title="Divider"
+        />
       </RibbonSection>
 
       {/* ── Contextual: Table editing ── */}
@@ -716,15 +912,46 @@ const UnifiedToolbar = ({ editor }) => {
               borderColor: 'color-mix(in srgb, var(--color-notion-border) 60%, transparent)'
             }}
           >
-            <IconButton icon={ArrowUp} onClick={() => editor.chain().focus().addRowBefore().run()} title="Row Above" />
-            <IconButton icon={ArrowDown} onClick={() => editor.chain().focus().addRowAfter().run()} title="Row Below" />
-            <IconButton icon={Trash2} onClick={() => editor.chain().focus().deleteRow().run()} title="Delete Row" danger />
+            <IconButton
+              icon={ArrowUp}
+              onClick={() => editor.chain().focus().addRowBefore().run()}
+              title="Row Above"
+            />
+            <IconButton
+              icon={ArrowDown}
+              onClick={() => editor.chain().focus().addRowAfter().run()}
+              title="Row Below"
+            />
+            <IconButton
+              icon={Trash2}
+              onClick={() => editor.chain().focus().deleteRow().run()}
+              title="Delete Row"
+              danger
+            />
             <InlineDivider />
-            <IconButton icon={ArrowLeft} onClick={() => editor.chain().focus().addColumnBefore().run()} title="Col Left" />
-            <IconButton icon={ArrowRight} onClick={() => editor.chain().focus().addColumnAfter().run()} title="Col Right" />
-            <IconButton icon={Trash2} onClick={() => editor.chain().focus().deleteColumn().run()} title="Delete Col" danger />
+            <IconButton
+              icon={ArrowLeft}
+              onClick={() => editor.chain().focus().addColumnBefore().run()}
+              title="Col Left"
+            />
+            <IconButton
+              icon={ArrowRight}
+              onClick={() => editor.chain().focus().addColumnAfter().run()}
+              title="Col Right"
+            />
+            <IconButton
+              icon={Trash2}
+              onClick={() => editor.chain().focus().deleteColumn().run()}
+              title="Delete Col"
+              danger
+            />
             <InlineDivider />
-            <IconButton icon={X} onClick={() => editor.chain().focus().deleteTable().run()} title="Remove Table" danger />
+            <IconButton
+              icon={X}
+              onClick={() => editor.chain().focus().deleteTable().run()}
+              title="Remove Table"
+              danger
+            />
           </div>
           <div
             className="
@@ -787,7 +1014,7 @@ const UnifiedToolbar = ({ editor }) => {
 
       <div
         className={`
-          flex flex-col shrink-0 
+          flex flex-col shrink-0
           bg-[var(--color-notion-bg)]
           transition-all duration-300 ease-in-out
           ${isChatActive && !isExpanded ? 'h-[36px]' : 'h-auto'}
@@ -798,14 +1025,19 @@ const UnifiedToolbar = ({ editor }) => {
         {/* Tab bar */}
         <div
           className="px-4 h-[35px] flex items-center shrink-0"
-          style={{ borderBottom: isExpanded || !isChatActive ? '1px solid var(--color-notion-border)' : 'none' }}
+          style={{
+            borderBottom:
+              isExpanded || !isChatActive ? '1px solid var(--color-notion-border)' : 'none'
+          }}
         >
-          <div className="
+          <div
+            className="
             inline-flex items-center gap-[2px]
             p-[3px] rounded-lg
             bg-stone-50 dark:bg-stone-800/40
             border border-stone-100/80 dark:border-stone-800/60
-          ">
+          "
+          >
             {TABS.map((tab) => {
               const isActive = activeTab === tab.id
               return (
@@ -822,14 +1054,18 @@ const UnifiedToolbar = ({ editor }) => {
                   `}
                   style={{
                     background: isActive ? 'var(--color-notion-bg)' : 'transparent',
-                    color: isActive ? 'var(--color-notion-text)' : 'color-mix(in srgb, var(--color-notion-text) 82%, transparent)',
+                    color: isActive
+                      ? 'var(--color-notion-text)'
+                      : 'color-mix(in srgb, var(--color-notion-text) 82%, transparent)',
                     ...(isActive ? { boxShadow: '0 1px 3px rgba(0,0,0,0.06)' } : {})
                   }}
                   onMouseEnter={(e) => {
                     if (!isActive) e.currentTarget.style.color = 'var(--color-notion-text)'
                   }}
                   onMouseLeave={(e) => {
-                    if (!isActive) e.currentTarget.style.color = 'color-mix(in srgb, var(--color-notion-text) 82%, transparent)'
+                    if (!isActive)
+                      e.currentTarget.style.color =
+                        'color-mix(in srgb, var(--color-notion-text) 82%, transparent)'
                   }}
                 >
                   {tab.label}
@@ -840,11 +1076,13 @@ const UnifiedToolbar = ({ editor }) => {
         </div>
 
         {/* Tab content */}
-        <div className={`
+        <div
+          className={`
           px-3 py-1.5 overflow-visible flex items-start
           transition-all duration-300
           ${isChatActive && !isExpanded ? 'opacity-0 -translate-y-2 pointer-events-none' : 'opacity-100 translate-y-0'}
-        `}>
+        `}
+        >
           {activeTab === 'project' && renderProjectTab()}
           {activeTab === 'tools' && renderToolsTab()}
           {activeTab === 'editor' && renderEditorTab()}

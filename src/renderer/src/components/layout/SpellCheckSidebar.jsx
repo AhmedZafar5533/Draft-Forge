@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect, useRef, memo } from 'react'
+import React, { useState, useCallback, useEffect, useRef, memo, useMemo } from 'react'
 import { List } from 'react-window'
 import { SpellCheck, X, RefreshCw, Check, Plus, Loader2, AlertCircle } from 'lucide-react'
 import { useStore } from '../../store/store'
@@ -260,6 +260,7 @@ const SpellCheckSidebar = () => {
     }, [selectedKey])
 
     const handleSuggestionClick = useCallback((error, suggestion) => {
+        setErrors(prev => prev.filter(e => e !== error))
         window.dispatchEvent(new CustomEvent('spellcheck:replace', {
             detail: {
                 globalStart: error.globalStart,
@@ -273,6 +274,7 @@ const SpellCheckSidebar = () => {
     }, [])
 
     const handleAddToDictionary = useCallback(async (word) => {
+        setErrors(prev => prev.filter(e => e.word !== word))
         try {
             // Use service to add word (filters errors without rescan)
             await spellCheckService.addWordToDictionary(word)
@@ -342,7 +344,7 @@ const SpellCheckSidebar = () => {
         [selectedKey, errors, suggestions, loadingSuggestions]
     )
 
-    const rowProps = {
+    const rowProps = useMemo(() => ({
         errors,
         selectedKey,
         suggestions,
@@ -351,7 +353,7 @@ const SpellCheckSidebar = () => {
         onSuggestionClick: handleSuggestionClick,
         onAddToDictionary: handleAddToDictionary,
         fullTextLength,
-    }
+    }), [errors, selectedKey, suggestions, loadingSuggestions, handleItemClick, handleSuggestionClick, handleAddToDictionary, fullTextLength])
 
     if (!isSpellCheckSidebarOpen) return null
 

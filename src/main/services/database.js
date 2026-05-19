@@ -79,10 +79,19 @@ export const initDatabase = async () => {
         id TEXT PRIMARY KEY,
         title TEXT NOT NULL,
         project_id TEXT,
+        summary TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       )
     `)
+
+    // Upgrade existing table if summary column is missing
+    try {
+      db.run("ALTER TABLE chat_sessions ADD COLUMN summary TEXT")
+      console.log("[Database] Migrated chat_sessions table: added summary column")
+    } catch (e) {
+      // Column already exists, safe to ignore
+    }
 
     db.run(`
       CREATE TABLE IF NOT EXISTS chat_messages (
@@ -329,8 +338,8 @@ export const saveChatSession = (session) => {
     console.log(`[Database] Saving chat session: ${session.id} (${session.title})`)
     
     db.run(`
-      INSERT OR REPLACE INTO chat_sessions (id, title, project_id, created_at, updated_at)
-      VALUES ('${session.id}', '${session.title.replace(/'/g, "''")}', '${(session.project_id || '').replace(/'/g, "''")}', '${now}', '${now}')
+      INSERT OR REPLACE INTO chat_sessions (id, title, project_id, summary, created_at, updated_at)
+      VALUES ('${session.id}', '${session.title.replace(/'/g, "''")}', '${(session.project_id || '').replace(/'/g, "''")}', '${(session.summary || '').replace(/'/g, "''")}', '${now}', '${now}')
     `)
     
     // Delete existing messages for this session and re-insert
@@ -362,20 +371,20 @@ export const getChatSessions = () => {
   }
   try {
     console.log('[Database] Fetching all chat sessions...')
-    const result = db.exec(`SELECT id, title, project_id FROM chat_sessions ORDER BY updated_at DESC`)
+    const result = db.exec(`SELECT id, title, project_id, summary FROM chat_sessions ORDER BY updated_at DESC`)
     if (!result.length) {
       console.log('[Database] No chat sessions found in DB.')
       return {}
     }
     
     const sessions = {}
-    for (const [id, title, project_id] of result[0].values) {
+    for (const [id, title, project_id, summary] of result[0].values) {
       const msgResult = db.exec(`SELECT id, role, content, timestamp FROM chat_messages WHERE session_id = '${id}' ORDER BY timestamp ASC`)
       const messages = msgResult.length 
         ? msgResult[0].values.map(([mid, role, content, timestamp]) => ({ id: mid, role, content, timestamp }))
         : []
         
-      sessions[id] = { id, title, project_id, messages }
+      sessions[id] = { id, title, project_id, summary: summary || '', messages }
     }
     console.log(`[Database] Loaded ${Object.keys(sessions).length} chat sessions from DB.`)
     return sessions
@@ -388,9 +397,11 @@ export const getChatSessions = () => {
 export const deleteChatSession = (sessionId) => {
   if (!db) return false
   try {
+    // Explicitly delete messages first — sql.js does not reliably cascade via FK constraints
+    db.run(`DELETE FROM chat_messages WHERE session_id = '${sessionId}'`)
     db.run(`DELETE FROM chat_sessions WHERE id = '${sessionId}'`)
-    // Messages are deleted by ON DELETE CASCADE
     saveDatabase()
+    console.log(`[Database] Deleted session ${sessionId} and all its messages`)
     return true
   } catch (err) {
     console.error('[Database] deleteChatSession error:', err)

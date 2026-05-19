@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect, useRef, memo } from 'react'
+import React, { useState, useCallback, useEffect, useRef, memo, useMemo } from 'react'
 import { List } from 'react-window'
 import {
     AlertCircle,
@@ -422,13 +422,13 @@ const GrammarSidebar = () => {
     const grammarCount = issues.filter(i => i.type === 'grammar').length
     const styleCount = issues.filter(i => i.type === 'style').length
 
-    const rowProps = {
+    const rowProps = useMemo(() => ({
         issues,
         selectedKey,
         onItemClick: handleItemClick,
         onApplySuggestion: handleApplySuggestion,
         fullTextLength: fullText.length,
-    }
+    }), [issues, selectedKey, handleItemClick, handleApplySuggestion, fullText.length])
 
     if (!isGrammarSidebarOpen) return null
 

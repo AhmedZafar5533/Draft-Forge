@@ -9,6 +9,7 @@ import {
   Sparkles
 } from 'lucide-react'
 import { useStore } from '../../store/store'
+import { useAIStore } from '../../store/aiStore'
 
 const StreamingText = ({ text, onComplete }) => {
   const [displayedText, setDisplayedText] = useState('')
@@ -40,10 +41,20 @@ const ChatbotWindow = () => {
   const { 
     isChatOpen, 
     closeChat, 
-    chatMessages, 
-    addChatMessage, 
-    clearChat 
-  } = useStore()
+    chatSessions,
+    activeChatId,
+    addChatMessage,
+    deleteChatSession
+  } = useAIStore()
+
+  const currentSession = chatSessions[activeChatId] || { messages: [] }
+  const chatMessages = currentSession.messages
+
+  const clearChat = () => {
+    if (activeChatId && activeChatId !== 'new') {
+      deleteChatSession(activeChatId)
+    }
+  }
   
   const [inputValue, setInputValue] = useState('')
   const [isTyping, setIsTyping] = useState(false)

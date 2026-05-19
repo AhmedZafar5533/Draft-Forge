@@ -1,0 +1,112 @@
+[
+  {
+    "patch": {
+      "adding": [
+        {
+          "field": "characters.protagonist.name",
+          "value": "Leo",
+          "authorship": "model_suggested_user_selected"
+        },
+        {
+          "field": "characters.protagonist.age",
+          "value": "18",
+          "authorship": "model_suggested_user_selected"
+        },
+        {
+          "field": "characters.protagonist.backstory",
+          "value": "Shipwreck survivor with amnesia",
+          "authorship": "model_suggested_user_selected"
+        },
+        {
+          "field": "characters.protagonist.key_item",
+          "value": "A broken compass that points to an unmapped destination",
+          "authorship": "model_suggested_user_selected"
+        },
+        {
+          "field": "world.setting.description",
+          "value": "A chain of floating islands above an endless mist. Falling means disappearing into white.",
+          "authorship": "model_suggested_user_selected"
+        },
+        {
+          "field": "world.rules.islands_drift",
+          "value": "The islands drift slowly in circular currents",
+          "authorship": "model_suggested_user_selected"
+        },
+        {
+          "field": "world.rules.mist_tide",
+          "value": "The mist rises and lowers like a tide, occasionally swallowing smaller islands",
+          "authorship": "model_suggested_user_selected"
+        },
+        {
+          "field": "world.rules.anchored_islands",
+          "value": "Some islands are anchored to something beneath the mist (unknown what)",
+          "authorship": "model_suggested_user_selected"
+        },
+        {
+          "field": "world.locations.inverted_city.name",
+          "value": "The Inverted City",
+          "authorship": "model_suggested_user_selected"
+        },
+        {
+          "field": "world.locations.inverted_city.description",
+          "value": "Hollow rock dome, city on concave ceiling, gravity pulls toward inner curve, rain falls upward into mist",
+          "authorship": "model_suggested_user_selected"
+        },
+        {
+          "field": "plot.direction",
+          "value": "The Lost Road Home (Leo travels from island to island, guided by a broken compass toward an unknown destination)",
+          "authorship": "model_suggested_user_selected"
+        }
+      ],
+      "modifying": [],
+      "removing": [],
+      "consequences": [],
+      "conflicts_with_bible": [],
+      "label": "Commit all agreed facts from conversation: Protagonist name: Leo, Age: 18, Backstory: Shipwreck survivor with amnesia, Key item: A broken compass that points to an unmapped destination, Setting: A chain of floating islands above an endless mist (falling means disappearing into white), World rule: Islands drift slowly in circular currents, World rule: Mist rises and lowers like a tide, swallowing smaller islands temporarily, World rule: Some islands anchored to something beneath the mist (unknown what), Confirmed island: The Inverted City (hollow rock dome, city on concave ceiling, gravity pulls toward inner curve, rain falls upward into mist), Other island concepts set aside: Deep-Jungle Island, Glass-Field Island, Lake Island, Workshop Island, Island of Ash."
+    },
+    "applied_at": "2026-05-19T17:15:36.942Z"
+  },
+  {
+    "patch": {
+      "adding": [],
+      "modifying": [],
+      "removing": [],
+      "consequences": [],
+      "conflicts_with_bible": [],
+      "label": "they should be added to the story bible"
+    },
+    "applied_at": "2026-05-19T16:34:11.132Z"
+  },
+  {
+    "patch": {
+      "adding": [],
+      "modifying": [],
+      "removing": [],
+      "consequences": [],
+      "conflicts_with_bible": [],
+      "label": "Add the mentioned characters to the story bible"
+    },
+    "applied_at": "2026-05-19T16:32:45.674Z"
+  },
+  {
+    "patch": {
+      "adding": [],
+      "modifying": [],
+      "removing": [],
+      "consequences": [],
+      "conflicts_with_bible": [],
+      "label": "Add these to the story bible"
+    },
+    "applied_at": "2026-05-19T16:07:26.982Z"
+  },
+  {
+    "patch": {
+      "adding": [],
+      "modifying": [],
+      "removing": [],
+      "consequences": [],
+      "label": "brainstorm 2"
+    },
+    "applied_at": "2026-05-19T13:38:25.940Z"
+  }
+]

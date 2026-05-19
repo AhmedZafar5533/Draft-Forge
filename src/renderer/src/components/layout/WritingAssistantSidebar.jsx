@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect, useRef, memo } from 'react'
+import React, { useState, useCallback, useEffect, useRef, memo, useMemo } from 'react'
 import { List } from 'react-window'
 import {
     AlertCircle,
@@ -488,6 +488,7 @@ const WritingAssistantSidebar = () => {
     }, [spellSelected])
 
     const handleSpellSuggestion = useCallback((error, suggestion) => {
+        setSpellErrors(prev => prev.filter(e => e !== error))
         window.dispatchEvent(new CustomEvent('spellcheck:replace', {
             detail: { globalStart: error.globalStart, globalEnd: error.globalEnd, replacement: suggestion, word: error.word }
         }))
@@ -495,10 +496,23 @@ const WritingAssistantSidebar = () => {
     }, [])
 
     const handleAddToDict = useCallback(async (word) => {
+        setSpellErrors(prev => prev.filter(e => e.word !== word))
         try { await spellCheckService.addWordToDictionary(word) }
         catch (e) { console.error(e) }
         finally { setSpellSelected(null); setSpellSuggestions([]) }
     }, [])
+
+    const handleSpellIgnoreOnce = useCallback((error) => {
+        setSpellErrors(prev => prev.filter(e => e !== error))
+        setSpellSelected(null); setSpellSuggestions([])
+        ignoreSpellIssueOnce(activeTabId, error)
+    }, [ignoreSpellIssueOnce, activeTabId])
+
+    const handleSpellIgnoreAll = useCallback((word) => {
+        setSpellErrors(prev => prev.filter(e => e.word !== word))
+        setSpellSelected(null); setSpellSuggestions([])
+        ignoreSpellIssueAll(activeTabId, word)
+    }, [ignoreSpellIssueAll, activeTabId])
 
     const handleRefreshSpell = useCallback(() => spellCheckService.refreshDocument(), [])
 
@@ -522,8 +536,8 @@ const WritingAssistantSidebar = () => {
     /* ── not mounted ── */
     if (!isWritingAssistantOpen) return null
 
-    /* ── row props ── */
-    const grammarRowProps = {
+     /* ── row props ── */
+    const grammarRowProps = useMemo(() => ({
         issues: grammarIssues,
         selectedKey: grammarSelected,
         onItemClick: handleGrammarClick,
@@ -531,8 +545,9 @@ const WritingAssistantSidebar = () => {
         onIgnoreOnce: (issue) => ignoreGrammarIssueOnce(activeTabId, issue),
         onIgnoreAll: (issue) => ignoreGrammarIssueAll(activeTabId, issue),
         fullTextLength: grammarFullText.length
-    }
-    const spellRowProps = {
+    }), [grammarIssues, grammarSelected, handleGrammarClick, handleGrammarApply, ignoreGrammarIssueOnce, ignoreGrammarIssueAll, activeTabId, grammarFullText.length])
+
+    const spellRowProps = useMemo(() => ({
         errors: spellErrors,
         selectedKey: spellSelected,
         suggestions: spellSuggestions,
@@ -540,10 +555,10 @@ const WritingAssistantSidebar = () => {
         onItemClick: handleSpellClick,
         onSuggestionClick: handleSpellSuggestion,
         onAddToDictionary: handleAddToDict,
-        onIgnoreOnce: (error) => ignoreSpellIssueOnce(activeTabId, error),
-        onIgnoreAll: (word) => ignoreSpellIssueAll(activeTabId, word),
+        onIgnoreOnce: handleSpellIgnoreOnce,
+        onIgnoreAll: handleSpellIgnoreAll,
         fullTextLength: spellFullTextLen
-    }
+    }), [spellErrors, spellSelected, spellSuggestions, spellLoadingSugg, handleSpellClick, handleSpellSuggestion, handleAddToDict, handleSpellIgnoreOnce, handleSpellIgnoreAll, spellFullTextLen])
 
     /* ────────────────────────────────────────────────────────────
        RENDER

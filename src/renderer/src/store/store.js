@@ -36,8 +36,6 @@ const calculateExpandedFolders = (items, activeId, currentExpanded) => {
 export const useStore = create(
   persist(
     (set, get) => {
-      let saveTimeout = null
-
       return {
         // Combine Slices
         ...createFileSystemSlice(set, get),
@@ -57,12 +55,6 @@ export const useStore = create(
 
       // ── Comments Sidebar ──────────────────────────────────────
       isCommentsSidebarOpen: false,
-
-      // ── Chatbot Window ────────────────────────────────────────
-      isChatOpen: false,
-      activeChatId: 'new',
-      chatSessions: {},
-
       lastSidebarState: { isBinderOpen: true, isBibleOpen: true }, // For restoring state
       isPrivacyActive: true,
       windowWidth: typeof window !== 'undefined' ? window.innerWidth : 1200,
@@ -236,142 +228,6 @@ export const useStore = create(
           isOutlineSidebarOpen: state.isCommentsSidebarOpen ? state.isOutlineSidebarOpen : false,
         })),
 
-      // Chatbot Actions
-      toggleChat: () => {
-        const state = get()
-        if (state.openTabs.includes('ai-chat')) {
-          state.setActiveTab('ai-chat')
-        } else {
-          state.openTab('ai-chat')
-        }
-      },
-      closeChat: () => get().closeTab('ai-chat'),
-      
-      setActiveChat: (sessionId) => set({ activeChatId: sessionId }),
-      
-      addChatMessage: (message, sessionId = null) => {
-        const sid = sessionId || get().activeChatId
-        const session = get().chatSessions[sid]
-        if (!session) return
-        
-        const isFirstMessage = session.messages.length === 0
-        const newMessages = [...session.messages, { ...message, id: message.id || Date.now(), timestamp: Date.now() }]
-        
-        // Auto-generate title if it's the first user message
-        let newTitle = session.title
-        if (session.title === 'New Conversation' && message.role === 'user') {
-          newTitle = message.content.slice(0, 30) + (message.content.length > 30 ? '...' : '')
-        }
-
-        const updatedSession = { ...session, messages: newMessages, title: newTitle }
-        
-        set((state) => ({
-          chatSessions: {
-            ...state.chatSessions,
-            [sid]: updatedSession
-          }
-        }))
-        
-        // Persist to SQLite
-        if (window.api?.chat) {
-          // If it's the first message, we must save the whole session immediately to register it in DB
-          // Otherwise, we can use the regular persistence logic
-          console.log(`[Store] Persisting chat message to DB (First message: ${isFirstMessage})...`)
-          window.api.chat.saveSession(updatedSession).then(success => {
-            if (!success) console.error('[Store] Failed to save chat session to DB')
-          })
-        } else {
-          console.warn('[Store] Chat API not available for persistence')
-        }
-      },
-
-      updateChatMessage: (messageId, content, sessionId = null) => {
-        const sid = sessionId || get().activeChatId
-        const session = get().chatSessions[sid]
-        if (!session) return
-        
-        const newMessages = session.messages.map(msg => 
-          msg.id === messageId ? { ...msg, content } : msg
-        )
-        
-        const updatedSession = { ...session, messages: newMessages }
-        
-        set((state) => ({
-          chatSessions: {
-            ...state.chatSessions,
-            [sid]: updatedSession
-          }
-        }))
-
-        // Debounced save to SQLite to avoid overwhelming the DB during streaming
-        if (window.api?.chat) {
-          if (saveTimeout) clearTimeout(saveTimeout)
-          saveTimeout = setTimeout(() => {
-            console.log('[Store] Persisting streamed message to DB...')
-            window.api.chat.saveSession(updatedSession).catch(err => {
-              console.error('[Store] Async save error:', err)
-            })
-          }, 500)
-        }
-      },
-
-      createNewChat: () => {
-        set({ activeChatId: 'new' })
-      },
-
-      initNewChatSession: () => {
-        const id = crypto.randomUUID()
-        const newSession = {
-          id,
-          title: 'New Conversation',
-          project_id: get().currentProjectPath,
-          messages: []
-        }
-        
-        set((state) => ({
-          activeChatId: id,
-          chatSessions: {
-            ...state.chatSessions,
-            [id]: newSession
-          }
-        }))
-        return id
-      },
-
-      deleteChatSession: (id) => {
-        const newSessions = { ...get().chatSessions }
-        delete newSessions[id]
-        
-        let newActive = get().activeChatId
-        if (id === get().activeChatId) {
-          const keys = Object.keys(newSessions)
-          newActive = keys.length > 0 ? keys[0] : null
-        }
-        
-        if (window.api?.chat) {
-          window.api.chat.deleteSession(id)
-        }
-
-        set({ chatSessions: newSessions, activeChatId: newActive || 'new' })
-      },
-
-      loadChatSessions: async () => {
-        if (window.api?.chat) {
-          console.log('[Store] Loading chat sessions from DB...')
-          const sessions = await window.api.chat.getSessions()
-          if (sessions && Object.keys(sessions).length > 0) {
-            console.log(`[Store] Successfully loaded ${Object.keys(sessions).length} sessions`)
-            set({ 
-              chatSessions: sessions,
-              activeChatId: Object.keys(sessions)[0]
-            })
-          } else {
-            console.log('[Store] No chat sessions found in DB or empty result')
-          }
-        } else {
-          console.warn('[Store] Chat API not available for loading')
-        }
-      },
 
       toggleWritingAssistant: (tab) =>
         set((state) => {
@@ -572,14 +428,14 @@ export const useStore = create(
       // Tab Actions
       openTab: (id) =>
         set((state) => {
-          // Handle special AI chat tab
-          if (id === 'ai-chat') {
+          // Handle special AI chat and story bible tabs
+          if (id === 'ai-chat' || id === 'ai-story-bible') {
             const isAlreadyOpen = state.openTabs.includes(id)
             return {
               openTabs: isAlreadyOpen ? state.openTabs : [...state.openTabs, id],
               activeTabId: id,
               selectedItemId: id,
-              activeChatId: isAlreadyOpen ? state.activeChatId : 'new',
+              ...(id === 'ai-chat' && { activeChatId: isAlreadyOpen ? state.activeChatId : 'new' }),
               // If in split view, update the active pane
               splitTabs: state.isSplitView
                 ? { ...state.splitTabs, [state.activeSplitPane]: id }
@@ -810,10 +666,7 @@ export const useStore = create(
       setImportProgress: (progress) => set({ importProgress: progress }),
       clearImportProgress: () => set({ importProgress: null }),
 
-      // World Map Modal State
-      isWorldMapOpen: false,
-      toggleWorldMap: () => set((state) => ({ isWorldMapOpen: !state.isWorldMapOpen })),
-      closeWorldMap: () => set({ isWorldMapOpen: false }),
+
 
       // Note Actions (Story Bible)
       closeNote: (noteId) =>

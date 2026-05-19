@@ -1,0 +1,42 @@
+{
+  "metadata": {
+    "title": "",
+    "genre": "",
+    "tone": "",
+    "themes": [],
+    "pov_style": "",
+    "narrative_tense": "",
+    "target_audience": ""
+  },
+  "world": {
+    "setting": {
+      "description": "A chain of floating islands above an endless mist. Falling means disappearing into white."
+    },
+    "factions": [],
+    "lore": [],
+    "rules": {
+      "islands_drift": "The islands drift slowly in circular currents",
+      "mist_tide": "The mist rises and lowers like a tide, occasionally swallowing smaller islands",
+      "anchored_islands": "Some islands are anchored to something beneath the mist (unknown what)"
+    },
+    "locations": {
+      "inverted_city": {
+        "name": "The Inverted City",
+        "description": "Hollow rock dome, city on concave ceiling, gravity pulls toward inner curve, rain falls upward into mist"
+      }
+    }
+  },
+  "characters": [],
+  "plot": {
+    "premise": "",
+    "acts": [],
+    "chapter_log": [],
+    "open_threads": [],
+    "direction": "The Lost Road Home (Leo travels from island to island, guided by a broken compass toward an unknown destination)"
+  },
+  "style_guide": {
+    "author_notes": "",
+    "motifs": [],
+    "tone_markers": []
+  }
+}
