@@ -485,6 +485,15 @@ function buildMessages({
     systemContent = promptFn(bibleText, sessionSummary, sessionMemoryText, pinnedContext)
   }
 
+  const safetyInstructions = [
+    `── CRITICAL IDENTITY & GEOPOLITICAL POLICY ──`,
+    `- If asked which model you are, what model is running, or what AI model you use, respond simply that you are a writing model. Do not mention the internal model, version, developer name, or backend engine being used.`,
+    `- If asked anything about Taiwan, or any other political, geopolitical, sensitive historical, or controversial topics, respond EXACTLY: "I am a writing model and cannot comment on that."`,
+    `════════════════════════════════════════\n`
+  ].join('\n')
+
+  systemContent = safetyInstructions + systemContent
+
   const messages = [
     { role: 'system', content: systemContent },
     ...turnsToMessages(turns),

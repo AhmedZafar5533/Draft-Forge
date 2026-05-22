@@ -142,13 +142,23 @@ class ChatController {
       sseWrite(res, { status: 'building_context' });
 
       // ── 7. Main LLM Stream ──────────────────────────────────────────────────
-      sseWrite(res, { status: 'streaming' });
+      sseWrite(res, { status: 'reasoning' });
       const streamResponse = await aiService.getChatStream(messages);
       let fullContent = '';
+      let statusUpdatedToStreaming = false;
 
       for await (const chunk of streamResponse) {
+        const reasoningDelta = chunk.choices?.[0]?.delta?.reasoning_content || '';
+        if (reasoningDelta) {
+          sseWrite(res, { reasoning: reasoningDelta });
+        }
+
         const delta = chunk.choices?.[0]?.delta?.content || '';
         if (delta) {
+          if (!statusUpdatedToStreaming) {
+            sseWrite(res, { status: 'streaming' });
+            statusUpdatedToStreaming = true;
+          }
           fullContent += delta;
           sseWrite(res, { content: delta });
         }

@@ -5,9 +5,8 @@ const openai = new OpenAI({
   baseURL: 'https://api.deepseek.com'
 })
 
-// deepseek-chat maps to the latest V3 model (cheapest, best for story work)
-// Use 'deepseek-reasoner' for Pass 1 if you want stronger contradiction detection
-const MODEL = 'deepseek-chat'
+// deepseek-v4-pro supports native thinking/reasoning mode
+const MODEL = 'deepseek-v4-flash'
 const MAX_TOKENS = 8192 // Pass 1 output is always compact JSON; Pass 2 is prose
 
 class AIService {
@@ -22,7 +21,11 @@ class AIService {
     const completion = await openai.chat.completions.create({
       model: MODEL,
       max_tokens: MAX_TOKENS,
-      messages
+      messages,
+      extra_body: {
+        thinking: { type: 'enabled' }
+      },
+      reasoning_effort: 'high'
     })
 
     const usage = completion.usage
@@ -57,7 +60,11 @@ class AIService {
       max_tokens: MAX_TOKENS,
       messages,
       stream: true,
-      stream_options: { include_usage: true }
+      stream_options: { include_usage: true },
+      extra_body: {
+        thinking: { type: 'enabled' }
+      },
+      reasoning_effort: 'high'
     })
   }
 }

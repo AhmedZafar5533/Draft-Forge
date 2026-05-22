@@ -82,14 +82,25 @@ export const useAIStore = create((set, get) => ({
     }
   },
 
-  updateChatMessage: (messageId, content, sessionId = null, isStreaming = undefined) => {
+  updateChatMessage: (
+    messageId,
+    content,
+    sessionId = null,
+    isStreaming = undefined,
+    reasoning = undefined
+  ) => {
     const sid = sessionId || get().activeChatId
     const session = get().chatSessions[sid]
     if (!session) return
 
     const newMessages = session.messages.map((msg) =>
       msg.id === messageId
-        ? { ...msg, content, ...(isStreaming !== undefined ? { isStreaming } : {}) }
+        ? {
+            ...msg,
+            content,
+            ...(isStreaming !== undefined ? { isStreaming } : {}),
+            ...(reasoning !== undefined ? { reasoning } : {})
+          }
         : msg
     )
 
@@ -330,6 +341,7 @@ export const useAIStore = create((set, get) => ({
       const reader = response.body.getReader()
       const decoder = new TextDecoder()
       let fullContent = ''
+      let fullReasoning = ''
 
       while (true) {
         const { done, value } = await reader.read()
@@ -347,19 +359,25 @@ export const useAIStore = create((set, get) => ({
             const parsed = JSON.parse(data)
             const {
               content,
+              reasoning,
               status,
               error,
               type,
               topic,
               diff,
               extractedIdea,
-              contradictions,
-              warnings
+              contradictions
             } = parsed
 
             // Status updates
             if (status && status !== 'done') set({ activeStatus: status })
             if (error) console.error('[aiStore] Server stream error:', error)
+
+            // Streaming reasoning token
+            if (reasoning) {
+              fullReasoning += reasoning
+              updateChatMessage(assistantMsgId, fullContent, sessionId, true, fullReasoning)
+            }
 
             // Streaming content token
             if (content) {
@@ -369,7 +387,7 @@ export const useAIStore = create((set, get) => ({
                   detail: { sessionId, chunk: content }
                 })
               )
-              updateChatMessage(assistantMsgId, fullContent, sessionId)
+              updateChatMessage(assistantMsgId, fullContent, sessionId, true, fullReasoning)
             }
 
             // Commit detected — show modal
@@ -445,7 +463,7 @@ export const useAIStore = create((set, get) => ({
         })
       )
 
-      updateChatMessage(assistantMsgId, fullContent, sessionId, false)
+      updateChatMessage(assistantMsgId, fullContent, sessionId, false, fullReasoning)
 
       // ── Increment turn count + trigger summarization ─────────────────────
       const sessionAfterMsg = get().chatSessions[sessionId]
