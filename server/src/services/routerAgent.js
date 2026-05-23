@@ -39,7 +39,7 @@ If isCommit is true, extract a comprehensive text summary of ALL specific facts,
 
 Output EXACTLY this JSON shape:
 {
-  "resolvedMode": "<brainstormer|editor|writing_asst|critique|consistency-checker|character-drafting>",
+  "resolvedMode": "<brainstormer|editor|critique|consistency-checker|character-drafting>",
   "intent": "<brief 3-6 word description>",
   "entities": ["<character or place name>"],
   "commitDetection": {

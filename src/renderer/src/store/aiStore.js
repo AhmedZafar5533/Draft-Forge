@@ -131,11 +131,11 @@ export const useAIStore = create((set, get) => ({
       title: 'New Conversation',
       project_id: projectPath,
       messages: [],
-      // ── Memory fields ──────────────────────────
-      sessionSummary: '',
-      sessionMemory: {},
+      // ── New memory fields ──────────────────────────
+      messageHistory: [],
       turnCount: 0,
-      pinnedContext: ''
+      lastActiveAt: 0,
+      isReturningSession: true
     }
 
     set((state) => ({
@@ -170,12 +170,15 @@ export const useAIStore = create((set, get) => ({
         // Hydrate legacy sessions with memory fields if missing
         const hydrated = {}
         for (const [id, s] of Object.entries(sessions)) {
+          const now = Date.now()
+          const lastActiveAt = s.lastActiveAt || 0
+          const isReturningSession = lastActiveAt === 0 || now - lastActiveAt > 30 * 60 * 1000
           hydrated[id] = {
-            sessionSummary: '',
-            sessionMemory: {},
+            messageHistory: [],
             turnCount: 0,
-            pinnedContext: '',
-            ...s
+            lastActiveAt: 0,
+            ...s,
+            isReturningSession: s.turnCount > 0 ? isReturningSession : true
           }
         }
         set({ chatSessions: hydrated, activeChatId: Object.keys(hydrated)[0] })
@@ -312,13 +315,20 @@ export const useAIStore = create((set, get) => ({
     )
 
     try {
-      // Build the client state blob to send with the request
       const freshSession = get().chatSessions[sessionId] || session
-      const recentTurns = (freshSession.messages || [])
-        .filter((m) => m.role === 'user' || m.role === 'assistant')
-        .filter((m) => !m.isStreaming && m.content)
-        .slice(-16) // Send up to last 16 turns (server slices to 6-8 per mode)
-        .map((m) => ({ role: m.role, content: String(m.content).slice(0, 2000) }))
+
+      let snapshots = []
+      let latestSnapshot = null
+
+      if (window.api?.chat) {
+        const allSnapshots = await window.api.chat.getSnapshots(sessionId)
+        if (allSnapshots && allSnapshots.length > 0) {
+          if (freshSession.isReturningSession) {
+            snapshots = allSnapshots
+          }
+          latestSnapshot = allSnapshots[allSnapshots.length - 1].snapshot
+        }
+      }
 
       const response = await fetch(`${API_URL}/chat`, {
         method: 'POST',
@@ -327,11 +337,13 @@ export const useAIStore = create((set, get) => ({
           userMessage: userMessageContent,
           mode,
           project_id: freshSession.project_id || '',
-          session_summary: freshSession.sessionSummary || '',
-          session_memory: freshSession.sessionMemory || {},
-          recent_turns: recentTurns,
-          turn_count: freshSession.turnCount || 0,
-          pinned_context: freshSession.pinnedContext || '',
+          messageHistory: freshSession.messageHistory || [],
+          turnCount: freshSession.turnCount || 0,
+          isReturningSession: freshSession.isReturningSession || false,
+          snapshots,
+          latestSnapshot,
+          pinnedContext: freshSession.pinnedContext || '',
+          sessionMemory: freshSession.sessionMemory || {},
           stream: true
         })
       })
@@ -342,6 +354,9 @@ export const useAIStore = create((set, get) => ({
       const decoder = new TextDecoder()
       let fullContent = ''
       let fullReasoning = ''
+      let receivedResumeContext = null
+      let receivedFinalUserContent = null
+      let receivedResolvedMode = null
 
       while (true) {
         const { done, value } = await reader.read()
@@ -364,14 +379,23 @@ export const useAIStore = create((set, get) => ({
               error,
               type,
               topic,
+              resolvedMode: metaResolvedMode,
               diff,
               extractedIdea,
-              contradictions
+              contradictions,
+              resumeContext,
+              finalUserContent
             } = parsed
 
             // Status updates
             if (status && status !== 'done') set({ activeStatus: status })
             if (error) console.error('[aiStore] Server stream error:', error)
+
+            // Resume context
+            if (type === 'resume_context' && resumeContext) {
+              console.log('[aiStore] Received resume context from server')
+              receivedResumeContext = resumeContext
+            }
 
             // Streaming reasoning token
             if (reasoning) {
@@ -396,18 +420,25 @@ export const useAIStore = create((set, get) => ({
               set({ pendingBibleDiff: { extractedIdea, diff } })
             }
 
-            // Metadata packet (topic + contradictions)
+            // Metadata packet (topic + contradictions + finalUserContent)
             if (type === 'metadata') {
               console.log(`[aiStore] Metadata — topic: ${topic}`)
+
+              // Capture the server-compiled user message for accurate history
+              if (finalUserContent) {
+                receivedFinalUserContent = finalUserContent
+              }
+
+              // Capture the mode the AI actually resolved to
+              if (metaResolvedMode) {
+                receivedResolvedMode = metaResolvedMode
+              }
 
               const currentSession = get().chatSessions[sessionId]
               if (currentSession && topic) {
                 const updatedSession = {
                   ...currentSession,
-                  title:
-                    currentSession.title === 'New Conversation' || !currentSession.title
-                      ? topic
-                      : currentSession.title
+                  title: topic || currentSession.title
                 }
                 set((state) => ({
                   chatSessions: { ...state.chatSessions, [sessionId]: updatedSession }
@@ -431,26 +462,6 @@ export const useAIStore = create((set, get) => ({
                 }))
               }
             }
-
-            // Memory update — persist the structured memory ledger
-            if (type === 'memory_update' && parsed.memory) {
-              console.log('[aiStore] Memory ledger updated')
-              const currentSession = get().chatSessions[sessionId]
-              if (currentSession) {
-                const updatedSession = {
-                  ...currentSession,
-                  sessionMemory: parsed.memory
-                }
-                set((state) => ({
-                  chatSessions: { ...state.chatSessions, [sessionId]: updatedSession }
-                }))
-                if (window.api?.chat) {
-                  window.api.chat
-                    .saveSession(updatedSession)
-                    .catch((err) => console.error('[aiStore] Memory persistence error:', err))
-                }
-              }
-            }
           } catch {
             // Ignore partial/malformed JSON during streaming
           }
@@ -465,18 +476,51 @@ export const useAIStore = create((set, get) => ({
 
       updateChatMessage(assistantMsgId, fullContent, sessionId, false, fullReasoning)
 
-      // ── Increment turn count + trigger summarization ─────────────────────
+      // ── Update session state with new turn ─────────────────────
       const sessionAfterMsg = get().chatSessions[sessionId]
       if (sessionAfterMsg) {
-        const newTurnCount = (sessionAfterMsg.turnCount || 0) + 1
-        const updatedSession = { ...sessionAfterMsg, turnCount: newTurnCount }
-        set((state) => ({ chatSessions: { ...state.chatSessions, [sessionId]: updatedSession } }))
+        const finalAssistantContent = fullContent
+        let newMessageHistory = [...(sessionAfterMsg.messageHistory || [])]
 
-        // Trigger summary compression every 4 turns (non-blocking)
-        if (newTurnCount > 0 && newTurnCount % 4 === 0) {
-          get()
-            ._refreshSessionSummary(sessionId)
-            .catch((err) => console.error('[aiStore] Summary refresh error:', err))
+        if (receivedResumeContext) {
+          newMessageHistory.unshift(
+            { role: 'user', content: receivedResumeContext },
+            { role: 'assistant', content: 'Understood. I have full context of our session.' }
+          )
+        }
+
+        // Use the server-compiled finalUserContent (with dynamic context baked in)
+        // so that on the next turn the prefix is byte-identical and gets a full cache hit.
+        // Fall back to raw userMessageContent if the server didn't send it.
+        const historyUserContent = receivedFinalUserContent || userMessageContent
+
+        newMessageHistory.push(
+          { role: 'user', content: historyUserContent },
+          { role: 'assistant', content: finalAssistantContent }
+        )
+
+        const newTurnCount = (sessionAfterMsg.turnCount || 0) + 1
+        const finalSession = {
+          ...sessionAfterMsg,
+          messageHistory: newMessageHistory,
+          turnCount: newTurnCount,
+          lastActiveAt: Date.now(),
+          isReturningSession: false,
+          ...(receivedResolvedMode && { resolvedMode: receivedResolvedMode })
+        }
+
+        set((state) => ({
+          chatSessions: { ...state.chatSessions, [sessionId]: finalSession }
+        }))
+
+        // Persist session to SQLite
+        if (window.api?.chat) {
+          await window.api.chat.saveSession(finalSession)
+        }
+
+        // Trigger background snapshot generation if turnCount > 15 and turnCount % 5 === 0
+        if (newTurnCount > 15 && newTurnCount % 5 === 0) {
+          get()._generateBackgroundSnapshot(sessionId, newTurnCount)
         }
       }
 
@@ -500,43 +544,65 @@ export const useAIStore = create((set, get) => ({
     }
   },
 
-  // ── Internal: refresh session summary ──────────────────────────────────────
-  _refreshSessionSummary: async (sessionId) => {
+  // ── Background Snapshot Generation ──────────────────────────────────────
+  _generateBackgroundSnapshot: async (sessionId, turnCount) => {
     const session = get().chatSessions[sessionId]
     if (!session) return
 
-    const turns = (session.messages || [])
-      .filter((m) => (m.role === 'user' || m.role === 'assistant') && m.content)
-      .map((m) => ({ role: m.role, content: String(m.content).slice(0, 2000) }))
+    const messageHistory = session.messageHistory || []
+
+    // Pair user/assistant messages into turns
+    const turns = []
+    for (let i = 0; i < messageHistory.length; i += 2) {
+      const userMsg = messageHistory[i]
+      const asstMsg = messageHistory[i + 1]
+      if (userMsg && asstMsg) {
+        turns.push({
+          user: userMsg.content,
+          assistant: asstMsg.content
+        })
+      }
+    }
+
+    const last5Turns = turns.slice(-5)
+    const startTurn = turnCount - 4
+    const endTurn = turnCount
+    const chunkIndex = (turnCount - 15) / 5
 
     try {
-      const response = await fetch(`${API_URL}/summarize`, {
+      console.log(
+        `[aiStore] Generating background snapshot for session ${sessionId}, turns ${startTurn}-${endTurn}...`
+      )
+      const response = await fetch(`${API_URL}/snapshot`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          turns,
-          currentSummary: session.sessionSummary || ''
+          turns: last5Turns,
+          startTurn,
+          endTurn
         })
       })
 
-      if (!response.ok) return
+      if (!response.ok) {
+        throw new Error(`Failed to generate snapshot: ${response.statusText}`)
+      }
 
-      const { summary } = await response.json()
-      if (!summary) return
-
-      console.log('[aiStore] Session summary refreshed')
-
-      const freshSession = get().chatSessions[sessionId]
-      if (freshSession) {
-        set((state) => ({
-          chatSessions: {
-            ...state.chatSessions,
-            [sessionId]: { ...freshSession, sessionSummary: summary }
-          }
-        }))
+      const { snapshot } = await response.json()
+      if (snapshot && window.api?.chat) {
+        const ok = await window.api.chat.saveSnapshot(
+          sessionId,
+          chunkIndex,
+          [startTurn, endTurn],
+          snapshot
+        )
+        if (ok) {
+          console.log(`[aiStore] Successfully saved background snapshot chunk ${chunkIndex} to DB`)
+        } else {
+          console.error(`[aiStore] Failed to save background snapshot chunk ${chunkIndex} to DB`)
+        }
       }
     } catch (err) {
-      console.error('[aiStore] _refreshSessionSummary error:', err)
+      console.error('[aiStore] _generateBackgroundSnapshot error:', err)
     }
   },
 

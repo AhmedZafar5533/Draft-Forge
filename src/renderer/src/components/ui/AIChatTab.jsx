@@ -7,6 +7,7 @@ import {
   Sparkles,
   History,
   ChevronRight,
+  ChevronDown,
   Search,
   MessageCircle,
   Clock,
@@ -16,9 +17,7 @@ import {
   PenLine,
   Mic,
   ArrowUp,
-  Zap,
-  ChevronDown,
-  Check
+  Zap
 } from 'lucide-react'
 import { useStore } from '../../store/store'
 import { useAIStore } from '../../store/aiStore'
@@ -126,13 +125,13 @@ const extractPlainText = (content) => {
   return String(content)
 }
 
-const CHAT_MODES = [
-  { id: 'brainstormer', label: 'Brainstormer', icon: Sparkles },
-  { id: 'character-drafting', label: 'Character Drafting', icon: User },
-  { id: 'editor', label: 'Editor', icon: PenLine },
-  { id: 'critique', label: 'Critique', icon: MessageSquare },
-  { id: 'consistency-checker', label: 'Consistency Checker', icon: Zap }
-]
+const CHAT_MODE_MAP = {
+  brainstormer: { id: 'brainstormer', label: 'Brainstormer', icon: Sparkles },
+  'character-drafting': { id: 'character-drafting', label: 'Character', icon: User },
+  editor: { id: 'editor', label: 'Editor', icon: PenLine },
+  critique: { id: 'critique', label: 'Critique', icon: MessageSquare },
+  'consistency-checker': { id: 'consistency-checker', label: 'Checker', icon: Zap }
+}
 
 /* ─── Main Component ─────────────────────────────────────────────── */
 const AIChatTab = () => {
@@ -153,8 +152,6 @@ const AIChatTab = () => {
     setPinnedContext
   } = useAIStore()
 
-  const [activeMode, setActiveMode] = useState(CHAT_MODES[0])
-  const [showModeDropdown, setShowModeDropdown] = useState(false)
   const [showFilePicker, setShowFilePicker] = useState(false)
   const [attachedFileId, setAttachedFileId] = useState(null)
   const [searchQuery, setSearchQuery] = useState('')
@@ -219,18 +216,6 @@ const AIChatTab = () => {
     }
   }, [activeChatId])
 
-  // Close mode selector on click outside
-  useEffect(() => {
-    if (!showModeDropdown) return
-    const handleClickOutside = (event) => {
-      if (showModeDropdown && !event.target.closest('.mode-selector-container')) {
-        setShowModeDropdown(false)
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [showModeDropdown])
-
   const handleTextareaBlur = useCallback(
     (e) => {
       useAIStore.getState().setDraftChatInput(activeChatId, e.target.value)
@@ -291,7 +276,7 @@ const AIChatTab = () => {
         // Delta-context approach: the store reads resolvedContext + lastResponse
         // from the session and sends only userMessage content to the server.
         // No history array needed — Pass 1 merges the delta every turn.
-        await sendMessage(chatIdToUse, content, activeMode.id)
+        await sendMessage(chatIdToUse, content, 'auto')
       } catch {
         /* handled by store */
       }
@@ -305,8 +290,7 @@ const AIChatTab = () => {
       activeChatId,
       scrollToBottom,
       chatSessions,
-      initNewChatSession,
-      activeMode
+      initNewChatSession
     ]
   )
 
@@ -591,53 +575,23 @@ const AIChatTab = () => {
 
                     <div className="w-px h-4 bg-gray-200 dark:bg-neutral-800 self-center mx-1" />
 
-                    {/* Mode Selector within Input Field */}
-                    <div className="relative mode-selector-container animate-in fade-in duration-250">
-                      <button
-                        onClick={() => setShowModeDropdown(!showModeDropdown)}
-                        className="flex items-center gap-1 px-2.5 py-1 rounded-lg hover:bg-gray-100 dark:hover:bg-neutral-700 text-xs font-semibold text-gray-600 dark:text-neutral-300 transition-colors duration-150 cursor-pointer outline-none select-none"
-                      >
-                        {activeMode.icon && (
-                          <activeMode.icon size={11} className="text-[var(--accent)]" />
-                        )}
-                        <span>{activeMode.label}</span>
-                        <ChevronDown
-                          size={11}
-                          className={`text-gray-400 transition-transform duration-200 ${showModeDropdown ? 'rotate-180' : ''}`}
-                        />
-                      </button>
-
-                      {showModeDropdown && (
-                        <div className="absolute bottom-full left-0 mb-1.5 w-48 bg-white dark:bg-neutral-800 border border-gray-200 dark:border-neutral-700 rounded-xl shadow-lg overflow-hidden z-[100] animate-in fade-in slide-in-from-bottom-1 duration-150">
-                          <div className="py-1">
-                            {CHAT_MODES.map((mode) => (
-                              <button
-                                key={mode.id}
-                                onClick={() => {
-                                  setActiveMode(mode)
-                                  setShowModeDropdown(false)
-                                }}
-                                className={`w-full text-left px-3 py-2 text-xs transition-colors flex items-center justify-between cursor-pointer outline-none
-                                  ${
-                                    activeMode.id === mode.id
-                                      ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 font-semibold'
-                                      : 'text-gray-600 dark:text-neutral-300 hover:bg-gray-50 dark:hover:bg-neutral-700/50'
-                                  }
-                                `}
-                              >
-                                <span className="flex items-center gap-2">
-                                  {mode.icon && <mode.icon size={11} className="opacity-70" />}
-                                  <span>{mode.label}</span>
-                                </span>
-                                {activeMode.id === mode.id && (
-                                  <Check size={11} className="text-blue-500 flex-shrink-0" />
-                                )}
-                              </button>
-                            ))}
-                          </div>
+                    {/* AI Mode Badge — read-only, reflects server-resolved mode */}
+                    {(() => {
+                      const resolvedId = activeSession?.resolvedMode
+                      const modeInfo = resolvedId
+                        ? CHAT_MODE_MAP[resolvedId]
+                        : null
+                      const Icon = modeInfo?.icon
+                      return resolvedId ? (
+                        <div
+                          title={`AI is in ${modeInfo?.label ?? resolvedId} mode`}
+                          className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-[var(--muted)] select-none cursor-default"
+                        >
+                          {Icon && <Icon size={11} className="text-[var(--accent)]" />}
+                          <span>{modeInfo?.label ?? resolvedId}</span>
                         </div>
-                      )}
-                    </div>
+                      ) : null
+                    })()}
                   </div>
 
                   <button

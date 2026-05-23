@@ -49,9 +49,10 @@ class ChatController {
         messageHistory = [],
         turnCount = 0,
         isReturningSession = false,
-        pinnedContext = '',
         snapshots = [],
         latestSnapshot = null,
+        pinnedContext = '',
+        sessionMemory = {},
         stream = true
       } = req.body
 
@@ -76,7 +77,7 @@ class ChatController {
         }
       }
 
-      const { resolvedMode, entities, commitDetection } = routerResult
+      const { resolvedMode, commitDetection } = routerResult
       console.log(
         `[Chat] mode=${resolvedMode} | intent=${routerResult.intent} | commit=${commitDetection.action}`
       )
@@ -117,29 +118,37 @@ class ChatController {
 
       // ── 4. Non-streaming path ───────────────────────────────────────────────
       if (!stream) {
-        const messages = contextBuilder.buildCreativePrompt({
+        const { messages, finalUserContent } = contextBuilder.buildCreativePrompt({
           mode: resolvedMode,
           messageHistory,
           isReturningSession,
           snapshots,
           bible,
           userMessage,
-          pass1Output
+          pass1Output,
+          pinnedContext,
+          sessionMemory,
+          entities: routerResult.entities
         })
 
         if (commitDetection.action === 'show_modal') {
-          messages[messages.length - 1].content += `\n\n[SYSTEM NOTICE: The user has chosen to commit details to the Story Bible. The system is opening the Story Bible Diff modal automatically right now. Acknowledge the commit, briefly list the facts you've extracted from their confirmation (e.g., Leo, age 18, shipwreck survivor), and tell them they can review and approve them in the window below. Do NOT tell them that you cannot edit the bible or that a formal commit step is needed, because the system is opening the modal right now.]`
+          messages[messages.length - 1].content +=
+            `\n\n[SYSTEM NOTICE: The user has chosen to commit details to the Story Bible. The system is opening the Story Bible Diff modal automatically right now. Acknowledge the commit, briefly list the facts you've extracted from their confirmation (e.g., Leo, age 18, shipwreck survivor), and tell them they can review and approve them in the window below. Do NOT tell them that you cannot edit the bible or that a formal commit step is needed, because the system is opening the modal right now.]`
         }
 
-        const result = await aiService.getChatCompletion(messages, 'chat')
-        const topic = await extractTopic(result.content).catch(() => null)
-        return res.json({ 
-          content: result.content, 
-          topic, 
+        const result = await aiService.getChatCompletion(messages, resolvedMode)
+        const topic = turnCount === 0 ? await extractTopic(result.content).catch(() => null) : null
+        return res.json({
+          content: result.content,
+          topic,
+          finalUserContent,
           turnCount: turnCount + 1,
           lastActiveAt: Date.now(),
-          contradictions: pass1Output.contradictions, 
-          warnings: [] 
+          resumeContext: isReturningSession
+            ? contextBuilder.buildResumeContext(bible, snapshots, sessionMemory, pinnedContext)
+            : null,
+          contradictions: pass1Output.contradictions,
+          warnings: []
         })
       }
 
@@ -154,14 +163,14 @@ class ChatController {
           sseWrite(res, { content: word + ' ' })
           await new Promise((r) => setTimeout(r, 20))
         }
-        const topic = await extractTopic(clarification).catch(() => null)
-        sseWrite(res, { 
-          type: 'metadata', 
-          topic, 
+        const topic = turnCount === 0 ? await extractTopic(clarification).catch(() => null) : null
+        sseWrite(res, {
+          type: 'metadata',
+          topic,
           turnCount: turnCount + 1,
           lastActiveAt: Date.now(),
-          contradictions: pass1Output.contradictions, 
-          warnings: [] 
+          contradictions: pass1Output.contradictions,
+          warnings: []
         })
         sseWrite(res, { status: 'done' })
         res.write('data: [DONE]\n\n')
@@ -171,18 +180,26 @@ class ChatController {
 
       // ── 6. Build Pass 2 Message Array ──────────────────────────────────────
       sseWrite(res, { status: 'building_context' })
-      const messages = contextBuilder.buildCreativePrompt({
+      if (isReturningSession) {
+        const resumeContext = contextBuilder.buildResumeContext(bible, snapshots, sessionMemory, pinnedContext)
+        sseWrite(res, { type: 'resume_context', resumeContext })
+      }
+      const { messages, finalUserContent } = contextBuilder.buildCreativePrompt({
         mode: resolvedMode,
         messageHistory,
         isReturningSession,
         snapshots,
         bible,
         userMessage,
-        pass1Output
+        pass1Output,
+        pinnedContext,
+        sessionMemory,
+        entities: routerResult.entities
       })
 
       if (commitDetection.action === 'show_modal') {
-        messages[messages.length - 1].content += `\n\n[SYSTEM NOTICE: The user has chosen to commit details to the Story Bible. The system is opening the Story Bible Diff modal automatically right now. Acknowledge the commit, briefly list the facts you've extracted from their confirmation (e.g., Leo, age 18, shipwreck survivor), and tell them they can review and approve them in the window below. Do NOT tell them that you cannot edit the bible or that a formal commit step is needed, because the system is opening the modal right now.]`
+        messages[messages.length - 1].content +=
+          `\n\n[SYSTEM NOTICE: The user has chosen to commit details to the Story Bible. The system is opening the Story Bible Diff modal automatically right now. Acknowledge the commit, briefly list the facts you've extracted from their confirmation (e.g., Leo, age 18, shipwreck survivor), and tell them they can review and approve them in the window below. Do NOT tell them that you cannot edit the bible or that a formal commit step is needed, because the system is opening the modal right now.]`
       }
 
       // ── 7. Run Pass 2 (Streaming Creative Response) ──────────────────────────
@@ -192,6 +209,19 @@ class ChatController {
       let statusUpdatedToStreaming = false
 
       for await (const chunk of streamResponse) {
+        if (chunk.usage) {
+          const usage = chunk.usage
+          console.log(`\n─── Token Usage (${resolvedMode}) ───`)
+          console.log(`Prompt tokens      : ${usage.prompt_tokens}`)
+          console.log(`Completion tokens  : ${usage.completion_tokens}`)
+          console.log(`Total tokens       : ${usage.total_tokens}`)
+          if (usage.prompt_cache_hit_tokens !== undefined)
+            console.log(`Cache HIT tokens   : ${usage.prompt_cache_hit_tokens}`)
+          if (usage.prompt_cache_miss_tokens !== undefined)
+            console.log(`Cache MISS tokens  : ${usage.prompt_cache_miss_tokens}`)
+          console.log('─────────────────────────────\n')
+        }
+
         const reasoningDelta = chunk.choices?.[0]?.delta?.reasoning_content || ''
         if (reasoningDelta) {
           sseWrite(res, { reasoning: reasoningDelta })
@@ -226,16 +256,18 @@ class ChatController {
       }
 
       // ── 10. Topic extraction ─────────────────────────────────────────────────
-      const topic = await extractTopic(fullContent).catch(() => null)
+      const topic = turnCount === 0 ? await extractTopic(fullContent).catch(() => null) : null
 
       // ── 11. Send SSE metadata packet to frontend ─────────────────────────────
-      sseWrite(res, { 
-        type: 'metadata', 
-        topic, 
+      sseWrite(res, {
+        type: 'metadata',
+        topic,
+        resolvedMode,
+        finalUserContent,
         turnCount: turnCount + 1,
         lastActiveAt: Date.now(),
-        contradictions: pass1Output.contradictions, 
-        warnings: [] 
+        contradictions: pass1Output.contradictions,
+        warnings: []
       })
 
       // ── 12. Done ─────────────────────────────────────────────────────────────
@@ -250,7 +282,9 @@ class ChatController {
           res.write('data: ' + JSON.stringify({ error: 'Stream error' }) + '\n\n')
           res.write('data: [DONE]\n\n')
           res.end()
-        } catch {}
+        } catch (e) {
+          void e
+        }
       }
     }
   }

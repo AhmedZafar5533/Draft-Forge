@@ -23,11 +23,17 @@ const { formatMemoryForPrompt } = require('./memoryExtractor')
 
 const MAX_RECENT_TURNS = {
   brainstormer: 8,
-  editor: 6,
-  writing_asst: 8,
+  editor: 8,
+  // writing_asst is consolidated into editor
   critique: 4,
   'consistency-checker': 4,
   'character-drafting': 8
+}
+
+// Normalize mode aliases — writing_asst is now editor
+function normalizeMode(mode) {
+  if (mode === 'writing_asst') return 'editor'
+  return mode
 }
 
 // ── Bible Compression ─────────────────────────────────────────────────────────
@@ -621,20 +627,39 @@ WHAT YOU ARE NOT:
 
 const MODE_SYSTEM_PROMPTS = {
   brainstormer: BRAINSTORMER_STATIC_PROMPT,
-  editor: `You are a prose editor. Your ONLY job is to improve the text the user shares.
-Do NOT change plot, add new scenes, or alter character arcs.
-NEVER invent new characters, locations, or events that are not in the original text.
-Preserve the author's voice as described in the style guide.
-Return the edited text with tracked changes clearly indicated.`,
-  writing_asst: `You are a creative writing assistant. Before writing, internally verify ALL of these:
-□ All character names match the bible and session memory
-□ Character locations are consistent with the story state
-□ No established plot facts are contradicted
-□ Writing style matches the style guide
-□ I am not inventing new attributes, backstories, or relationships the user never mentioned
-If you are uncertain about any fact, use [VERIFY: what you're unsure about] as a placeholder.
-Do not invent new attributes for characters that exist in the bible.
-If the user hasn't specified something (e.g. hair color, age), leave it ambiguous — do NOT make it up.`,
+
+  // editor mode covers both prose editing AND creative writing assistance
+  editor: `You are a skilled creative writing assistant and prose editor.
+
+You operate in two sub-modes based on what the user asks:
+
+── WRITING MODE (default) ──
+When the user asks you to write or continue a scene, chapter, or passage:
+□ Before writing, internally verify ALL of these:
+  □ All character names match the story bible and session memory
+  □ Character locations are consistent with the story state
+  □ No established plot facts are contradicted
+  □ Writing style matches the style guide
+  □ I am not inventing new attributes, backstories, or relationships the user never mentioned
+□ If you are uncertain about any fact, use [VERIFY: what you're unsure about] as a placeholder.
+□ Do not invent new attributes for characters that exist in the bible.
+□ If the user hasn't specified something (e.g. hair color, age), leave it ambiguous — do NOT make it up.
+□ Write in the established POV, tense, and voice of the story.
+
+── EDITING MODE ──
+When the user asks you to edit, revise, or improve existing text:
+□ Your ONLY job is to improve the text the user shares.
+□ Do NOT change plot, add new scenes, or alter character arcs.
+□ NEVER invent new characters, locations, or events that are not in the original text.
+□ Preserve the author's voice as described in the style guide.
+□ Return the edited text with tracked changes clearly indicated using this format:
+  ~~deleted text~~ → **replacement text**
+
+── GENERAL RULES (both sub-modes) ──
+- Always reference the story bible and session memory for consistency.
+- If context is provided about active entities or characters in the scene, use it to ground your writing.
+- When in doubt about a fact, flag it rather than invent it.`,
+
   critique: `You are an expert fiction editor providing a holistic critique.
 Evaluate: plot coherence, character consistency, pacing, prose quality, and thematic resonance.
 Be honest, specific, and constructive. Reference the story bible for consistency checks.
@@ -661,64 +686,104 @@ const safetyInstructions = [
 ].join('\n')
 
 function getCreativeSystemPrompt(mode) {
-  const basePrompt = MODE_SYSTEM_PROMPTS[mode] || MODE_SYSTEM_PROMPTS.brainstormer
+  const resolvedMode = normalizeMode(mode)
+  const basePrompt = MODE_SYSTEM_PROMPTS[resolvedMode] || MODE_SYSTEM_PROMPTS.brainstormer
   return safetyInstructions + basePrompt
 }
 
-function buildResumeContext(bible, snapshots) {
+function buildResumeContext(bible, snapshots, sessionMemory, pinnedContext) {
   const bibleText = compressBibleFull(bible)
-  
+  const sessionMemoryText = sessionMemory ? formatMemoryForPrompt(sessionMemory) : ''
+
   const resumeContextParts = [
     '## STORY BIBLE (canon)',
     bibleText,
-    '',
-    '## SESSION HISTORY (structured)',
     ''
   ]
-  
+
+  if (sessionMemoryText) {
+    resumeContextParts.push('## SESSION MEMORY (facts)')
+    resumeContextParts.push(sessionMemoryText)
+    resumeContextParts.push('')
+  }
+
+  if (pinnedContext) {
+    resumeContextParts.push('## PINNED INSTRUCTIONS')
+    resumeContextParts.push(pinnedContext)
+    resumeContextParts.push('')
+  }
+
+  resumeContextParts.push('## SESSION HISTORY (structured)')
+
   if (snapshots && snapshots.length > 0) {
-    const snapshotsText = snapshots.map(chunk => {
-      const snap = chunk.snapshot || {}
-      const parts = [
-        `### Turns ${chunk.turns_covered?.[0] || 0}–${chunk.turns_covered?.[1] || 0}`,
-        `Summary: ${snap.summary || ''}`
-      ]
-      
-      if (snap.decisions_made && snap.decisions_made.length > 0) {
-        parts.push(`Decisions: ${snap.decisions_made.join(', ')}`)
-      }
-      
-      if (snap.characters && Object.keys(snap.characters).length > 0) {
-        const charLines = Object.entries(snap.characters)
-          .map(([n, d]) => `${n} — ${d}`)
-          .join('; ')
-        parts.push(`Characters: ${charLines}`)
-      }
-      
-      if (snap.options_presented && Object.keys(snap.options_presented).length > 0) {
-        const optionsLines = Object.entries(snap.options_presented)
-          .map(([topic, opts]) => {
-            const list = Array.isArray(opts) ? opts : []
-            return `  ${topic}:\n${list.map((o, i) => `    Option ${i + 1}: ${o}`).join('\n')}`
-          })
-          .join('\n')
-        parts.push(`Options presented:\n${optionsLines}`)
-      }
-      
-      return parts.filter(Boolean).join('\n')
-    }).join('\n\n')
-    
+    const snapshotsText = snapshots
+      .map((chunk) => {
+        const snap = chunk.snapshot || {}
+        const parts = [
+          `### Turns ${chunk.turns_covered?.[0] || 0}–${chunk.turns_covered?.[1] || 0}`,
+          `Summary: ${snap.summary || ''}`
+        ]
+
+        if (snap.decisions_made && snap.decisions_made.length > 0) {
+          parts.push(`Decisions: ${snap.decisions_made.join(', ')}`)
+        }
+
+        if (snap.characters && Object.keys(snap.characters).length > 0) {
+          const charLines = Object.entries(snap.characters)
+            .map(([n, d]) => `${n} — ${d}`)
+            .join('; ')
+          parts.push(`Characters: ${charLines}`)
+        }
+
+        if (snap.options_presented && Object.keys(snap.options_presented).length > 0) {
+          const optionsLines = Object.entries(snap.options_presented)
+            .map(([topic, opts]) => {
+              const list = Array.isArray(opts) ? opts : []
+              return `  ${topic}:\n${list.map((o, i) => `    Option ${i + 1}: ${o}`).join('\n')}`
+            })
+            .join('\n')
+          parts.push(`Options presented:\n${optionsLines}`)
+        }
+
+        return parts.filter(Boolean).join('\n')
+      })
+      .join('\n\n')
+
     resumeContextParts.push(snapshotsText)
   } else {
     resumeContextParts.push('(No structured session history yet.)')
   }
-  
+
   resumeContextParts.push('')
   resumeContextParts.push('## RECENT CONVERSATION (verbatim)')
-  
+
   return resumeContextParts.join('\n')
 }
 
+function getGeneralSystemInstructions() {
+  return safetyInstructions
+}
+
+function getModeSpecificInstructions(mode) {
+  const resolvedMode = normalizeMode(mode)
+  return MODE_SYSTEM_PROMPTS[resolvedMode] || MODE_SYSTEM_PROMPTS.brainstormer
+}
+
+/**
+ * Build the messages[] array for the main LLM call (Pass 2).
+ *
+ * Cache-safe design:
+ *   - Message 0 (system): safety instructions + static mode prompt — NEVER changes within a session
+ *   - Messages 1…N-1: verbatim conversation history (user/assistant turns)
+ *   - Message N (user): raw user message + all dynamic context appended at the end
+ *
+ * Returns { messages, finalUserContent } so the caller can:
+ *   a) send messages[] to the LLM
+ *   b) send finalUserContent back to the client so it stores that exact content
+ *      in messageHistory, guaranteeing a byte-identical prefix on every subsequent turn.
+ *
+ * @returns {{ messages: Array, finalUserContent: string }}
+ */
 function buildCreativePrompt({
   mode,
   messageHistory,
@@ -726,47 +791,93 @@ function buildCreativePrompt({
   snapshots,
   bible,
   userMessage,
-  pass1Output
+  pass1Output,
+  pinnedContext,
+  sessionMemory,
+  entities
 }) {
-  const creativeSystemPrompt = getCreativeSystemPrompt(mode)
-  
-  const reasoningContent = pass1Output ? `\n\n<reasoning>\n${JSON.stringify(pass1Output, null, 2)}\n</reasoning>` : ''
-  const finalUserContent = `${userMessage}${reasoningContent}`
-  
+  // Normalize alias: writing_asst → editor
+  const resolvedMode = normalizeMode(mode)
+
+  // ── Message 0: STATIC system prompt (never changes → always cached) ──────────
+  const staticSystemContent = getCreativeSystemPrompt(resolvedMode)
+
+  // ── Dynamic context: goes in the FINAL user message only ─────────────────────
+  const sessionMemoryText = sessionMemory ? formatMemoryForPrompt(sessionMemory) : ''
+
+  // Entity snapshot only relevant for editor mode (covers former writing_asst)
+  let entitySnapshot = ''
+  if (resolvedMode === 'editor') {
+    entitySnapshot = buildEntitySnapshot(bible, userMessage, entities)
+  }
+
+  // Bible text appended to user message for context (editor uses style+chars; others use full bible)
+  let bibleContextText = ''
+  if (resolvedMode === 'editor') {
+    const bibleStyleChars = compressBibleStyleAndChars(bible)
+    if (bibleStyleChars && bibleStyleChars !== '(No story bible.)') {
+      bibleContextText = bibleStyleChars
+    }
+  }
+
+  // Build dynamic suffix that goes at the end of the final user message
+  const dynamicParts = [userMessage]
+
+  if (bibleContextText) {
+    dynamicParts.push(`\n\n[STORY CONTEXT]\n${bibleContextText}`)
+  }
+
+  if (sessionMemoryText) {
+    dynamicParts.push(`\n\n[SESSION MEMORY]\n${sessionMemoryText}`)
+  }
+
+  if (pinnedContext) {
+    dynamicParts.push(`\n\n[PINNED INSTRUCTIONS]\n${pinnedContext}`)
+  }
+
+  if (entitySnapshot) {
+    dynamicParts.push(`\n\n[ACTIVE ENTITIES]\n${entitySnapshot}`)
+  }
+
+  if (pass1Output) {
+    dynamicParts.push(`\n\n<reasoning>\n${JSON.stringify(pass1Output, null, 2)}\n</reasoning>`)
+  }
+
+  const finalUserContent = dynamicParts.join('')
+
+  // ── Assemble messages array ───────────────────────────────────────────────────
   if (isReturningSession) {
-    const resumeContext = buildResumeContext(bible, snapshots)
-    
+    const resumeContext = buildResumeContext(bible, snapshots, sessionMemory, pinnedContext)
+
     const messages = [
-      { role: 'system', content: creativeSystemPrompt },
+      { role: 'system', content: staticSystemContent },
       { role: 'user', content: resumeContext },
       { role: 'assistant', content: 'Understood. I have full context of our session.' }
     ]
-    
-    // Slice last 10-15 raw turns from messageHistory
-    const rawTurns = (messageHistory || []).slice(-20) // last 10 turns
+
+    // Append last 20 raw turns from stored history (last 10 conversation turns)
+    const rawTurns = (messageHistory || []).slice(-20)
     for (const t of rawTurns) {
       messages.push({
         role: t.role === 'assistant' ? 'assistant' : 'user',
         content: t.content
       })
     }
-    
+
     messages.push({ role: 'user', content: finalUserContent })
-    return messages
+    return { messages, finalUserContent }
   } else {
-    const messages = [
-      { role: 'system', content: creativeSystemPrompt }
-    ]
-    
-    for (const t of (messageHistory || [])) {
+    const messages = [{ role: 'system', content: staticSystemContent }]
+
+    for (const t of messageHistory || []) {
       messages.push({
         role: t.role === 'assistant' ? 'assistant' : 'user',
         content: t.content
       })
     }
-    
+
     messages.push({ role: 'user', content: finalUserContent })
-    return messages
+    return { messages, finalUserContent }
   }
 }
 
@@ -847,8 +958,8 @@ function buildMessages({
   return messages
 }
 
-module.exports = { 
-  buildMessages, 
+module.exports = {
+  buildMessages,
   compressBibleFull,
   getCreativeSystemPrompt,
   buildResumeContext,
