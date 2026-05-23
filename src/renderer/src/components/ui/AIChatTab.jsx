@@ -18,7 +18,7 @@ import {
   ArrowUp,
   Zap,
   ChevronDown,
-  Check,
+  Check
 } from 'lucide-react'
 import { useStore } from '../../store/store'
 import { useAIStore } from '../../store/aiStore'
@@ -36,7 +36,7 @@ const DeleteModal = ({ isOpen, onConfirm, onCancel, title }) => {
     >
       <div
         className="w-full max-w-xs bg-[var(--surface-1)] rounded-xl border border-[var(--border)] shadow-xl overflow-hidden"
-        onClick={e => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
       >
         <div className="p-6">
           <div className="w-9 h-9 rounded-lg bg-red-50 dark:bg-red-950/30 text-red-500 flex items-center justify-center mb-4">
@@ -44,7 +44,8 @@ const DeleteModal = ({ isOpen, onConfirm, onCancel, title }) => {
           </div>
           <h3 className="text-sm font-medium mb-1.5 text-[var(--text)]">Delete conversation?</h3>
           <p className="text-xs text-[var(--muted)] leading-relaxed mb-5">
-            <span className="font-medium text-[var(--text)]">"{title}"</span> will be permanently removed.
+            <span className="font-medium text-[var(--text)]">"{title}"</span> will be permanently
+            removed.
           </p>
           <div className="flex gap-2">
             <button
@@ -65,8 +66,6 @@ const DeleteModal = ({ isOpen, onConfirm, onCancel, title }) => {
     </div>
   )
 }
-
-
 
 /* ─── Text Extraction Helper ────────────────────────────────────── */
 const extractPlainText = (content) => {
@@ -110,7 +109,7 @@ const extractPlainText = (content) => {
         .replace(/<br\s*\/?>/gi, '\n')
         .replace(/<\/h[1-6]>/gi, '\n')
         .replace(/<\/li>/gi, '\n')
-      
+
       try {
         const doc = new DOMParser().parseFromString(formattedHtml, 'text/html')
         return (doc.body.textContent || doc.body.innerText || '').trim()
@@ -151,7 +150,7 @@ const AIChatTab = () => {
     pendingBibleDiff,
     contradictionWarnings,
     dismissContradictionWarning,
-    setPinnedContext,
+    setPinnedContext
   } = useAIStore()
 
   const [activeMode, setActiveMode] = useState(CHAT_MODES[0])
@@ -172,9 +171,11 @@ const AIChatTab = () => {
   const messagesContainerRef = useRef(null)
   const textareaRef = useRef(null)
 
-  const activeSession = activeChatId === 'new'
-    ? { id: 'new', title: 'New Conversation', messages: [] }
-    : (chatSessions[activeChatId] || Object.values(chatSessions)[0] || { id: 'new', title: 'New Conversation', messages: [] })
+  const activeSession =
+    activeChatId === 'new'
+      ? { id: 'new', title: 'New Conversation', messages: [] }
+      : chatSessions[activeChatId] ||
+        Object.values(chatSessions)[0] || { id: 'new', title: 'New Conversation', messages: [] }
 
   const isWelcome = activeSession?.messages.length === 0
 
@@ -230,85 +231,110 @@ const AIChatTab = () => {
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [showModeDropdown])
 
-  const handleTextareaBlur = useCallback((e) => {
-    useAIStore.getState().setDraftChatInput(activeChatId, e.target.value)
-  }, [activeChatId])
+  const handleTextareaBlur = useCallback(
+    (e) => {
+      useAIStore.getState().setDraftChatInput(activeChatId, e.target.value)
+    },
+    [activeChatId]
+  )
 
-  const handleSend = useCallback(async (customValue) => {
-    const finalValue = typeof customValue === 'string' ? customValue : (inputRef.current || '')
-    if (!finalValue.trim()) return
-    if (isGenerating) return
+  const handleSend = useCallback(
+    async (customValue) => {
+      const finalValue = typeof customValue === 'string' ? customValue : inputRef.current || ''
+      if (!finalValue.trim()) return
+      if (isGenerating) return
 
-    let content = finalValue
-    if (attachedFileId) {
-      const fileName = items[attachedFileId]?.name || 'Unknown File'
-      try {
-        const fileData = await window.api.file.read(attachedFileId)
-        if (fileData?.success) {
-          const plainText = extractPlainText(fileData.content)
-          content = `[Attached File: ${fileName}]\nFile Content:\n"""\n${plainText || '(Empty File)'}\n"""\n\n${content}`
-        } else {
-          content = `[Attached File: ${fileName} (Could not read content)]\n\n${content}`
+      let content = finalValue
+      if (attachedFileId) {
+        const fileName = items[attachedFileId]?.name || 'Unknown File'
+        try {
+          const fileData = await window.api.file.read(attachedFileId)
+          if (fileData?.success) {
+            const plainText = extractPlainText(fileData.content)
+            content = `[Attached File: ${fileName}]\nFile Content:\n"""\n${plainText || '(Empty File)'}\n"""\n\n${content}`
+          } else {
+            content = `[Attached File: ${fileName} (Could not read content)]\n\n${content}`
+          }
+        } catch (err) {
+          console.error('Error reading attached file:', err)
+          content = `[Attached File: ${fileName} (Error reading content)]\n\n${content}`
         }
-      } catch (err) {
-        console.error('Error reading attached file:', err)
-        content = `[Attached File: ${fileName} (Error reading content)]\n\n${content}`
       }
-    }
 
-    let chatIdToUse = activeChatId
+      let chatIdToUse = activeChatId
 
-    if (activeChatId === 'new' || !chatSessions[activeChatId]) {
-      const realId = initNewChatSession()
-      chatIdToUse = realId
-    }
+      if (activeChatId === 'new' || !chatSessions[activeChatId]) {
+        const realId = initNewChatSession()
+        chatIdToUse = realId
+      }
 
-    const userMessage = { id: Date.now(), role: 'user', content, timestamp: Date.now() }
-    addChatMessage(userMessage, chatIdToUse)
+      const userMessage = { id: Date.now(), role: 'user', content, timestamp: Date.now() }
+      addChatMessage(userMessage, chatIdToUse)
 
-    // Clear uncontrolled textarea
-    inputRef.current = ''
-    if (textareaRef.current) {
-      textareaRef.current.value = ''
-      textareaRef.current.style.height = 'auto'
-    }
-    setHasText(false)
-    setAttachedFileId(null)
+      // Clear uncontrolled textarea
+      inputRef.current = ''
+      if (textareaRef.current) {
+        textareaRef.current.value = ''
+        textareaRef.current.style.height = 'auto'
+      }
+      setHasText(false)
+      setAttachedFileId(null)
 
-    // Clear the store draft immediately
-    useAIStore.getState().setDraftChatInput(chatIdToUse, '')
-    useAIStore.getState().setDraftChatInput(activeChatId, '')
+      // Clear the store draft immediately
+      useAIStore.getState().setDraftChatInput(chatIdToUse, '')
+      useAIStore.getState().setDraftChatInput(activeChatId, '')
 
-    // Scroll to bottom when user sends
-    setTimeout(() => scrollToBottom(), 30)
+      // Scroll to bottom when user sends
+      setTimeout(() => scrollToBottom(), 30)
 
-    try {
-      // Delta-context approach: the store reads resolvedContext + lastResponse
-      // from the session and sends only userMessage content to the server.
-      // No history array needed — Pass 1 merges the delta every turn.
-      await sendMessage(chatIdToUse, content, activeMode.id)
-    } catch { /* handled by store */ }
-  }, [attachedFileId, isGenerating, items, addChatMessage, sendMessage, activeChatId, scrollToBottom, chatSessions, initNewChatSession, activeMode])
+      try {
+        // Delta-context approach: the store reads resolvedContext + lastResponse
+        // from the session and sends only userMessage content to the server.
+        // No history array needed — Pass 1 merges the delta every turn.
+        await sendMessage(chatIdToUse, content, activeMode.id)
+      } catch {
+        /* handled by store */
+      }
+    },
+    [
+      attachedFileId,
+      isGenerating,
+      items,
+      addChatMessage,
+      sendMessage,
+      activeChatId,
+      scrollToBottom,
+      chatSessions,
+      initNewChatSession,
+      activeMode
+    ]
+  )
 
-  const handleKeyDown = useCallback((e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault()
-      handleSend()
-    }
-  }, [handleSend])
+  const handleKeyDown = useCallback(
+    (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault()
+        handleSend()
+      }
+    },
+    [handleSend]
+  )
 
   // Uncontrolled: update ref only, no state update on each keystroke
-  const handleTextareaChange = useCallback((e) => {
-    inputRef.current = e.target.value
-    const ta = e.target
-    ta.style.height = 'auto'
-    ta.style.height = Math.min(ta.scrollHeight, 180) + 'px'
+  const handleTextareaChange = useCallback(
+    (e) => {
+      inputRef.current = e.target.value
+      const ta = e.target
+      ta.style.height = 'auto'
+      ta.style.height = Math.min(ta.scrollHeight, 180) + 'px'
 
-    const nextHasText = ta.value.trim().length > 0
-    if (nextHasText !== hasText) {
-      setHasText(nextHasText)
-    }
-  }, [hasText])
+      const nextHasText = ta.value.trim().length > 0
+      if (nextHasText !== hasText) {
+        setHasText(nextHasText)
+      }
+    },
+    [hasText]
+  )
 
   const sessions = Object.values(chatSessions).sort((a, b) => {
     const getLatestTimestamp = (session) => {
@@ -316,14 +342,16 @@ const AIChatTab = () => {
         if (session.id === activeChatId) return Infinity
         return 0
       }
-      return Math.max(...session.messages.map(m => m.timestamp || 0))
+      return Math.max(...session.messages.map((m) => m.timestamp || 0))
     }
     return getLatestTimestamp(b) - getLatestTimestamp(a)
   })
-  const filteredSessions = sessions.filter(s =>
+  const filteredSessions = sessions.filter((s) =>
     s.title.toLowerCase().includes(searchQuery.toLowerCase())
   )
-  const projectFiles = Object.values(items).filter(item => item.type === 'file' && item.id !== 'ai-chat')
+  const projectFiles = Object.values(items).filter(
+    (item) => item.type === 'file' && item.id !== 'ai-chat'
+  )
 
   return (
     <>
@@ -367,10 +395,8 @@ const AIChatTab = () => {
       `}</style>
 
       <div className="chat-root flex h-full bg-[var(--surface-1)] text-[var(--text)] overflow-hidden font-sans">
-
         {/* ── Sidebar ── */}
         <div className="w-56 shrink-0 border-r border-[var(--border)] bg-[var(--surface-2)] flex flex-col">
-
           {/* Top controls */}
           <div className="p-3 space-y-2 border-b border-[var(--border)]">
             <Tooltip title="New chat" description="Alt+N" position="right">
@@ -378,18 +404,24 @@ const AIChatTab = () => {
                 onClick={createNewChat}
                 className="w-full flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-1)] hover:bg-[var(--surface-3)] text-[var(--muted)] hover:text-[var(--text)] text-xs font-medium transition-all group"
               >
-                <Plus size={13} className="group-hover:rotate-90 transition-transform duration-200" />
+                <Plus
+                  size={13}
+                  className="group-hover:rotate-90 transition-transform duration-200"
+                />
                 New conversation
               </button>
             </Tooltip>
 
             <div className="relative">
-              <Search size={11} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)]" />
+              <Search
+                size={11}
+                className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)]"
+              />
               <input
                 type="text"
                 placeholder="Search history…"
                 value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
+                onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full pl-7 pr-3 py-1.5 bg-[var(--surface-1)] border border-[var(--border)] rounded-md text-xs text-[var(--text)] placeholder:text-[var(--muted)] outline-none focus:border-[var(--border-strong)] transition-colors"
               />
             </div>
@@ -398,26 +430,33 @@ const AIChatTab = () => {
           {/* Section label */}
           <div className="flex items-center gap-1.5 px-3 pt-3 pb-1">
             <History size={10} className="text-[var(--muted)]" />
-            <span className="text-[9.5px] font-medium uppercase tracking-widest text-[var(--muted)]">History</span>
+            <span className="text-[9.5px] font-medium uppercase tracking-widest text-[var(--muted)]">
+              History
+            </span>
           </div>
 
           {/* Session list */}
           <div className="flex-1 overflow-y-auto px-2 pb-3 space-y-0.5 chat-scrollbar">
-            {filteredSessions.map(session => (
+            {filteredSessions.map((session) => (
               <div
                 key={session.id}
                 onClick={() => setActiveChat(session.id)}
                 className={`
                   group relative flex items-center gap-2 px-2.5 py-2 rounded-lg cursor-pointer transition-all duration-100
-                  ${activeChatId === session.id
-                    ? 'bg-[var(--surface-1)] border border-[var(--border)] text-[var(--text)] font-medium'
-                    : 'hover:bg-[var(--surface-3)] text-[var(--muted)] hover:text-[var(--text)]'}
+                  ${
+                    activeChatId === session.id
+                      ? 'bg-[var(--surface-1)] border border-[var(--border)] text-[var(--text)] font-medium'
+                      : 'hover:bg-[var(--surface-3)] text-[var(--muted)] hover:text-[var(--text)]'
+                  }
                 `}
               >
                 <MessageSquare size={11} className="shrink-0 opacity-50" />
                 <span className="flex-1 text-[12px] truncate">{session.title}</span>
                 <button
-                  onClick={e => { e.stopPropagation(); setDeleteConfirm(session) }}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setDeleteConfirm(session)
+                  }}
                   className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-red-100 dark:hover:bg-red-950/40 hover:text-red-500 text-[var(--muted)] transition-all"
                 >
                   <Trash2 size={10} />
@@ -429,7 +468,6 @@ const AIChatTab = () => {
 
         {/* ── Main area ── */}
         <div className="flex-1 flex flex-col min-w-0 bg-[var(--surface-1)]">
-
           {/* Centered Welcome Banner — collapsable and smooth height/opacity transition */}
           <div
             className={`transition-all duration-500 ease-in-out overflow-hidden flex flex-col items-center justify-end shrink-0 ${
@@ -453,10 +491,7 @@ const AIChatTab = () => {
               isWelcome ? 'max-h-0 opacity-0 pointer-events-none' : 'max-h-full opacity-100'
             }`}
           >
-            <div
-              ref={messagesContainerRef}
-              className="h-full overflow-y-auto chat-scrollbar"
-            >
+            <div ref={messagesContainerRef} className="h-full overflow-y-auto chat-scrollbar">
               {!isWelcome && (
                 <div className="max-w-3xl mx-auto px-6 py-8 flex flex-col gap-6">
                   {activeSession.messages.map((msg, idx) => (
@@ -493,7 +528,6 @@ const AIChatTab = () => {
           >
             <div className="max-w-3xl mx-auto">
               <div className="rounded-xl border border-[var(--border-strong)] bg-[var(--surface-2)] focus-within:border-[var(--border-strong)] transition-colors shadow-sm relative">
-
                 {/* Attached file chip */}
                 {attachedFileId && (
                   <div className="flex items-center gap-2 px-3 pt-2.5">
@@ -538,9 +572,13 @@ const AIChatTab = () => {
                     <div className="w-px h-4 bg-gray-200 dark:bg-neutral-800 self-center mx-1" />
 
                     {/* Pin Instructions button */}
-                    <Tooltip title="Pin instructions" description="Always sent with every message" position="top">
+                    <Tooltip
+                      title="Pin instructions"
+                      description="Always sent with every message"
+                      position="top"
+                    >
                       <button
-                        onClick={() => setShowPinPopover(v => !v)}
+                        onClick={() => setShowPinPopover((v) => !v)}
                         className={`p-1.5 rounded-md transition-colors cursor-pointer ${
                           pinnedText
                             ? 'text-[var(--accent)] bg-[var(--accent)]/8'
@@ -559,9 +597,14 @@ const AIChatTab = () => {
                         onClick={() => setShowModeDropdown(!showModeDropdown)}
                         className="flex items-center gap-1 px-2.5 py-1 rounded-lg hover:bg-gray-100 dark:hover:bg-neutral-700 text-xs font-semibold text-gray-600 dark:text-neutral-300 transition-colors duration-150 cursor-pointer outline-none select-none"
                       >
-                        {activeMode.icon && <activeMode.icon size={11} className="text-[var(--accent)]" />}
+                        {activeMode.icon && (
+                          <activeMode.icon size={11} className="text-[var(--accent)]" />
+                        )}
                         <span>{activeMode.label}</span>
-                        <ChevronDown size={11} className={`text-gray-400 transition-transform duration-200 ${showModeDropdown ? 'rotate-180' : ''}`} />
+                        <ChevronDown
+                          size={11}
+                          className={`text-gray-400 transition-transform duration-200 ${showModeDropdown ? 'rotate-180' : ''}`}
+                        />
                       </button>
 
                       {showModeDropdown && (
@@ -575,9 +618,10 @@ const AIChatTab = () => {
                                   setShowModeDropdown(false)
                                 }}
                                 className={`w-full text-left px-3 py-2 text-xs transition-colors flex items-center justify-between cursor-pointer outline-none
-                                  ${activeMode.id === mode.id
-                                    ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 font-semibold'
-                                    : 'text-gray-600 dark:text-neutral-300 hover:bg-gray-50 dark:hover:bg-neutral-700/50'
+                                  ${
+                                    activeMode.id === mode.id
+                                      ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 font-semibold'
+                                      : 'text-gray-600 dark:text-neutral-300 hover:bg-gray-50 dark:hover:bg-neutral-700/50'
                                   }
                                 `}
                               >
@@ -585,7 +629,9 @@ const AIChatTab = () => {
                                   {mode.icon && <mode.icon size={11} className="opacity-70" />}
                                   <span>{mode.label}</span>
                                 </span>
-                                {activeMode.id === mode.id && <Check size={11} className="text-blue-500 flex-shrink-0" />}
+                                {activeMode.id === mode.id && (
+                                  <Check size={11} className="text-blue-500 flex-shrink-0" />
+                                )}
                               </button>
                             ))}
                           </div>
@@ -599,9 +645,11 @@ const AIChatTab = () => {
                     disabled={!hasText || isGenerating}
                     className={`
                       w-7 h-7 rounded-lg flex items-center justify-center transition-all duration-150
-                      ${hasText && !isGenerating
-                        ? 'bg-[var(--text)] text-[var(--surface-1)] hover:opacity-80 active:scale-95 border border-[var(--border)]'
-                        : 'bg-[var(--surface-3)] text-[var(--muted)] cursor-not-allowed border border-[var(--border)]'}
+                      ${
+                        hasText && !isGenerating
+                          ? 'bg-[var(--text)] text-[var(--surface-1)] hover:opacity-80 active:scale-95 border border-[var(--border)]'
+                          : 'bg-[var(--surface-3)] text-[var(--muted)] cursor-not-allowed border border-[var(--border)]'
+                      }
                     `}
                   >
                     <ArrowUp size={13} strokeWidth={2.5} />
@@ -624,7 +672,9 @@ const AIChatTab = () => {
               {showPinPopover && (
                 <div className="mt-2 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-2)] p-3 space-y-2 animate-in fade-in slide-in-from-bottom-1 duration-150">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-semibold uppercase tracking-widest text-[var(--muted)]">Pinned Instructions</span>
+                    <span className="text-[10px] font-semibold uppercase tracking-widest text-[var(--muted)]">
+                      Pinned Instructions
+                    </span>
                     <button
                       onClick={() => {
                         setPinnedContext(activeChatId, pinnedText)
@@ -638,7 +688,7 @@ const AIChatTab = () => {
                   <textarea
                     rows={3}
                     value={pinnedText}
-                    onChange={e => setPinnedText(e.target.value)}
+                    onChange={(e) => setPinnedText(e.target.value)}
                     placeholder="Instructions always sent with every message (e.g. 'Always respond in British English')…"
                     className="w-full bg-[var(--surface-1)] border border-[var(--border)] rounded-lg px-3 py-2 text-[12px] text-[var(--text)] placeholder:text-[var(--muted)] outline-none resize-none focus:border-[var(--border-strong)] transition-colors leading-relaxed"
                   />
@@ -649,129 +699,162 @@ const AIChatTab = () => {
         </div>
 
         {/* ── File picker modal ── */}
-        {showFilePicker && (() => {
-          const filteredProjectFiles = projectFiles.filter(file =>
-            file.name.toLowerCase().includes(fileSearchQuery.toLowerCase())
-          )
-          return (
-            <div
-              className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-black/40 backdrop-blur-sm"
-              onClick={() => { setShowFilePicker(false); setFileSearchQuery('') }}
-            >
+        {showFilePicker &&
+          (() => {
+            const filteredProjectFiles = projectFiles.filter((file) =>
+              file.name.toLowerCase().includes(fileSearchQuery.toLowerCase())
+            )
+            return (
               <div
-                className="w-full max-w-sm bg-[var(--surface-1)] rounded-2xl border border-[var(--border-strong)] shadow-2xl overflow-hidden flex flex-col max-h-[420px]"
-                onClick={e => e.stopPropagation()}
+                className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-black/40 backdrop-blur-sm"
+                onClick={() => {
+                  setShowFilePicker(false)
+                  setFileSearchQuery('')
+                }}
               >
-                {/* Header */}
-                <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--border)] bg-[var(--surface-2)]">
-                  <div className="flex items-center gap-2">
-                    <div className="w-5 h-5 rounded-md bg-[var(--accent)]/10 flex items-center justify-center text-[var(--accent)]">
-                      <Paperclip size={11} className="stroke-[2.5]" />
-                    </div>
-                    <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text)]">
-                      Attach Project File
-                    </span>
-                  </div>
-                  <button
-                    onClick={() => { setShowFilePicker(false); setFileSearchQuery('') }}
-                    className="text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-3)] p-1 rounded-md transition-colors"
-                  >
-                    <X size={14} />
-                  </button>
-                </div>
-
-                {/* Search input */}
-                {projectFiles.length > 0 && (
-                  <div className="px-4 py-3 border-b border-[var(--border)] bg-[var(--surface-2)]">
-                    <div className="relative">
-                      <Search size={12} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]" />
-                      <input
-                        type="text"
-                        placeholder="Search files by name..."
-                        value={fileSearchQuery}
-                        onChange={e => setFileSearchQuery(e.target.value)}
-                        className="w-full pl-8 pr-8 py-2 bg-[var(--surface-1)] border border-[var(--border)] rounded-lg text-xs text-[var(--text)] placeholder:text-[var(--muted)] outline-none focus:border-[var(--accent)] transition-colors"
-                      />
-                      {fileSearchQuery && (
-                        <button
-                          onClick={() => setFileSearchQuery('')}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--text)] p-0.5 rounded"
-                        >
-                          <X size={11} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* File list */}
-                <div className="p-2 overflow-y-auto chat-scrollbar flex-1 space-y-0.5">
-                  {projectFiles.length === 0 ? (
-                    <div className="py-12 px-4 text-center">
-                      <div className="w-10 h-10 rounded-full bg-[var(--surface-2)] flex items-center justify-center mx-auto mb-3 text-[var(--muted)]">
-                        <File size={16} />
+                <div
+                  className="w-full max-w-sm bg-[var(--surface-1)] rounded-2xl border border-[var(--border-strong)] shadow-2xl overflow-hidden flex flex-col max-h-[420px]"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {/* Header */}
+                  <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--border)] bg-[var(--surface-2)]">
+                    <div className="flex items-center gap-2">
+                      <div className="w-5 h-5 rounded-md bg-[var(--accent)]/10 flex items-center justify-center text-[var(--accent)]">
+                        <Paperclip size={11} className="stroke-[2.5]" />
                       </div>
-                      <p className="text-xs font-medium text-[var(--text)]">No project files available</p>
-                      <p className="text-[11px] text-[var(--muted)] mt-1">Add documents to your binder first</p>
+                      <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text)]">
+                        Attach Project File
+                      </span>
                     </div>
-                  ) : filteredProjectFiles.length === 0 ? (
-                    <div className="py-12 px-4 text-center">
-                      <div className="w-10 h-10 rounded-full bg-[var(--surface-2)] flex items-center justify-center mx-auto mb-3 text-[var(--muted)]">
-                        <Search size={16} />
-                      </div>
-                      <p className="text-xs font-medium text-[var(--text)]">No matches found</p>
-                      <p className="text-[11px] text-[var(--muted)] mt-1">Try another search keyword</p>
-                    </div>
-                  ) : (
-                    filteredProjectFiles.map(file => {
-                      const isChapter = file.name.toLowerCase().includes('chapter') || file.name.toLowerCase().includes('ch ') || file.id.startsWith('file-ch')
-                      const isOutline = file.name.toLowerCase().includes('outline') || file.name.toLowerCase().includes('plot')
-                      const isCharacter = file.name.toLowerCase().includes('char') || file.name.toLowerCase().includes('profile')
-                      
-                      let label = 'DOC'
-                      if (isOutline) label = 'PLAN'
-                      else if (isCharacter) label = 'CHAR'
-                      else if (isChapter) label = 'CHAP'
+                    <button
+                      onClick={() => {
+                        setShowFilePicker(false)
+                        setFileSearchQuery('')
+                      }}
+                      className="text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-3)] p-1 rounded-md transition-colors"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
 
-                      return (
-                        <div
-                          key={file.id}
-                          onClick={() => { setAttachedFileId(file.id); setShowFilePicker(false); setFileSearchQuery('') }}
-                          className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-[var(--surface-3)] cursor-pointer transition-all active:scale-[0.99] group border border-transparent hover:border-[var(--border)]"
-                        >
-                          <div className="p-2 rounded-lg bg-[var(--surface-2)] text-[var(--muted)] group-hover:text-[var(--accent)] group-hover:bg-[var(--accent)]/10 border border-[var(--border)] transition-all shadow-sm">
-                            <File size={13} className="stroke-[2.5]" />
-                          </div>
-                          <div className="flex-1 min-w-0 flex flex-col">
-                            <span className="text-[12.5px] font-medium truncate text-[var(--text)] group-hover:text-[var(--accent)] transition-colors">
-                              {file.name}
-                            </span>
-                            <span className="text-[9.5px] text-[var(--muted)] truncate mt-0.5">
-                              {isChapter ? 'Story Narrative' : 'Reference Document'}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-[8.5px] font-semibold px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--surface-2)] text-[var(--muted)] uppercase tracking-wider group-hover:border-[var(--accent)]/30 group-hover:text-[var(--accent)] group-hover:bg-[var(--accent)]/5 transition-colors">
-                              {label}
-                            </span>
-                            <ChevronRight size={12} className="text-[var(--muted)] opacity-0 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" />
-                          </div>
-                        </div>
-                      )
-                    })
+                  {/* Search input */}
+                  {projectFiles.length > 0 && (
+                    <div className="px-4 py-3 border-b border-[var(--border)] bg-[var(--surface-2)]">
+                      <div className="relative">
+                        <Search
+                          size={12}
+                          className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Search files by name..."
+                          value={fileSearchQuery}
+                          onChange={(e) => setFileSearchQuery(e.target.value)}
+                          className="w-full pl-8 pr-8 py-2 bg-[var(--surface-1)] border border-[var(--border)] rounded-lg text-xs text-[var(--text)] placeholder:text-[var(--muted)] outline-none focus:border-[var(--accent)] transition-colors"
+                        />
+                        {fileSearchQuery && (
+                          <button
+                            onClick={() => setFileSearchQuery('')}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--text)] p-0.5 rounded"
+                          >
+                            <X size={11} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   )}
+
+                  {/* File list */}
+                  <div className="p-2 overflow-y-auto chat-scrollbar flex-1 space-y-0.5">
+                    {projectFiles.length === 0 ? (
+                      <div className="py-12 px-4 text-center">
+                        <div className="w-10 h-10 rounded-full bg-[var(--surface-2)] flex items-center justify-center mx-auto mb-3 text-[var(--muted)]">
+                          <File size={16} />
+                        </div>
+                        <p className="text-xs font-medium text-[var(--text)]">
+                          No project files available
+                        </p>
+                        <p className="text-[11px] text-[var(--muted)] mt-1">
+                          Add documents to your binder first
+                        </p>
+                      </div>
+                    ) : filteredProjectFiles.length === 0 ? (
+                      <div className="py-12 px-4 text-center">
+                        <div className="w-10 h-10 rounded-full bg-[var(--surface-2)] flex items-center justify-center mx-auto mb-3 text-[var(--muted)]">
+                          <Search size={16} />
+                        </div>
+                        <p className="text-xs font-medium text-[var(--text)]">No matches found</p>
+                        <p className="text-[11px] text-[var(--muted)] mt-1">
+                          Try another search keyword
+                        </p>
+                      </div>
+                    ) : (
+                      filteredProjectFiles.map((file) => {
+                        const isChapter =
+                          file.name.toLowerCase().includes('chapter') ||
+                          file.name.toLowerCase().includes('ch ') ||
+                          file.id.startsWith('file-ch')
+                        const isOutline =
+                          file.name.toLowerCase().includes('outline') ||
+                          file.name.toLowerCase().includes('plot')
+                        const isCharacter =
+                          file.name.toLowerCase().includes('char') ||
+                          file.name.toLowerCase().includes('profile')
+
+                        let label = 'DOC'
+                        if (isOutline) label = 'PLAN'
+                        else if (isCharacter) label = 'CHAR'
+                        else if (isChapter) label = 'CHAP'
+
+                        return (
+                          <div
+                            key={file.id}
+                            onClick={() => {
+                              setAttachedFileId(file.id)
+                              setShowFilePicker(false)
+                              setFileSearchQuery('')
+                            }}
+                            className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-[var(--surface-3)] cursor-pointer transition-all active:scale-[0.99] group border border-transparent hover:border-[var(--border)]"
+                          >
+                            <div className="p-2 rounded-lg bg-[var(--surface-2)] text-[var(--muted)] group-hover:text-[var(--accent)] group-hover:bg-[var(--accent)]/10 border border-[var(--border)] transition-all shadow-sm">
+                              <File size={13} className="stroke-[2.5]" />
+                            </div>
+                            <div className="flex-1 min-w-0 flex flex-col">
+                              <span className="text-[12.5px] font-medium truncate text-[var(--text)] group-hover:text-[var(--accent)] transition-colors">
+                                {file.name}
+                              </span>
+                              <span className="text-[9.5px] text-[var(--muted)] truncate mt-0.5">
+                                {isChapter ? 'Story Narrative' : 'Reference Document'}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[8.5px] font-semibold px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--surface-2)] text-[var(--muted)] uppercase tracking-wider group-hover:border-[var(--accent)]/30 group-hover:text-[var(--accent)] group-hover:bg-[var(--accent)]/5 transition-colors">
+                                {label}
+                              </span>
+                              <ChevronRight
+                                size={12}
+                                className="text-[var(--muted)] opacity-0 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all"
+                              />
+                            </div>
+                          </div>
+                        )
+                      })
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
-          )
-        })()}
+            )
+          })()}
 
         {/* ── Delete modal ── */}
         <DeleteModal
           isOpen={!!deleteConfirm}
           title={deleteConfirm?.title}
           onCancel={() => setDeleteConfirm(null)}
-          onConfirm={() => { deleteChatSession(deleteConfirm.id); setDeleteConfirm(null) }}
+          onConfirm={() => {
+            deleteChatSession(deleteConfirm.id)
+            setDeleteConfirm(null)
+          }}
         />
 
         {/* ── Bible Diff Modal (commit confirmation) ── */}
@@ -781,7 +864,7 @@ const AIChatTab = () => {
         {contradictionWarnings.length > 0 && (
           <div className="absolute bottom-[var(--input-height,160px)] left-0 right-0 px-4 z-50 pointer-events-none">
             <div className="max-w-3xl mx-auto space-y-2 pointer-events-auto">
-              {contradictionWarnings.map(w => (
+              {contradictionWarnings.map((w) => (
                 <div
                   key={w.id}
                   className="flex items-start gap-2.5 px-4 py-2.5 rounded-xl border border-amber-200 dark:border-amber-800/50 bg-amber-50 dark:bg-amber-950/30 shadow-sm animate-in fade-in slide-in-from-bottom-2 duration-200"

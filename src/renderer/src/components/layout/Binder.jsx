@@ -122,10 +122,7 @@ const CreationInput = ({ type, onSubmit, onCancel, initialValue = '' }) => {
   }
 
   return (
-    <div
-      className="flex items-center gap-2 py-[3px]"
-      onClick={(e) => e.stopPropagation()}
-    >
+    <div className="flex items-center gap-2 py-[3px]" onClick={(e) => e.stopPropagation()}>
       <span className="flex-shrink-0 flex items-center justify-center w-[18px] h-[18px]">
         {iconMap[type] || iconMap.file}
       </span>
@@ -156,7 +153,14 @@ const CreationInput = ({ type, onSubmit, onCancel, initialValue = '' }) => {
 }
 
 /* ─── Hover action button ──────────────────────────────────────── */
-const ActionButton = ({ onClick, onMouseDown, tooltip, icon: Icon, size = 12, colorClass = '' }) => (
+const ActionButton = ({
+  onClick,
+  onMouseDown,
+  tooltip,
+  icon: Icon,
+  size = 12,
+  colorClass = ''
+}) => (
   <Tooltip content={tooltip} side="top">
     <button
       onClick={onClick}
@@ -233,9 +237,10 @@ const FileItemContent = React.memo(
           cursor-pointer text-[13px]
           transition-all duration-150 ease-out
           rounded-md group/item select-none
-          ${isSelected
-            ? 'bg-blue-50/80 dark:bg-blue-900/20 font-medium'
-            : 'hover:bg-stone-50 dark:hover:bg-stone-800/40'
+          ${
+            isSelected
+              ? 'bg-blue-50/80 dark:bg-blue-900/20 font-medium'
+              : 'hover:bg-stone-50 dark:hover:bg-stone-800/40'
           }
           ${className || ''}
         `}
@@ -295,9 +300,7 @@ const FileItemContent = React.memo(
         <span
           className="truncate flex-1"
           style={{
-            color: isSelected
-              ? 'var(--color-notion-text)'
-              : 'var(--color-notion-text-dim)'
+            color: isSelected ? 'var(--color-notion-text)' : 'var(--color-notion-text-dim)'
           }}
         >
           {item.name}
@@ -310,10 +313,7 @@ const FileItemContent = React.memo(
               text-[9px] font-bold uppercase tracking-wider
               px-1.5 py-[1px] rounded-md mr-1
               transition-opacity duration-150
-              ${isSelected
-                ? 'opacity-60'
-                : 'opacity-0 group-hover/item:opacity-40'
-              }
+              ${isSelected ? 'opacity-60' : 'opacity-0 group-hover/item:opacity-40'}
               ${getNotePriorityColors(item.priority).icon}
             `}
           >
@@ -322,23 +322,31 @@ const FileItemContent = React.memo(
         )}
 
         {/* Hover actions */}
-        <div className="
+        <div
+          className="
           flex items-center gap-0.5
           opacity-0 group-hover/item:opacity-100
           transition-opacity duration-100
           ml-auto
-        ">
+        "
+        >
           {isFolder && (
             <>
               <ActionButton
-                onClick={(e) => { e.stopPropagation(); onAddFolder?.(item.id) }}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onAddFolder?.(item.id)
+                }}
                 onMouseDown={(e) => e.stopPropagation()}
                 tooltip="New Folder"
                 icon={FolderPlus}
                 colorClass="hover:!text-amber-500 dark:hover:!text-amber-400 hover:!bg-amber-50 dark:hover:!bg-amber-900/30"
               />
               <ActionButton
-                onClick={(e) => { e.stopPropagation(); onAddFile?.(item.id) }}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onAddFile?.(item.id)
+                }}
                 onMouseDown={(e) => e.stopPropagation()}
                 tooltip="New File"
                 icon={FilePlus}
@@ -349,7 +357,10 @@ const FileItemContent = React.memo(
 
           {isFile && (
             <ActionButton
-              onClick={(e) => { e.stopPropagation(); onAddNote?.(item.id) }}
+              onClick={(e) => {
+                e.stopPropagation()
+                onAddNote?.(item.id)
+              }}
               onMouseDown={(e) => e.stopPropagation()}
               tooltip="Add Note"
               icon={StickyNote}
@@ -443,11 +454,7 @@ const ConnectedBinderItem = ({
           />
         </div>
       ) : (
-        <div
-          {...listeners}
-          {...attributes}
-          onContextMenu={(e) => handleContextMenu(e, id)}
-        >
+        <div {...listeners} {...attributes} onContextMenu={(e) => handleContextMenu(e, id)}>
           <FileItemContent
             item={item}
             isSelected={isSelected}
@@ -470,10 +477,7 @@ const ConnectedBinderItem = ({
 
       <div>
         {isCreatingChild && (
-          <div
-            style={{ paddingLeft: `${(level + 1) * 12 + 12}px` }}
-            className="pr-3 py-[2px]"
-          >
+          <div style={{ paddingLeft: `${(level + 1) * 12 + 12}px` }} className="pr-3 py-[2px]">
             <CreationInput
               type={creationState.type}
               onSubmit={(name) => addItem(id, creationState.type, name)}
@@ -547,9 +551,10 @@ const ConnectedProjectRoot = ({
           cursor-pointer rounded-md
           transition-all duration-150
           group/root
-          ${isOver
-            ? 'bg-blue-50 dark:bg-blue-900/30 ring-1 ring-inset ring-blue-400/40'
-            : 'hover:bg-stone-50 dark:hover:bg-stone-800/40'
+          ${
+            isOver
+              ? 'bg-blue-50 dark:bg-blue-900/30 ring-1 ring-inset ring-blue-400/40'
+              : 'hover:bg-stone-50 dark:hover:bg-stone-800/40'
           }
         `}
       >
@@ -580,21 +585,29 @@ const ConnectedProjectRoot = ({
           {item.name}
         </span>
 
-        <div className="
+        <div
+          className="
           flex items-center gap-0.5
           opacity-0 group-hover/root:opacity-100
           transition-opacity duration-100
           ml-auto
-        ">
+        "
+        >
           <ActionButton
-            onClick={(e) => { e.stopPropagation(); handleCreateClick(id, 'folder') }}
+            onClick={(e) => {
+              e.stopPropagation()
+              handleCreateClick(id, 'folder')
+            }}
             tooltip="New Folder"
             icon={FolderPlus}
             size={13}
             colorClass="hover:!text-amber-500 dark:hover:!text-amber-400 hover:!bg-amber-50 dark:hover:!bg-amber-900/30"
           />
           <ActionButton
-            onClick={(e) => { e.stopPropagation(); handleCreateClick(id, 'file') }}
+            onClick={(e) => {
+              e.stopPropagation()
+              handleCreateClick(id, 'file')
+            }}
             tooltip="New File"
             icon={FilePlus}
             size={13}
@@ -648,9 +661,7 @@ const DragPreview = ({ id }) => {
   const isNote = item.type === 'note'
 
   /* Use priority color in drag preview for notes */
-  const iconColorClass = isNote
-    ? getNotePriorityColors(item.priority).dragIcon
-    : 'text-stone-400'
+  const iconColorClass = isNote ? getNotePriorityColors(item.priority).dragIcon : 'text-stone-400'
 
   const noteDot = isNote ? getNotePriorityColors(item.priority) : null
 
@@ -674,11 +685,7 @@ const DragPreview = ({ id }) => {
       }}
     >
       <span className="relative flex-shrink-0">
-        <Icon
-          size={13}
-          strokeWidth={2}
-          className={iconColorClass}
-        />
+        <Icon size={13} strokeWidth={2} className={iconColorClass} />
         {isNote && noteDot && (
           <span
             className={`
@@ -711,7 +718,7 @@ const DragPreview = ({ id }) => {
 
 /* ─── Binder Footer ────────────────────────────────────────────── */
 const BinderFooter = React.memo(() => {
-  const { wordCount, sessionWordCount, syncStatus, isAuth } = useStore()
+  const { wordCount, sessionWordCount, sessionDeletedWords, syncStatus, isAuth } = useStore()
   const [isOnline, setIsOnline] = useState(navigator.onLine)
 
   useEffect(() => {
@@ -739,7 +746,10 @@ const BinderFooter = React.memo(() => {
           <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400 dark:text-stone-500">
             Total Words
           </span>
-          <span className="text-[13px] font-mono font-medium" style={{ color: 'var(--color-notion-text)' }}>
+          <span
+            className="text-[13px] font-mono font-medium"
+            style={{ color: 'var(--color-notion-text)' }}
+          >
             {wordCount.toLocaleString()}
           </span>
         </div>
@@ -750,6 +760,16 @@ const BinderFooter = React.memo(() => {
             </span>
             <span className="text-[12px] font-mono font-medium text-emerald-600 dark:text-emerald-500">
               +{sessionWordCount.toLocaleString()}
+            </span>
+          </div>
+        )}
+        {sessionDeletedWords > 0 && (
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-rose-500/80 dark:text-rose-400/80">
+              Deleted
+            </span>
+            <span className="text-[12px] font-mono font-medium text-rose-600 dark:text-rose-400">
+              -{sessionDeletedWords.toLocaleString()}
             </span>
           </div>
         )}
@@ -765,20 +785,28 @@ const BinderFooter = React.memo(() => {
             </>
           ) : isAuth ? (
             <>
-              {syncStatus === 'syncing' && <RefreshCw size={12} className="animate-spin text-blue-500" />}
+              {syncStatus === 'syncing' && (
+                <RefreshCw size={12} className="animate-spin text-blue-500" />
+              )}
               {syncStatus === 'success' && <Check size={12} className="text-emerald-500" />}
               {syncStatus === 'error' && <AlertCircle size={12} className="text-rose-500" />}
               {syncStatus === 'idle' && <Check size={12} className="text-stone-400 opacity-50" />}
               <span className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
-                {syncStatus === 'syncing' ? 'Syncing...' :
-                  syncStatus === 'success' ? 'Synced' :
-                    syncStatus === 'error' ? 'Sync Failed' : 'Saved'}
+                {syncStatus === 'syncing'
+                  ? 'Syncing...'
+                  : syncStatus === 'success'
+                    ? 'Synced'
+                    : syncStatus === 'error'
+                      ? 'Sync Failed'
+                      : 'Saved'}
               </span>
             </>
           ) : (
             <>
               <div className="w-1.5 h-1.5 rounded-full bg-stone-300 dark:bg-stone-700" />
-              <span className="text-[11px] font-medium text-stone-400 dark:text-stone-600">Local Only</span>
+              <span className="text-[11px] font-medium text-stone-400 dark:text-stone-600">
+                Local Only
+              </span>
             </>
           )}
         </div>
@@ -862,8 +890,8 @@ const Binder = () => {
       let currentId = activeId
       let depth = 0
       while (currentId && items[currentId] && depth < 100) {
-        const parentId = Object.keys(items).find((key) =>
-          items[key].children && items[key].children.includes(currentId)
+        const parentId = Object.keys(items).find(
+          (key) => items[key].children && items[key].children.includes(currentId)
         )
         if (parentId) {
           if (!state.expandedFolders[parentId]) {
@@ -893,9 +921,12 @@ const Binder = () => {
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 5 } })
   )
 
-  const handleToggle = useCallback((id) => {
-    toggleFolder(id)
-  }, [toggleFolder])
+  const handleToggle = useCallback(
+    (id) => {
+      toggleFolder(id)
+    },
+    [toggleFolder]
+  )
 
   const handleCreateClick = useCallback(
     (parentId, type) => {
@@ -917,9 +948,7 @@ const Binder = () => {
       const items = itemsRef.current
       const item = items[id]
       if (item?.type === 'note') {
-        const parentId = Object.keys(items).find((key) =>
-          items[key]?.children?.includes(id)
-        )
+        const parentId = Object.keys(items).find((key) => items[key]?.children?.includes(id))
         const parent = items[parentId]
         if (parent && parent.type === 'file') {
           openTab(parentId)
@@ -959,7 +988,14 @@ const Binder = () => {
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isBinderOpen, selectedItemId, renamingId, creationState.parentId, setItemToDelete, setRenamingId])
+  }, [
+    isBinderOpen,
+    selectedItemId,
+    renamingId,
+    creationState.parentId,
+    setItemToDelete,
+    setRenamingId
+  ])
 
   const handleDragStart = (event) => {
     setActiveDragId(event.active.id)
@@ -1108,9 +1144,10 @@ const Binder = () => {
             <div
               className={`
                 w-[3px] h-8 rounded-full transition-all duration-200
-                ${isResizing
-                  ? 'bg-blue-500/60 scale-y-100'
-                  : 'bg-transparent group-hover/resize:bg-blue-400/40 scale-y-75 group-hover/resize:scale-y-100'
+                ${
+                  isResizing
+                    ? 'bg-blue-500/60 scale-y-100'
+                    : 'bg-transparent group-hover/resize:bg-blue-400/40 scale-y-75 group-hover/resize:scale-y-100'
                 }
               `}
             />
@@ -1130,18 +1167,21 @@ const Binder = () => {
           style={{ borderBottom: '1px solid var(--color-notion-border)' }}
         >
           <div className="flex items-center gap-2.5">
-            <div className="
+            <div
+              className="
               w-6 h-6 rounded-md flex items-center justify-center
               bg-stone-100 dark:bg-stone-800
-            ">
-              <FolderOpen
-                size={13}
-                className="text-stone-500 dark:text-stone-400"
-              />
+            "
+            >
+              <FolderOpen size={13} className="text-stone-500 dark:text-stone-400" />
             </div>
             <h2
               className="text-[13px] font-semibold leading-tight"
-              style={{ color: isHeaderOver ? 'var(--color-notion-accent, #3b82f6)' : 'var(--color-notion-text)' }}
+              style={{
+                color: isHeaderOver
+                  ? 'var(--color-notion-accent, #3b82f6)'
+                  : 'var(--color-notion-text)'
+              }}
             >
               {isHeaderOver ? 'Drop to root' : 'Binder'}
             </h2>
@@ -1170,10 +1210,7 @@ const Binder = () => {
               colorClass="hover:!text-indigo-500 dark:hover:!text-indigo-400 hover:!bg-indigo-50 dark:hover:!bg-indigo-900/30"
             />
 
-            <div
-              className="w-px h-3.5 mx-1"
-              style={{ background: 'var(--color-notion-border)' }}
-            />
+            <div className="w-px h-3.5 mx-1" style={{ background: 'var(--color-notion-border)' }} />
 
             <button
               onClick={toggleBinder}
@@ -1206,14 +1243,16 @@ const Binder = () => {
           }}
         >
           {isRootOver && (
-            <div className="
+            <div
+              className="
               absolute inset-x-2 inset-y-1
               pointer-events-none
               border-2 border-dashed rounded-lg
               border-blue-300/40 dark:border-blue-500/25
               bg-blue-50/20 dark:bg-blue-900/10
               z-0
-            " />
+            "
+            />
           )}
 
           <div className="relative z-10 min-h-[50px] pb-8">
@@ -1235,12 +1274,14 @@ const Binder = () => {
               />
             ) : (
               <div className="flex flex-col items-center justify-center h-full pt-16 pb-8 opacity-50">
-                <div className="
+                <div
+                  className="
                   w-12 h-12 rounded-xl mb-3
                   flex items-center justify-center
                   bg-stone-100/80 dark:bg-stone-800/50
                   border border-stone-200/50 dark:border-stone-700/30
-                ">
+                "
+                >
                   <FolderOpen
                     size={20}
                     strokeWidth={1.5}

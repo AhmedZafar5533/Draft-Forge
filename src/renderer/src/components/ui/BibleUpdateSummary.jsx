@@ -12,9 +12,9 @@ import { BookOpen, Plus, Pencil, Trash2, AlertTriangle, CheckCircle } from 'luci
 const BibleUpdateSummary = ({ patch, extractedIdea }) => {
   if (!patch) return null
 
-  const hasAdding      = patch.adding?.length > 0
-  const hasModifying   = patch.modifying?.length > 0
-  const hasRemoving    = patch.removing?.length > 0
+  const hasAdding = patch.adding?.length > 0
+  const hasModifying = patch.modifying?.length > 0
+  const hasRemoving = patch.removing?.length > 0
   const hasConsequences = patch.consequences?.length > 0
 
   if (!hasAdding && !hasModifying && !hasRemoving && !hasConsequences) return null
@@ -57,7 +57,7 @@ const BibleUpdateSummary = ({ patch, extractedIdea }) => {
               icon={<Plus size={10} />}
               label="ADDED"
               labelClass="text-emerald-600 dark:text-emerald-400"
-              items={patch.adding.map(item =>
+              items={patch.adding.map((item) =>
                 typeof item === 'object'
                   ? `${item.field || 'field'}: ${Array.isArray(item.value) ? item.value.join(', ') : String(item.value ?? '')}`
                   : String(item)
@@ -75,7 +75,7 @@ const BibleUpdateSummary = ({ patch, extractedIdea }) => {
               icon={<Pencil size={10} />}
               label="UPDATED"
               labelClass="text-blue-600 dark:text-blue-400"
-              items={patch.modifying.map(m =>
+              items={patch.modifying.map((m) =>
                 typeof m === 'object'
                   ? `${m.field?.split('.').pop() || 'field'}: ${m.previous ? `"${m.previous}" → ` : ''}"${m.updated ?? m.to ?? ''}"`
                   : String(m)
@@ -93,7 +93,7 @@ const BibleUpdateSummary = ({ patch, extractedIdea }) => {
               icon={<Trash2 size={10} />}
               label="REMOVED"
               labelClass="text-red-500 dark:text-red-400"
-              items={patch.removing.map(item =>
+              items={patch.removing.map((item) =>
                 typeof item === 'object'
                   ? `${item.field || ''}${item.reason ? ` (${item.reason})` : ''}`
                   : String(item)
@@ -118,7 +118,9 @@ const BibleUpdateSummary = ({ patch, extractedIdea }) => {
                 <div key={i} className="flex items-start gap-2 text-amber-700 dark:text-amber-300">
                   <span className="shrink-0 mt-0.5">⚠</span>
                   <span className="leading-relaxed">
-                    {typeof item === 'object' ? (item.description || JSON.stringify(item)) : String(item)}
+                    {typeof item === 'object'
+                      ? item.description || JSON.stringify(item)
+                      : String(item)}
                   </span>
                 </div>
               ))}
@@ -131,17 +133,30 @@ const BibleUpdateSummary = ({ patch, extractedIdea }) => {
 }
 
 // ── Section subcomponent ──────────────────────────────────────────────────────
-const UpdateSection = ({ icon, label, labelClass, items, prefix, badge, badgeClass, textClass }) => (
+const UpdateSection = ({
+  icon,
+  label,
+  labelClass,
+  items,
+  prefix,
+  badge,
+  badgeClass,
+  textClass
+}) => (
   <div className="space-y-1.5">
     <div className="flex items-center gap-1.5">
       <span className={`${labelClass} shrink-0`}>{icon}</span>
-      <span className={`text-[9.5px] font-semibold uppercase tracking-widest ${labelClass}`}>{label}</span>
+      <span className={`text-[9.5px] font-semibold uppercase tracking-widest ${labelClass}`}>
+        {label}
+      </span>
     </div>
     {items.map((item, i) => (
       <div key={i} className={`flex items-start gap-2 ${textClass}`}>
         <span className="shrink-0 mt-0.5 font-medium opacity-70">{prefix}</span>
         <span className="flex-1 leading-relaxed">{item}</span>
-        <span className={`text-[9px] font-semibold px-1.5 py-0.5 rounded-full shrink-0 mt-0.5 ${badgeClass}`}>
+        <span
+          className={`text-[9px] font-semibold px-1.5 py-0.5 rounded-full shrink-0 mt-0.5 ${badgeClass}`}
+        >
           {badge}
         </span>
       </div>

@@ -37,7 +37,7 @@ export async function getSessionState(projectId) {
   if (!projectId) return null
   try {
     const s = await getStore()
-    return s ? (s.get(`session.${projectId}`) || null) : null
+    return s ? s.get(`session.${projectId}`) || null : null
   } catch (error) {
     console.error('[SessionStore] Error reading session state:', error)
     return null

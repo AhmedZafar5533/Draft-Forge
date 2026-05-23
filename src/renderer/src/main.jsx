@@ -10,12 +10,12 @@ import ErrorBoundary from './components/error/ErrorBoundary'
 if (typeof window.gc === 'function') {
   setInterval(() => {
     try {
-      window.gc();
-      console.log('[Renderer] Periodic Garbage collection triggered successfully');
+      window.gc()
+      console.log('[Renderer] Periodic Garbage collection triggered successfully')
     } catch (e) {
-      console.error('[Renderer] Periodic GC failed:', e);
+      console.error('[Renderer] Periodic GC failed:', e)
     }
-  }, 60000);
+  }, 60000)
 }
 
 createRoot(document.getElementById('root')).render(

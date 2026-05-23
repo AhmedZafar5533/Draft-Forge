@@ -1,35 +1,35 @@
 import React from 'react'
 
 const LoadingSkeleton = () => {
-    return (
-        <div className="flex-1 flex flex-col pt-12 max-w-[90%] mx-auto w-full px-6 md:px-10">
-            {/* Title Skeleton */}
-            <div className="h-10 w-2/3 bg-stone-200 dark:bg-neutral-800 rounded-lg mb-10 shimmer"></div>
-            
-            {/* Paragraph 1 */}
-            <div className="space-y-4 mb-12">
-                <div className="h-4 w-full bg-stone-100 dark:bg-neutral-800/50 rounded shimmer"></div>
-                <div className="h-4 w-full bg-stone-100 dark:bg-neutral-800/50 rounded shimmer"></div>
-                <div className="h-4 w-full bg-stone-100 dark:bg-neutral-800/50 rounded shimmer"></div>
-                <div className="h-4 w-3/4 bg-stone-100 dark:bg-neutral-800/50 rounded shimmer"></div>
-            </div>
+  return (
+    <div className="flex-1 flex flex-col pt-12 max-w-[90%] mx-auto w-full px-6 md:px-10">
+      {/* Title Skeleton */}
+      <div className="h-10 w-2/3 bg-stone-200 dark:bg-neutral-800 rounded-lg mb-10 shimmer"></div>
 
-            {/* Paragraph 2 */}
-            <div className="space-y-4 mb-12">
-                <div className="h-4 w-full bg-stone-100 dark:bg-neutral-800/50 rounded shimmer"></div>
-                <div className="h-4 w-full bg-stone-100 dark:bg-neutral-800/50 rounded shimmer"></div>
-                <div className="h-4 w-5/6 bg-stone-100 dark:bg-neutral-800/50 rounded shimmer"></div>
-                <div className="h-4 w-4/6 bg-stone-100 dark:bg-neutral-800/50 rounded shimmer"></div>
-            </div>
+      {/* Paragraph 1 */}
+      <div className="space-y-4 mb-12">
+        <div className="h-4 w-full bg-stone-100 dark:bg-neutral-800/50 rounded shimmer"></div>
+        <div className="h-4 w-full bg-stone-100 dark:bg-neutral-800/50 rounded shimmer"></div>
+        <div className="h-4 w-full bg-stone-100 dark:bg-neutral-800/50 rounded shimmer"></div>
+        <div className="h-4 w-3/4 bg-stone-100 dark:bg-neutral-800/50 rounded shimmer"></div>
+      </div>
 
-            {/* Paragraph 3 */}
-            <div className="space-y-4">
-                <div className="h-4 w-full bg-stone-100 dark:bg-neutral-800/50 rounded shimmer"></div>
-                <div className="h-4 w-full bg-stone-100 dark:bg-neutral-800/50 rounded shimmer"></div>
-                <div className="h-4 w-2/3 bg-stone-100 dark:bg-neutral-800/50 rounded shimmer"></div>
-            </div>
+      {/* Paragraph 2 */}
+      <div className="space-y-4 mb-12">
+        <div className="h-4 w-full bg-stone-100 dark:bg-neutral-800/50 rounded shimmer"></div>
+        <div className="h-4 w-full bg-stone-100 dark:bg-neutral-800/50 rounded shimmer"></div>
+        <div className="h-4 w-5/6 bg-stone-100 dark:bg-neutral-800/50 rounded shimmer"></div>
+        <div className="h-4 w-4/6 bg-stone-100 dark:bg-neutral-800/50 rounded shimmer"></div>
+      </div>
 
-            <style>{`
+      {/* Paragraph 3 */}
+      <div className="space-y-4">
+        <div className="h-4 w-full bg-stone-100 dark:bg-neutral-800/50 rounded shimmer"></div>
+        <div className="h-4 w-full bg-stone-100 dark:bg-neutral-800/50 rounded shimmer"></div>
+        <div className="h-4 w-2/3 bg-stone-100 dark:bg-neutral-800/50 rounded shimmer"></div>
+      </div>
+
+      <style>{`
                 .shimmer {
                     position: relative;
                     overflow: hidden;
@@ -66,8 +66,8 @@ const LoadingSkeleton = () => {
                     }
                 }
             `}</style>
-        </div>
-    )
+    </div>
+  )
 }
 
 export default LoadingSkeleton

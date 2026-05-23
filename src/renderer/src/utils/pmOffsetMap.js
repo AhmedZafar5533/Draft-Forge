@@ -20,59 +20,59 @@
  * @returns {{ map: Int32Array, text: string, length: number }}
  */
 export function buildOffsetMap(doc, blockSeparator = '\n') {
-    // Upper bound for the map array
-    const map = new Int32Array(doc.content.size + blockSeparator.length + 2)
-    const textParts = []
-    let textPos = 0
-    let isFirstBlock = true
-    // PM position immediately after the last character we processed.
-    // Used as the map target for block-separator characters, which have no PM token.
-    let lastPmEndPos = 1
+  // Upper bound for the map array
+  const map = new Int32Array(doc.content.size + blockSeparator.length + 2)
+  const textParts = []
+  let textPos = 0
+  let isFirstBlock = true
+  // PM position immediately after the last character we processed.
+  // Used as the map target for block-separator characters, which have no PM token.
+  let lastPmEndPos = 1
 
-    doc.descendants((node, pmPos) => {
-        if (node.isBlock && node.isTextblock) {
-            if (!isFirstBlock && blockSeparator.length > 0) {
-                // Separator maps to the position right after the previous block's
-                // last character — NOT the start of the next block.
-                for (let i = 0; i < blockSeparator.length; i++) {
-                    map[textPos++] = lastPmEndPos
-                }
-                textParts.push(blockSeparator)
-            }
-            isFirstBlock = false
-            return true // descend into children
+  doc.descendants((node, pmPos) => {
+    if (node.isBlock && node.isTextblock) {
+      if (!isFirstBlock && blockSeparator.length > 0) {
+        // Separator maps to the position right after the previous block's
+        // last character — NOT the start of the next block.
+        for (let i = 0; i < blockSeparator.length; i++) {
+          map[textPos++] = lastPmEndPos
         }
+        textParts.push(blockSeparator)
+      }
+      isFirstBlock = false
+      return true // descend into children
+    }
 
-        if (node.isText) {
-            const t = node.text
-            for (let i = 0; i < t.length; i++) {
-                map[textPos++] = pmPos + i
-            }
-            lastPmEndPos = pmPos + t.length
-            textParts.push(t)
-            return false
-        }
+    if (node.isText) {
+      const t = node.text
+      for (let i = 0; i < t.length; i++) {
+        map[textPos++] = pmPos + i
+      }
+      lastPmEndPos = pmPos + t.length
+      textParts.push(t)
+      return false
+    }
 
-        if (node.type.name === 'hardBreak') {
-            map[textPos++] = pmPos
-            lastPmEndPos = pmPos + 1
-            textParts.push('\n')
-            return false
-        }
+    if (node.type.name === 'hardBreak') {
+      map[textPos++] = pmPos
+      lastPmEndPos = pmPos + 1
+      textParts.push('\n')
+      return false
+    }
 
-        // Container nodes (doc, list, blockquote, listItem): recurse
-        if (node.isBlock && !node.isTextblock) {
-            return true
-        }
+    // Container nodes (doc, list, blockquote, listItem): recurse
+    if (node.isBlock && !node.isTextblock) {
+      return true
+    }
 
-        // Leaf nodes without text (hr, image): skip
-        return false
-    })
+    // Leaf nodes without text (hr, image): skip
+    return false
+  })
 
-    // Sentinel: map the position one past the end to doc.content.size
-    map[textPos] = doc.content.size
+  // Sentinel: map the position one past the end to doc.content.size
+  map[textPos] = doc.content.size
 
-    return { map, text: textParts.join(''), length: textPos }
+  return { map, text: textParts.join(''), length: textPos }
 }
 
 /**
@@ -83,6 +83,6 @@ export function buildOffsetMap(doc, blockSeparator = '\n') {
  * @returns {number|null} ProseMirror position, or null if out of bounds
  */
 export function textOffsetToPmPos(offsetMap, textOffset) {
-    if (textOffset < 0 || textOffset > offsetMap.length) return null
-    return offsetMap.map[textOffset]
+  if (textOffset < 0 || textOffset > offsetMap.length) return null
+  return offsetMap.map[textOffset]
 }

@@ -13,9 +13,9 @@ files:
   - from: out
     to: out
     filter:
-      - "**/*"
-      - "!**/*.map"           # CRITICAL: Excludes source maps (saves ~80MB)
-      - "!**/*.d.ts"          # Excludes Typescript defs
+      - '**/*'
+      - '!**/*.map' # CRITICAL: Excludes source maps (saves ~80MB)
+      - '!**/*.d.ts' # Excludes Typescript defs
 
   # 2. Include resources (icons, images)
   - from: resources
@@ -44,7 +44,7 @@ files:
 # ASAR packaging (Compresses code)
 asar: true
 asarUnpack:
-  - '**/*.node'       # Unpack native modules (like simple-spellchecker)
+  - '**/*.node' # Unpack native modules (like simple-spellchecker)
 
 # Windows build
 win:
@@ -83,8 +83,8 @@ linux:
   icon: resources/icon.png
 
 # Build optimizations
-npmRebuild: false         # Don't rebuild node_modules unnecessarily
-compression: maximum      # Max compression for installer
+npmRebuild: false # Don't rebuild node_modules unnecessarily
+compression: maximum # Max compression for installer
 
 # Publish configuration (auto-update server)
 publish:

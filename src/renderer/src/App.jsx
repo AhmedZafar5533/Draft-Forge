@@ -7,16 +7,14 @@ const ExportModal = lazy(() => import('./components/modals/ExportModal'))
 const ThemeModal = lazy(() => import('./components/modals/ThemeModal'))
 const WelcomeScreen = lazy(() => import('./components/WelcomeScreen'))
 
-
-
 import Binder from './components/layout/Binder'
 import StoryBible from './components/layout/StoryBible'
 
-const VersionHistorySidebar  = lazy(() => import('./components/layout/VersionHistorySidebar'))
+const VersionHistorySidebar = lazy(() => import('./components/layout/VersionHistorySidebar'))
 const WritingAssistantSidebar = lazy(() => import('./components/layout/WritingAssistantSidebar'))
-const CommentsSidebar         = lazy(() => import('./components/layout/CommentsSidebar'))
-const SearchSidebar           = lazy(() => import('./components/layout/SearchSidebar'))
-const OutlineSidebar          = lazy(() => import('./components/layout/OutlineSidebar'))
+const CommentsSidebar = lazy(() => import('./components/layout/CommentsSidebar'))
+const SearchSidebar = lazy(() => import('./components/layout/SearchSidebar'))
+const OutlineSidebar = lazy(() => import('./components/layout/OutlineSidebar'))
 
 // Lazy Load Editor Components
 const UnifiedToolbar = lazy(() => import('./components/editor/UnifiedToolbar'))
@@ -37,8 +35,6 @@ const DatabaseExplorerModal = lazy(() => import('./components/modals/DatabaseExp
 const App = () => {
   const isResizingApp = useRef(false) // Ref for resizing splitter
   const [isDbExplorerOpen, setIsDbExplorerOpen] = useState(false)
-
-
 
   // Store selectors
   const {
@@ -72,17 +68,21 @@ const App = () => {
     toggleBinder,
     openCreateProjectModal,
     closeCreateProjectModal,
-    isCreateProjectModalOpen,
+    isCreateProjectModalOpen
   } = useStore()
 
-  const {
-    toggleChat,
-    loadChatSessions
-  } = useAIStore()
+  const { toggleChat, loadChatSessions } = useAIStore()
 
   const isChatActive = activeTabId === 'ai-chat'
 
-  const { isProjectLoaded, currentProject, openProjectWithDialog, createProject, syncManifest, closeProject } = useProjectStore()
+  const {
+    isProjectLoaded,
+    currentProject,
+    openProjectWithDialog,
+    createProject,
+    syncManifest,
+    closeProject
+  } = useProjectStore()
 
   // Load chat sessions and sync manifest on mount
   useEffect(() => {
@@ -166,7 +166,7 @@ const App = () => {
       // Open Database Explorer: Ctrl+Alt+D (KeyD)
       if (isCtrl && e.altKey && code === 'KeyD') {
         e.preventDefault()
-        setIsDbExplorerOpen(prev => !prev)
+        setIsDbExplorerOpen((prev) => !prev)
       }
 
       // Close Project / Return to Welcome Screen: Ctrl+Shift+W (KeyW)
@@ -181,7 +181,18 @@ const App = () => {
     }
     window.addEventListener('keydown', handleKeyDown, true) // Capture phase
     return () => window.removeEventListener('keydown', handleKeyDown, true)
-  }, [toggleFileSearch, openCreateProjectModal, openProjectWithDialog, toggleFocusMode, toggleTypewriterMode, toggleBinder, toggleSearchSidebar, toggleOutlineSidebar, toggleChat, closeProject])
+  }, [
+    toggleFileSearch,
+    openCreateProjectModal,
+    openProjectWithDialog,
+    toggleFocusMode,
+    toggleTypewriterMode,
+    toggleBinder,
+    toggleSearchSidebar,
+    toggleOutlineSidebar,
+    toggleChat,
+    closeProject
+  ])
 
   // Editor references for toolbar
   const [leftEditor, setLeftEditor] = useState(null)
@@ -209,7 +220,7 @@ const App = () => {
 
   // Listen for custom database explorer toggle event
   useEffect(() => {
-    const handleToggleDb = () => setIsDbExplorerOpen(prev => !prev)
+    const handleToggleDb = () => setIsDbExplorerOpen((prev) => !prev)
     window.addEventListener('toggle-db-explorer', handleToggleDb)
     return () => window.removeEventListener('toggle-db-explorer', handleToggleDb)
   }, [])
@@ -285,13 +296,13 @@ const App = () => {
           />
         )}
 
-        {(!isChatActive || isSplitView) ? <Binder /> : null}
+        {!isChatActive || isSplitView ? <Binder /> : null}
 
         {/* Main Content Area */}
-        <main className={`flex-1 flex flex-col relative min-w-0 bg-[var(--color-notion-bg)] dark:bg-[var(--color-notion-dark-bg)] shadow-xl shadow-gray-200/50 dark:shadow-black/30 z-10 ${(!isChatActive || isSplitView) ? 'border-x' : ''} border-[var(--color-notion-border)] dark:border-[var(--color-notion-dark-border)] transition-all duration-300 ease-out`}>
-          <Suspense
-            fallback={<LoadingSkeleton />}
-          >
+        <main
+          className={`flex-1 flex flex-col relative min-w-0 bg-[var(--color-notion-bg)] dark:bg-[var(--color-notion-dark-bg)] shadow-xl shadow-gray-200/50 dark:shadow-black/30 z-10 ${!isChatActive || isSplitView ? 'border-x' : ''} border-[var(--color-notion-border)] dark:border-[var(--color-notion-dark-border)] transition-all duration-300 ease-out`}
+        >
+          <Suspense fallback={<LoadingSkeleton />}>
             <UnifiedToolbar editor={activeEditor} />
             <div
               className="flex-1 flex min-h-0 relative"
@@ -328,26 +339,25 @@ const App = () => {
                 onClick={() => isSplitView && setActiveSplitPane('left')}
               >
                 {openTabs.length > 0 && <TabBar pane={isSplitView ? 'left' : null} />}
-                
+
                 {openTabs.length === 0 && (
-                  <EditorPane
-                    fileId={null}
-                    isActive={true}
-                    onEditorReady={handleLeftEditorReady}
-                  />
+                  <EditorPane fileId={null} isActive={true} onEditorReady={handleLeftEditorReady} />
                 )}
-                
-                {openTabs.map(tabId => {
-                  const isActiveTab = tabId === (isSplitView ? splitTabs.left : activeTabId);
+
+                {openTabs.map((tabId) => {
+                  const isActiveTab = tabId === (isSplitView ? splitTabs.left : activeTabId)
                   return (
-                    <div key={tabId} className={`flex-1 flex flex-col min-h-0 w-full ${isActiveTab ? 'flex' : 'hidden'}`}>
+                    <div
+                      key={tabId}
+                      className={`flex-1 flex flex-col min-h-0 w-full ${isActiveTab ? 'flex' : 'hidden'}`}
+                    >
                       <EditorPane
                         fileId={tabId}
                         isActive={(!isSplitView || activeSplitPane === 'left') && isActiveTab}
                         onEditorReady={isActiveTab ? handleLeftEditorReady : undefined}
                       />
                     </div>
-                  );
+                  )
                 })}
               </div>
 
@@ -371,7 +381,7 @@ const App = () => {
                   onClick={() => setActiveSplitPane('right')}
                 >
                   {openTabs.length > 0 && <TabBar pane="right" />}
-                  
+
                   {openTabs.length === 0 && (
                     <EditorPane
                       fileId={null}
@@ -379,18 +389,21 @@ const App = () => {
                       onEditorReady={handleRightEditorReady}
                     />
                   )}
-                  
-                  {openTabs.map(tabId => {
-                    const isActiveTab = tabId === splitTabs.right;
+
+                  {openTabs.map((tabId) => {
+                    const isActiveTab = tabId === splitTabs.right
                     return (
-                      <div key={tabId} className={`flex-1 flex flex-col min-h-0 w-full ${isActiveTab ? 'flex' : 'hidden'}`}>
+                      <div
+                        key={tabId}
+                        className={`flex-1 flex flex-col min-h-0 w-full ${isActiveTab ? 'flex' : 'hidden'}`}
+                      >
                         <EditorPane
                           fileId={tabId}
                           isActive={activeSplitPane === 'right' && isActiveTab}
                           onEditorReady={isActiveTab ? handleRightEditorReady : undefined}
                         />
                       </div>
-                    );
+                    )
                   })}
                 </div>
               )}
@@ -399,7 +412,7 @@ const App = () => {
         </main>
 
         <Suspense fallback={null}>
-          {isChatActive ? null : (isCommentsSidebarOpen ? (
+          {isChatActive ? null : isCommentsSidebarOpen ? (
             <CommentsSidebar />
           ) : isWritingAssistantOpen ? (
             <WritingAssistantSidebar />
@@ -411,12 +424,15 @@ const App = () => {
             <OutlineSidebar editor={activeEditor} />
           ) : (
             <StoryBible />
-          ))}
+          )}
         </Suspense>
         <Suspense fallback={null}>
           <FileSearchModal />
           <KeyboardShortcutsModal />
-          <DatabaseExplorerModal isOpen={isDbExplorerOpen} onClose={() => setIsDbExplorerOpen(false)} />
+          <DatabaseExplorerModal
+            isOpen={isDbExplorerOpen}
+            onClose={() => setIsDbExplorerOpen(false)}
+          />
         </Suspense>
       </div>
     </div>

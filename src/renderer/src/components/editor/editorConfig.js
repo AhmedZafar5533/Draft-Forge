@@ -19,6 +19,7 @@ import { SpellHighlight } from '../../extensions/SpellHighlight'
 import { GrammarHighlight } from '../../extensions/GrammarHighlight'
 import { AutoCapitalize } from '../../extensions/AutoCapitalize'
 import { CommentExtension } from '../../extensions/CommentExtension'
+import WordLimit from '../../extensions/WordLimit'
 
 export const getEditorExtensions = () => [
   StarterKit,
@@ -34,6 +35,7 @@ export const getEditorExtensions = () => [
   Search,
   SpellHighlight,
   GrammarHighlight,
+  WordLimit,
   Link.configure({
     openOnClick: false,
     autolink: false,
@@ -48,4 +50,3 @@ export const getEditorExtensions = () => [
   TableHeader,
   TableCell
 ]
-

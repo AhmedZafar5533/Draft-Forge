@@ -39,7 +39,13 @@ function getSafeProjectId(projectId) {
  * @param {string} fileId - ID of the file being edited
  * @param {string} fileName - Name of the file being edited
  */
-export async function recordDailyStats(projectId, wordsDelta, minutesDelta = 0, fileId = null, fileName = null) {
+export async function recordDailyStats(
+  projectId,
+  wordsDelta,
+  minutesDelta = 0,
+  fileId = null,
+  fileName = null
+) {
   if (!projectId) return false
   try {
     const s = await getStore()
@@ -48,20 +54,34 @@ export async function recordDailyStats(projectId, wordsDelta, minutesDelta = 0, 
     const safeId = getSafeProjectId(projectId)
     const day = todayKey()
     const key = `stats.${safeId}.daily.${day}`
-    const existing = s.get(key) || { words: 0, sessions: 0, minutes: 0, files: {} }
+    const existing = s.get(key) || { words: 0, deletedWords: 0, sessions: 0, minutes: 0, files: {} }
 
     existing.words = Math.max(0, existing.words + (wordsDelta || 0))
+    if (!existing.deletedWords) existing.deletedWords = 0
+    if (wordsDelta < 0) {
+      existing.deletedWords += Math.abs(wordsDelta)
+    }
+
     existing.minutes = Math.max(0, existing.minutes + (minutesDelta || 0))
 
     if (!existing.files) existing.files = {}
-    
-    // Track file-level additions
-    if (fileId && wordsDelta > 0) {
+
+    // Track file-level additions/deletions
+    if (fileId && wordsDelta !== 0) {
       if (!existing.files[fileId]) {
-        existing.files[fileId] = { name: fileName || 'Unknown Document', words: 0 }
+        existing.files[fileId] = { name: fileName || 'Unknown Document', words: 0, deletedWords: 0 }
       }
       existing.files[fileId].name = fileName || existing.files[fileId].name // update name in case it changed
-      existing.files[fileId].words += wordsDelta
+      if (!existing.files[fileId].deletedWords) {
+        existing.files[fileId].deletedWords = 0
+      }
+
+      if (wordsDelta > 0) {
+        existing.files[fileId].words += wordsDelta
+      } else {
+        existing.files[fileId].words = Math.max(0, existing.files[fileId].words + wordsDelta)
+        existing.files[fileId].deletedWords += Math.abs(wordsDelta)
+      }
     }
 
     s.set(key, existing)
@@ -84,7 +104,7 @@ export async function incrementSessionCount(projectId) {
     const safeId = getSafeProjectId(projectId)
     const day = todayKey()
     const key = `stats.${safeId}.daily.${day}`
-    const existing = s.get(key) || { words: 0, sessions: 0, minutes: 0, files: {} }
+    const existing = s.get(key) || { words: 0, deletedWords: 0, sessions: 0, minutes: 0, files: {} }
     existing.sessions = (existing.sessions || 0) + 1
     s.set(key, existing)
   } catch (error) {
@@ -101,7 +121,7 @@ export async function getWritingStats(projectId) {
   try {
     const s = await getStore()
     if (!s) return null
-    
+
     const safeId = getSafeProjectId(projectId)
     return s.get(`stats.${safeId}`) || { daily: {} }
   } catch (error) {

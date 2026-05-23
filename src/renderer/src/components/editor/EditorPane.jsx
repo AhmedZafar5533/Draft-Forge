@@ -116,9 +116,7 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
 
     return (
       <div className="flex-1 flex flex-col h-full bg-gray-50 dark:bg-neutral-900/50">
-        <Suspense
-          fallback={<LoadingSkeleton />}
-        >
+        <Suspense fallback={<LoadingSkeleton />}>
           <SnapshotDiffView
             snapshotContent={activeSnapshot.content}
             currentContent={useStore.getState().items[fileId]?.content}

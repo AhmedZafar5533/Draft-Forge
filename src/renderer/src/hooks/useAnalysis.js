@@ -68,9 +68,7 @@ export function useAnalysis() {
    */
   const checkConsistency = useCallback(
     (premise, hypothesis) => {
-      return withState(() =>
-        window.api.analysis.checkConsistency(premise, hypothesis)
-      )
+      return withState(() => window.api.analysis.checkConsistency(premise, hypothesis))
     },
     [withState]
   )
@@ -83,9 +81,7 @@ export function useAnalysis() {
    */
   const indexChapter = useCallback(
     (sentences, docId) => {
-      return withState(() =>
-        window.api.analysis.indexChapter(sentences, docId)
-      )
+      return withState(() => window.api.analysis.indexChapter(sentences, docId))
     },
     [withState]
   )

@@ -1,4 +1,4 @@
-'use strict';
+'use strict'
 
 /**
  * routerAgent.js
@@ -19,7 +19,7 @@
  * }
  */
 
-const aiService = require('./aiService');
+const aiService = require('./aiService')
 
 const ROUTER_SYSTEM = `You are a routing agent for a creative writing assistant. Analyze the user's message and return ONLY valid JSON — no markdown, no explanation, no code fences.
 
@@ -48,16 +48,16 @@ Output EXACTLY this JSON shape:
     "extractedIdea": null,
     "action": "none"
   }
-}`;
+}`
 
 /**
  * Build the clarification message for medium-confidence commits.
  */
 function buildClarificationMessage(extractedIdea) {
   if (!extractedIdea) {
-    return `Just to confirm — did you want to commit that idea to the story bible, or are you still exploring?`;
+    return `Just to confirm — did you want to commit that idea to the story bible, or are you still exploring?`
   }
-  return `Just to confirm — did you want to add "${extractedIdea}" to the story bible, or are you still brainstorming?`;
+  return `Just to confirm — did you want to add "${extractedIdea}" to the story bible, or are you still brainstorming?`
 }
 
 /**
@@ -68,53 +68,59 @@ function buildClarificationMessage(extractedIdea) {
  * @param {Array}  recentTurns   - Last few turns for context
  * @returns {Promise<object>}
  */
-async function classifyIntent(userMessage, clientMode, recentTurns = []) {
-  const contextSnippet = recentTurns
-    .slice(-6)
-    .map(t => `${t.role === 'assistant' ? 'AI' : 'User'}: ${String(t.content).slice(0, 1000)}`)
-    .join('\n\n');
+async function classifyIntent(userMessage, clientMode, recentTurns = [], latestSnapshot = null) {
+  const promptParts = []
 
-  const userPrompt = [
-    `Current mode: ${clientMode}`,
-    contextSnippet ? `Recent context:\n${contextSnippet}` : '',
-    `User message: "${userMessage}"`,
-  ].filter(Boolean).join('\n');
+  if (latestSnapshot) {
+    promptParts.push(`<latest_snapshot>\n${JSON.stringify(latestSnapshot, null, 2)}\n</latest_snapshot>`)
+  }
+
+  // Format last 5 raw turns (up to 10 messages)
+  const recentTurnsText = recentTurns
+    .slice(-10)
+    .map((t) => `${t.role === 'assistant' ? 'Assistant' : 'User'}: ${String(t.content).slice(0, 1000)}`)
+    .join('\n')
+
+  promptParts.push(`<recent_turns>\n${recentTurnsText || '(No prior turns)'}\n</recent_turns>`)
+  promptParts.push(`<user_message>\n${userMessage}\n</user_message>`)
+
+  const userPrompt = promptParts.join('\n\n')
 
   try {
     const result = await aiService.getChatCompletion(
       [
         { role: 'system', content: ROUTER_SYSTEM },
-        { role: 'user',   content: userPrompt },
+        { role: 'user', content: userPrompt }
       ],
       'router'
-    );
+    )
 
     // Strip markdown fences if model wraps JSON anyway
-    const raw = result.content.replace(/```json|```/g, '').trim();
-    const parsed = JSON.parse(raw);
+    const raw = result.content.replace(/```json|```/g, '').trim()
+    const parsed = JSON.parse(raw)
 
     // Validate and normalize
     return {
-      resolvedMode:     parsed.resolvedMode     || clientMode,
-      intent:           parsed.intent           || 'general',
-      entities:         Array.isArray(parsed.entities) ? parsed.entities : [],
-      commitDetection:  {
-        isCommit:      !!parsed.commitDetection?.isCommit,
-        confidence:    Number(parsed.commitDetection?.confidence ?? 0),
+      resolvedMode: parsed.resolvedMode || clientMode,
+      intent: parsed.intent || 'general',
+      entities: Array.isArray(parsed.entities) ? parsed.entities : [],
+      commitDetection: {
+        isCommit: !!parsed.commitDetection?.isCommit,
+        confidence: Number(parsed.commitDetection?.confidence ?? 0),
         extractedIdea: parsed.commitDetection?.extractedIdea ?? null,
-        action:        parsed.commitDetection?.action ?? 'none',
-      },
-    };
+        action: parsed.commitDetection?.action ?? 'none'
+      }
+    }
   } catch (err) {
-    console.error('[routerAgent] Parse or call error:', err.message);
+    console.error('[routerAgent] Parse or call error:', err.message)
     // Safe fallback — never crash the main pipeline
     return {
       resolvedMode: clientMode,
       intent: 'general',
       entities: [],
-      commitDetection: { isCommit: false, confidence: 0, extractedIdea: null, action: 'none' },
-    };
+      commitDetection: { isCommit: false, confidence: 0, extractedIdea: null, action: 'none' }
+    }
   }
 }
 
-module.exports = { classifyIntent, buildClarificationMessage };
+module.exports = { classifyIntent, buildClarificationMessage }

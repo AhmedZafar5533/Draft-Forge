@@ -116,15 +116,11 @@ const PriorityDropdown = React.memo(({ value, onChange }) => {
       switch (e.key) {
         case 'ArrowDown':
           e.preventDefault()
-          setFocusedIndex((prev) =>
-            prev < PRIORITY_KEYS.length - 1 ? prev + 1 : 0
-          )
+          setFocusedIndex((prev) => (prev < PRIORITY_KEYS.length - 1 ? prev + 1 : 0))
           break
         case 'ArrowUp':
           e.preventDefault()
-          setFocusedIndex((prev) =>
-            prev > 0 ? prev - 1 : PRIORITY_KEYS.length - 1
-          )
+          setFocusedIndex((prev) => (prev > 0 ? prev - 1 : PRIORITY_KEYS.length - 1))
           break
         case 'Enter':
         case ' ':
@@ -210,10 +206,7 @@ const PriorityDropdown = React.memo(({ value, onChange }) => {
             border
             py-1
             shadow-lg shadow-black/[0.08] dark:shadow-black/[0.3]
-            ${closing
-              ? 'animate-dropdown-out'
-              : 'animate-dropdown-in'
-            }
+            ${closing ? 'animate-dropdown-out' : 'animate-dropdown-in'}
           `}
           style={{
             background: 'var(--color-notion-bg)',
@@ -242,10 +235,7 @@ const PriorityDropdown = React.memo(({ value, onChange }) => {
                   text-[12px] cursor-pointer select-none
                   transition-colors duration-100 ease-out
                   outline-none
-                  ${isFocused
-                    ? 'bg-stone-50 dark:bg-stone-800/60'
-                    : 'bg-transparent'
-                  }
+                  ${isFocused ? 'bg-stone-50 dark:bg-stone-800/60' : 'bg-transparent'}
                 `}
               >
                 {/* Dot */}
@@ -263,10 +253,7 @@ const PriorityDropdown = React.memo(({ value, onChange }) => {
                   className={`
                     flex-1 text-left font-medium
                     transition-colors duration-100
-                    ${isActive
-                      ? p.pillText
-                      : 'text-stone-600 dark:text-stone-300'
-                    }
+                    ${isActive ? p.pillText : 'text-stone-600 dark:text-stone-300'}
                   `}
                 >
                   {p.label}
@@ -277,10 +264,7 @@ const PriorityDropdown = React.memo(({ value, onChange }) => {
                   className={`
                     flex-shrink-0
                     transition-all duration-150 ease-out
-                    ${isActive
-                      ? `opacity-100 scale-100 ${p.pillText}`
-                      : 'opacity-0 scale-75'
-                    }
+                    ${isActive ? `opacity-100 scale-100 ${p.pillText}` : 'opacity-0 scale-75'}
                   `}
                 >
                   <Check size={11} strokeWidth={2.5} />
@@ -331,9 +315,7 @@ PriorityDropdown.propTypes = {
 
 /* ─── Mini Note Editor ─────────────────────────────────────────── */
 const NoteEditor = React.memo(({ noteId, shouldFocus, onInvokeSelection }) => {
-  const content = useStore(
-    useCallback((state) => state.items[noteId]?.content, [noteId])
-  )
+  const content = useStore(useCallback((state) => state.items[noteId]?.content, [noteId]))
   const updateItemContent = useStore((state) => state.updateItemContent)
   const loadNoteContent = useStore((state) => state.loadNoteContent)
 
@@ -356,10 +338,7 @@ const NoteEditor = React.memo(({ noteId, shouldFocus, onInvokeSelection }) => {
   }, [noteId, content, loadNoteContent, isLoaded])
 
   const editor = useEditor({
-    extensions: [
-      StarterKit,
-      Placeholder.configure({ placeholder: 'Start writing…' })
-    ],
+    extensions: [StarterKit, Placeholder.configure({ placeholder: 'Start writing…' })],
     content: content || '',
     editable: true,
     immediatelyRender: false,
@@ -397,10 +376,7 @@ const NoteEditor = React.memo(({ noteId, shouldFocus, onInvokeSelection }) => {
   useEffect(() => {
     if (!editor) return
     const currentContent = content ?? ''
-    if (
-      lastSavedContent.current !== currentContent &&
-      editor.getHTML() !== currentContent
-    ) {
+    if (lastSavedContent.current !== currentContent && editor.getHTML() !== currentContent) {
       editor.commands.setContent(currentContent)
       lastSavedContent.current = currentContent
     }
@@ -490,9 +466,10 @@ const NoteCard = React.memo(({ noteId }) => {
         relative rounded-lg w-full
         transition-all duration-200 ease-out
         group
-        ${isSelected
-          ? 'ring-[1.5px] ring-blue-500/30 dark:ring-blue-400/25'
-          : 'hover:shadow-[0_2px_8px_-2px_rgba(0,0,0,0.08)] dark:hover:shadow-[0_2px_8px_-2px_rgba(0,0,0,0.3)]'
+        ${
+          isSelected
+            ? 'ring-[1.5px] ring-blue-500/30 dark:ring-blue-400/25'
+            : 'hover:shadow-[0_2px_8px_-2px_rgba(0,0,0,0.08)] dark:hover:shadow-[0_2px_8px_-2px_rgba(0,0,0,0.3)]'
         }
       `}
       style={{
@@ -541,10 +518,7 @@ const NoteCard = React.memo(({ noteId }) => {
 
         <div className="flex items-center gap-0.5 flex-shrink-0">
           {/* Priority dropdown */}
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="flex-shrink-0 mr-1"
-          >
+          <div onClick={(e) => e.stopPropagation()} className="flex-shrink-0 mr-1">
             <PriorityDropdown
               value={priority}
               onChange={(val) => updateItemPriority(noteId, val)}
@@ -570,9 +544,10 @@ const NoteCard = React.memo(({ noteId }) => {
               }}
               className={`
                 cursor-pointer p-1 rounded transition-colors duration-150
-                ${confirmDelete
-                  ? 'text-red-500 dark:text-red-400 bg-red-50 dark:bg-red-950/30'
-                  : 'text-stone-300 dark:text-stone-600 hover:text-red-400 dark:hover:text-red-400'
+                ${
+                  confirmDelete
+                    ? 'text-red-500 dark:text-red-400 bg-red-50 dark:bg-red-950/30'
+                    : 'text-stone-300 dark:text-stone-600 hover:text-red-400 dark:hover:text-red-400'
                 }
               `}
               title={confirmDelete ? 'Click again to confirm' : 'Delete note'}
@@ -631,19 +606,14 @@ const NoteCard = React.memo(({ noteId }) => {
             ref={contentRef}
             className={`
               px-3 py-2.5 transition-all duration-300
-              ${!isContentExpanded && isOverflowing
-                ? 'max-h-[150px] overflow-hidden'
-                : ''
-              }
+              ${!isContentExpanded && isOverflowing ? 'max-h-[150px] overflow-hidden' : ''}
             `}
             style={
               !isContentExpanded && isOverflowing
                 ? {
-                  maskImage:
-                    'linear-gradient(to bottom, black 55%, transparent 100%)',
-                  WebkitMaskImage:
-                    'linear-gradient(to bottom, black 55%, transparent 100%)'
-                }
+                    maskImage: 'linear-gradient(to bottom, black 55%, transparent 100%)',
+                    WebkitMaskImage: 'linear-gradient(to bottom, black 55%, transparent 100%)'
+                  }
                 : {}
             }
           >
@@ -769,9 +739,7 @@ const StoryBible = () => {
       const note = items[noteId]
       if (!note) return false
       // Find the parent item of this note
-      const parentId = Object.keys(items).find((key) =>
-        items[key]?.children?.includes(noteId)
-      )
+      const parentId = Object.keys(items).find((key) => items[key]?.children?.includes(noteId))
       const parent = items[parentId]
       // If the parent is a file, it MUST be open in openTabs
       if (parent && parent.type === 'file') {
@@ -880,9 +848,10 @@ const StoryBible = () => {
             <div
               className={`
                 w-[3px] h-8 rounded-full transition-all duration-200
-                ${isResizing
-                  ? 'bg-blue-500/60 scale-y-100'
-                  : 'bg-transparent group-hover/resize:bg-blue-400/40 scale-y-75 group-hover/resize:scale-y-100'
+                ${
+                  isResizing
+                    ? 'bg-blue-500/60 scale-y-100'
+                    : 'bg-transparent group-hover/resize:bg-blue-400/40 scale-y-75 group-hover/resize:scale-y-100'
                 }
               `}
             />
@@ -890,7 +859,7 @@ const StoryBible = () => {
         )}
 
         {/* Content Wrapper for staged fade */}
-        <div 
+        <div
           className={`
             flex flex-col h-full
             transition-opacity duration-210 ease-out
@@ -898,103 +867,102 @@ const StoryBible = () => {
           `}
           style={{ width: isCompactView ? 300 : rightSidebarWidth }}
         >
-
-        {/* Header */}
-        <div
-          className="flex items-center justify-between px-4 pt-5 pb-3"
-          style={{ borderBottom: '1px solid var(--color-notion-border)' }}
-        >
-          <div className="flex items-center gap-2.5">
-            <div className="w-6 h-6 rounded-md flex items-center justify-center bg-stone-100 dark:bg-stone-800">
-              <BookOpen size={13} className="text-stone-500 dark:text-stone-400" />
+          {/* Header */}
+          <div
+            className="flex items-center justify-between px-4 pt-5 pb-3"
+            style={{ borderBottom: '1px solid var(--color-notion-border)' }}
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="w-6 h-6 rounded-md flex items-center justify-center bg-stone-100 dark:bg-stone-800">
+                <BookOpen size={13} className="text-stone-500 dark:text-stone-400" />
+              </div>
+              <div>
+                <h2
+                  className="text-[13px] font-semibold leading-tight"
+                  style={{ color: 'var(--color-notion-text)' }}
+                >
+                  Story Bible
+                </h2>
+                {activeFile && (
+                  <p className="text-[10px] text-stone-400 dark:text-stone-500 mt-0.5 leading-tight">
+                    {activeFile.name}
+                  </p>
+                )}
+              </div>
             </div>
-            <div>
-              <h2
-                className="text-[13px] font-semibold leading-tight"
-                style={{ color: 'var(--color-notion-text)' }}
-              >
-                Story Bible
-              </h2>
-              {activeFile && (
-                <p className="text-[10px] text-stone-400 dark:text-stone-500 mt-0.5 leading-tight">
-                  {activeFile.name}
-                </p>
+
+            <div className="flex items-center gap-1">
+              {sortedNotes?.length > 0 && (
+                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-stone-800 text-stone-400 dark:text-stone-500">
+                  {sortedNotes.length}
+                </span>
               )}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1">
-            {sortedNotes?.length > 0 && (
-              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-stone-800 text-stone-400 dark:text-stone-500">
-                {sortedNotes.length}
-              </span>
-            )}
-            <button
-              onClick={() => openTab('ai-story-bible')}
-              className="
+              <button
+                onClick={() => openTab('ai-story-bible')}
+                className="
                 p-1.5 rounded-md
                 text-stone-400 hover:text-indigo-500
                 dark:text-stone-500 dark:hover:text-indigo-400
                 hover:bg-stone-100 dark:hover:bg-stone-800
                 transition-colors duration-150
               "
-              title="Open full Story Bible"
-              aria-label="Open full Story Bible"
-            >
-              <Book size={15} />
-            </button>
-            <button
-              onClick={handleClose}
-              className="
+                title="Open full Story Bible"
+                aria-label="Open full Story Bible"
+              >
+                <Book size={15} />
+              </button>
+              <button
+                onClick={handleClose}
+                className="
                 p-1.5 rounded-md
                 text-stone-400 hover:text-stone-600
                 dark:text-stone-500 dark:hover:text-stone-300
                 hover:bg-stone-100 dark:hover:bg-stone-800
                 transition-colors duration-150
               "
-              aria-label="Close Story Bible"
-            >
-              <PanelRightClose size={15} />
-            </button>
-          </div>
-        </div>
-
-        {/* Notes list */}
-        <div
-          className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-3"
-          style={{
-            scrollbarWidth: 'thin',
-            scrollbarColor:
-              'color-mix(in srgb, var(--color-notion-text-dim) 20%, transparent) transparent'
-          }}
-        >
-          {sortedNotes.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-full pb-16 opacity-60">
-              <div className="w-14 h-14 rounded-2xl mb-4 flex items-center justify-center bg-stone-100/80 dark:bg-stone-800/50 border border-stone-200/50 dark:border-stone-700/30">
-                <StickyNote
-                  size={22}
-                  className="text-stone-300 dark:text-stone-600"
-                  strokeWidth={1.5}
-                />
-              </div>
-              <p
-                className="text-[13px] font-medium mb-1"
-                style={{ color: 'var(--color-notion-text-dim)' }}
+                aria-label="Close Story Bible"
               >
-                No notes yet
-              </p>
-              <p className="text-[11px] text-stone-400 dark:text-stone-600 text-center max-w-[180px] leading-relaxed">
-                Notes linked to the current document will appear here
-              </p>
+                <PanelRightClose size={15} />
+              </button>
             </div>
-          ) : (
-            <div className="flex flex-col gap-2.5">
-              {sortedNotes.map((noteId) => (
-                <NoteCard key={noteId} noteId={noteId} />
-              ))}
-            </div>
-          )}
-        </div>
+          </div>
+
+          {/* Notes list */}
+          <div
+            className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-3"
+            style={{
+              scrollbarWidth: 'thin',
+              scrollbarColor:
+                'color-mix(in srgb, var(--color-notion-text-dim) 20%, transparent) transparent'
+            }}
+          >
+            {sortedNotes.length === 0 ? (
+              <div className="flex flex-col items-center justify-center h-full pb-16 opacity-60">
+                <div className="w-14 h-14 rounded-2xl mb-4 flex items-center justify-center bg-stone-100/80 dark:bg-stone-800/50 border border-stone-200/50 dark:border-stone-700/30">
+                  <StickyNote
+                    size={22}
+                    className="text-stone-300 dark:text-stone-600"
+                    strokeWidth={1.5}
+                  />
+                </div>
+                <p
+                  className="text-[13px] font-medium mb-1"
+                  style={{ color: 'var(--color-notion-text-dim)' }}
+                >
+                  No notes yet
+                </p>
+                <p className="text-[11px] text-stone-400 dark:text-stone-600 text-center max-w-[180px] leading-relaxed">
+                  Notes linked to the current document will appear here
+                </p>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2.5">
+                {sortedNotes.map((noteId) => (
+                  <NoteCard key={noteId} noteId={noteId} />
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </aside>
     </>

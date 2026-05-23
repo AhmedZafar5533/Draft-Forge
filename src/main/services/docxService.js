@@ -27,17 +27,17 @@ import JSZip from 'jszip'
 export const docxToHtml = async (buffer) => {
   try {
     const zip = await JSZip.loadAsync(buffer)
-    const xmlFile = zip.file("word/document.xml")
+    const xmlFile = zip.file('word/document.xml')
     if (!xmlFile) {
-      throw new Error("Invalid DOCX: missing word/document.xml")
+      throw new Error('Invalid DOCX: missing word/document.xml')
     }
 
-    const xmlContent = await xmlFile.async("string")
+    const xmlContent = await xmlFile.async('string')
 
     // Minimalist Custom Parser
     // 1. Extract Body
     const bodyMatch = xmlContent.match(/<w:body>([\s\S]*?)<\/w:body>/)
-    if (!bodyMatch) return ""
+    if (!bodyMatch) return ''
 
     const body = bodyMatch[1]
 
@@ -47,7 +47,7 @@ export const docxToHtml = async (buffer) => {
     // Safe enough for standard docx validation.
     const paragraphs = body.split('<w:p')
 
-    let html = ""
+    let html = ''
 
     for (const pRaw of paragraphs) {
       if (!pRaw.includes('</w:p>')) continue // Skip empty/malformed parts
@@ -61,7 +61,7 @@ export const docxToHtml = async (buffer) => {
 
       // Runs (<w:r>)
       const runs = p.split('<w:r')
-      let innerHtml = ""
+      let innerHtml = ''
 
       for (const rRaw of runs) {
         if (!rRaw.includes('</w:r>')) continue
@@ -115,7 +115,7 @@ export const docxToHtml = async (buffer) => {
         let styleStr = styles.length ? ` style="${styles.join('; ')}"` : ''
 
         // Simple Bold/Italic wrapping (Tiptap prefers tags over styles sometimes, but marks handle styles too)
-        // Let's use span with style for font/size, and tags for b/i/u if needed, 
+        // Let's use span with style for font/size, and tags for b/i/u if needed,
         // BUT standard Tiptap 'textStyle' works best with spans.
         // 'Bold' mark handles <strong>, but our styles here are explicit.
         // Let's output clean HTML span.
@@ -128,12 +128,11 @@ export const docxToHtml = async (buffer) => {
       if (innerHtml) {
         html += `<p style="text-align: ${align}">${innerHtml}</p>`
       } else {
-        html += "<p></p>"
+        html += '<p></p>'
       }
     }
 
     return html
-
   } catch (error) {
     console.error('[DocxService] Custom Convert error:', error)
     // Fallback to mammoth if custom fails?
@@ -160,17 +159,19 @@ export const jsonToDocx = async (jsonContent, projectPath) => {
 
     // Prepend Title if present (for Word compatibility)
     if (jsonContent.title) {
-      children.unshift(new Paragraph({
-        children: [
-          new TextRun({
-            text: jsonContent.title,
-            bold: true,
-            size: 32, // 16pt (Headings are usually larger)
-          })
-        ],
-        heading: HeadingLevel.HEADING_1,
-        spacing: { after: 240 }
-      }))
+      children.unshift(
+        new Paragraph({
+          children: [
+            new TextRun({
+              text: jsonContent.title,
+              bold: true,
+              size: 32 // 16pt (Headings are usually larger)
+            })
+          ],
+          heading: HeadingLevel.HEADING_1,
+          spacing: { after: 240 }
+        })
+      )
     }
 
     // Create Document
@@ -178,11 +179,11 @@ export const jsonToDocx = async (jsonContent, projectPath) => {
       styles: {
         paragraphStyles: [
           {
-            id: "Normal",
-            name: "Normal",
+            id: 'Normal',
+            name: 'Normal',
             run: {
               size: 24, // 12pt
-              font: "Calibri" // Standard Word font
+              font: 'Calibri' // Standard Word font
             },
             paragraph: {
               spacing: {
@@ -225,44 +226,54 @@ export const exportFilesToDocx = async (filesData, options, projectPath) => {
 
       // 1. Add Title (Bold)
       if (options.includeTitles && file.title) {
-        allChildren.push(new Paragraph({
-          children: [
-            new TextRun({
-              text: file.title,
-              bold: true,
-              size: 32, // 16pt for heading
-            })
-          ],
-          heading: HeadingLevel.HEADING_1,
-          alignment: AlignmentType.CENTER,
-          spacing: { before: 240, after: 240 }
-        }))
+        allChildren.push(
+          new Paragraph({
+            children: [
+              new TextRun({
+                text: file.title,
+                bold: true,
+                size: 32 // 16pt for heading
+              })
+            ],
+            heading: HeadingLevel.HEADING_1,
+            alignment: AlignmentType.CENTER,
+            spacing: { before: 240, after: 240 }
+          })
+        )
       }
 
       // 2. Transform Content
       if (file.content && file.content.content) {
-        const nodes = file.content.content.flatMap(node => transformNode(node, projectPath)).filter(Boolean)
+        const nodes = file.content.content
+          .flatMap((node) => transformNode(node, projectPath))
+          .filter(Boolean)
         allChildren.push(...nodes)
       } else if (Array.isArray(file.content)) {
-        const nodes = file.content.flatMap(node => transformNode(node, projectPath)).filter(Boolean)
+        const nodes = file.content
+          .flatMap((node) => transformNode(node, projectPath))
+          .filter(Boolean)
         allChildren.push(...nodes)
       }
 
       // 3. Separator Style (AFTER each chapter content, including last)
       if (options.chapterBreakStyle === 'line') {
-        allChildren.push(new Paragraph({
-          border: { bottom: { color: "auto", space: 1, value: "single", size: 6 } },
-          spacing: { before: 240, after: 240 }
-        }))
+        allChildren.push(
+          new Paragraph({
+            border: { bottom: { color: 'auto', space: 1, value: 'single', size: 6 } },
+            spacing: { before: 240, after: 240 }
+          })
+        )
       } else if (options.chapterBreakStyle === 'ornamental') {
-        allChildren.push(new Paragraph({
-          text: "* * *",
-          alignment: AlignmentType.CENTER,
-          spacing: { before: 240, after: 240 },
-          style: "Normal"
-        }))
+        allChildren.push(
+          new Paragraph({
+            text: '* * *',
+            alignment: AlignmentType.CENTER,
+            spacing: { before: 240, after: 240 },
+            style: 'Normal'
+          })
+        )
       } else if (options.chapterBreakStyle === 'spaced') {
-        allChildren.push(new Paragraph({ text: "", spacing: { before: 480, after: 480 } }))
+        allChildren.push(new Paragraph({ text: '', spacing: { before: 480, after: 480 } }))
       }
 
       // 4. Page Break (only between chapters, not after last)
@@ -276,11 +287,11 @@ export const exportFilesToDocx = async (filesData, options, projectPath) => {
       styles: {
         paragraphStyles: [
           {
-            id: "Normal",
-            name: "Normal",
+            id: 'Normal',
+            name: 'Normal',
             run: {
               size: 24, // 12pt
-              font: "Calibri"
+              font: 'Calibri'
             },
             paragraph: {
               spacing: {
@@ -301,7 +312,6 @@ export const exportFilesToDocx = async (filesData, options, projectPath) => {
     })
 
     return await Packer.toBuffer(doc)
-
   } catch (error) {
     console.error('[DocxService] Export Files error:', error)
     throw error // Re-throw for main process to handle
@@ -392,7 +402,7 @@ const transformNode = (node, projectPath) => {
     case 'orderedList':
       // Flatten list items into paragraphs with bullet/numbering
       if (node.content) {
-        return node.content.flatMap(li => transformNode(li, projectPath))
+        return node.content.flatMap((li) => transformNode(li, projectPath))
       }
       return []
 
@@ -400,7 +410,7 @@ const transformNode = (node, projectPath) => {
       // List Item contains paragraphs.
       // We need to apply 'bullet' prop to them.
       if (node.content) {
-        return node.content.flatMap(child => {
+        return node.content.flatMap((child) => {
           // If the child is a paragraph, we want its text content (runs)
           // but wrapped in a NEW Paragraph that has the bullet property.
           if (child.type === 'paragraph') {
@@ -418,12 +428,11 @@ const transformNode = (node, projectPath) => {
       }
       return []
 
-
     case 'blockquote':
       return new Paragraph({
         indent: { left: 720 },
         children: transformChildText(node.content),
-        border: { left: { color: "#cccccc", space: 1, value: "single", size: 6 } }
+        border: { left: { color: '#cccccc', space: 1, value: 'single', size: 6 } }
       })
 
     case 'horizontalRule':
@@ -434,32 +443,34 @@ const transformNode = (node, projectPath) => {
     // Basic Table Support
     case 'table':
       if (node.content) {
-        const rows = node.content.map(row => {
-          if (row.type === 'tableRow' && row.content) {
-            const cells = row.content.map(cell => {
-              // cell.content is usually paragraph(s)
-              const cellChildren = cell.content ? cell.content.flatMap(c => transformNode(c, projectPath)).filter(Boolean) : []
-              return new TableCell({
-                children: cellChildren,
-                width: { size: 3000, type: WidthType.DXA }, // Auto width fallback
-                borders: {
-                  top: { style: BorderStyle.SINGLE, size: 1 },
-                  bottom: { style: BorderStyle.SINGLE, size: 1 },
-                  left: { style: BorderStyle.SINGLE, size: 1 },
-                  right: { style: BorderStyle.SINGLE, size: 1 },
-                }
+        const rows = node.content
+          .map((row) => {
+            if (row.type === 'tableRow' && row.content) {
+              const cells = row.content.map((cell) => {
+                // cell.content is usually paragraph(s)
+                const cellChildren = cell.content
+                  ? cell.content.flatMap((c) => transformNode(c, projectPath)).filter(Boolean)
+                  : []
+                return new TableCell({
+                  children: cellChildren,
+                  width: { size: 3000, type: WidthType.DXA }, // Auto width fallback
+                  borders: {
+                    top: { style: BorderStyle.SINGLE, size: 1 },
+                    bottom: { style: BorderStyle.SINGLE, size: 1 },
+                    left: { style: BorderStyle.SINGLE, size: 1 },
+                    right: { style: BorderStyle.SINGLE, size: 1 }
+                  }
+                })
               })
-            })
-            return new TableRow({ children: cells })
-          }
-          return null
-        }).filter(Boolean)
+              return new TableRow({ children: cells })
+            }
+            return null
+          })
+          .filter(Boolean)
 
         return new Table({ rows: rows })
       }
       return null
-
-
 
     // TODO: List support (bulletList, orderedList)
     // For now, treat lists as paragraphs with bullets?

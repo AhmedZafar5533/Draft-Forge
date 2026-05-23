@@ -1,13 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { 
-  X, 
-  Send, 
-  Bot, 
-  User, 
-  MessageSquare, 
-  Trash2, 
-  Sparkles
-} from 'lucide-react'
+import { X, Send, Bot, User, MessageSquare, Trash2, Sparkles } from 'lucide-react'
 import { useStore } from '../../store/store'
 import { useAIStore } from '../../store/aiStore'
 
@@ -18,8 +10,8 @@ const StreamingText = ({ text, onComplete }) => {
   useEffect(() => {
     if (currentIndex < text.length) {
       const timeout = setTimeout(() => {
-        setDisplayedText(prev => prev + text[currentIndex])
-        setCurrentIndex(prev => prev + 1)
+        setDisplayedText((prev) => prev + text[currentIndex])
+        setCurrentIndex((prev) => prev + 1)
       }, 15) // Adjust speed here
       return () => clearTimeout(timeout)
     } else if (onComplete) {
@@ -38,14 +30,8 @@ const StreamingText = ({ text, onComplete }) => {
 }
 
 const ChatbotWindow = () => {
-  const { 
-    isChatOpen, 
-    closeChat, 
-    chatSessions,
-    activeChatId,
-    addChatMessage,
-    deleteChatSession
-  } = useAIStore()
+  const { isChatOpen, closeChat, chatSessions, activeChatId, addChatMessage, deleteChatSession } =
+    useAIStore()
 
   const currentSession = chatSessions[activeChatId] || { messages: [] }
   const chatMessages = currentSession.messages
@@ -55,7 +41,7 @@ const ChatbotWindow = () => {
       deleteChatSession(activeChatId)
     }
   }
-  
+
   const [inputValue, setInputValue] = useState('')
   const [isTyping, setIsTyping] = useState(false)
   const messagesEndRef = useRef(null)
@@ -76,14 +62,15 @@ const ChatbotWindow = () => {
     const userMessage = { role: 'user', content: inputValue }
     addChatMessage(userMessage)
     setInputValue('')
-    
+
     // Simulate bot typing
     setIsTyping(true)
     setTimeout(() => {
       setIsTyping(false)
-      addChatMessage({ 
-        role: 'assistant', 
-        content: "I'm currently in frontend-only mode, but I can definitely see your vision! This expanded view gives us so much more room to brainstorm. Once the backend is integrated, I'll be able to help you build complex plots, develop deep characters, and even analyze your writing style with precision.",
+      addChatMessage({
+        role: 'assistant',
+        content:
+          "I'm currently in frontend-only mode, but I can definitely see your vision! This expanded view gives us so much more room to brainstorm. Once the backend is integrated, I'll be able to help you build complex plots, develop deep characters, and even analyze your writing style with precision.",
         isStreaming: true // Mark as streaming for the animation
       })
     }, 1000)
@@ -99,14 +86,14 @@ const ChatbotWindow = () => {
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-6 md:p-12 lg:p-20">
       {/* Backdrop */}
-      <div 
-        className="absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity duration-500" 
+      <div
+        className="absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity duration-500"
         onClick={closeChat}
         style={{ animation: 'fadeIn 0.5s ease-out' }}
       />
-      
+
       {/* Main Window */}
-      <div 
+      <div
         className="relative flex flex-col w-full h-full max-w-6xl overflow-hidden rounded-3xl shadow-2xl border border-[var(--color-notion-border)] dark:border-[var(--color-notion-dark-border)] backdrop-blur-2xl bg-[var(--color-notion-bg)]/95 dark:bg-[var(--color-notion-dark-bg)]/95"
         style={{
           animation: 'chatWindowLargeIn 0.6s cubic-bezier(0.16, 1, 0.3, 1)'
@@ -119,20 +106,26 @@ const ChatbotWindow = () => {
               <Sparkles size={24} className="text-white" />
             </div>
             <div>
-              <h3 className="text-lg font-bold tracking-tight" style={{ color: 'var(--color-notion-text)' }}>
+              <h3
+                className="text-lg font-bold tracking-tight"
+                style={{ color: 'var(--color-notion-text)' }}
+              >
                 Writing Intelligence Assistant
               </h3>
               <div className="flex items-center gap-2 mt-1">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                <p className="text-xs opacity-60 font-medium" style={{ color: 'var(--color-notion-text)' }}>
+                <p
+                  className="text-xs opacity-60 font-medium"
+                  style={{ color: 'var(--color-notion-text)' }}
+                >
                   System Ready • Advanced Mode
                 </p>
               </div>
             </div>
           </div>
-          
+
           <div className="flex items-center gap-3">
-            <button 
+            <button
               onClick={clearChat}
               className="flex items-center gap-2 px-4 py-2 rounded-xl hover:bg-red-500/10 text-red-500/60 hover:text-red-500 transition-all duration-200 text-sm font-medium"
             >
@@ -140,7 +133,7 @@ const ChatbotWindow = () => {
               Clear Session
             </button>
             <div className="w-px h-6 bg-[var(--color-notion-border)] mx-2" />
-            <button 
+            <button
               onClick={closeChat}
               className="p-2.5 rounded-xl hover:bg-[var(--color-notion-hover)] dark:hover:bg-[var(--color-notion-dark-hover)] transition-all duration-200 group"
             >
@@ -152,34 +145,49 @@ const ChatbotWindow = () => {
         {/* Messages Area */}
         <div className="flex-1 overflow-y-auto px-8 py-10 space-y-8 scroll-smooth custom-scrollbar">
           {chatMessages.map((msg, idx) => (
-            <div 
-              key={msg.id} 
+            <div
+              key={msg.id}
               className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
               style={{ animation: `messageIn 0.5s ease-out ${idx * 0.05}s both` }}
             >
-              <div className={`flex gap-5 max-w-[80%] ${msg.role === 'user' ? 'flex-row-reverse' : 'flex-row'}`}>
-                <div className={`
+              <div
+                className={`flex gap-5 max-w-[80%] ${msg.role === 'user' ? 'flex-row-reverse' : 'flex-row'}`}
+              >
+                <div
+                  className={`
                   shrink-0 w-11 h-11 rounded-2xl flex items-center justify-center shadow-lg
-                  ${msg.role === 'user' 
-                    ? 'bg-[var(--color-notion-bg)] dark:bg-[var(--color-notion-dark-bg)] border border-[var(--color-notion-border)]' 
-                    : 'bg-indigo-600 text-white shadow-indigo-500/20'}
-                `}>
+                  ${
+                    msg.role === 'user'
+                      ? 'bg-[var(--color-notion-bg)] dark:bg-[var(--color-notion-dark-bg)] border border-[var(--color-notion-border)]'
+                      : 'bg-indigo-600 text-white shadow-indigo-500/20'
+                  }
+                `}
+                >
                   {msg.role === 'user' ? <User size={20} /> : <Bot size={20} />}
                 </div>
-                <div className={`
+                <div
+                  className={`
                   relative px-6 py-4 rounded-[2rem] text-[15px] leading-relaxed shadow-sm
-                  ${msg.role === 'user' 
-                    ? 'bg-indigo-600 text-white rounded-tr-none' 
-                    : 'bg-[var(--color-notion-hover)]/30 dark:bg-[var(--color-notion-dark-hover)]/30 rounded-tl-none border border-[var(--color-notion-border)]/50'}
-                `}>
+                  ${
+                    msg.role === 'user'
+                      ? 'bg-indigo-600 text-white rounded-tr-none'
+                      : 'bg-[var(--color-notion-hover)]/30 dark:bg-[var(--color-notion-dark-hover)]/30 rounded-tl-none border border-[var(--color-notion-border)]/50'
+                  }
+                `}
+                >
                   {msg.role === 'assistant' && msg.isStreaming ? (
                     <StreamingText text={msg.content} />
                   ) : (
                     msg.content
                   )}
-                  
-                  <div className={`absolute top-full mt-2 text-[10px] opacity-30 font-mono ${msg.role === 'user' ? 'right-2' : 'left-2'}`}>
-                    {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+
+                  <div
+                    className={`absolute top-full mt-2 text-[10px] opacity-30 font-mono ${msg.role === 'user' ? 'right-2' : 'left-2'}`}
+                  >
+                    {new Date(msg.timestamp).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit'
+                    })}
                   </div>
                 </div>
               </div>
@@ -193,9 +201,18 @@ const ChatbotWindow = () => {
                 </div>
                 <div className="bg-[var(--color-notion-hover)]/30 dark:bg-[var(--color-notion-dark-hover)]/30 px-6 py-4 rounded-[2rem] rounded-tl-none border border-[var(--color-notion-border)]/50">
                   <div className="flex gap-1.5 items-center h-5">
-                    <div className="w-2 h-2 rounded-full bg-indigo-500 animate-bounce" style={{ animationDelay: '0ms' }} />
-                    <div className="w-2 h-2 rounded-full bg-indigo-500 animate-bounce" style={{ animationDelay: '200ms' }} />
-                    <div className="w-2 h-2 rounded-full bg-indigo-500 animate-bounce" style={{ animationDelay: '400ms' }} />
+                    <div
+                      className="w-2 h-2 rounded-full bg-indigo-500 animate-bounce"
+                      style={{ animationDelay: '0ms' }}
+                    />
+                    <div
+                      className="w-2 h-2 rounded-full bg-indigo-500 animate-bounce"
+                      style={{ animationDelay: '200ms' }}
+                    />
+                    <div
+                      className="w-2 h-2 rounded-full bg-indigo-500 animate-bounce"
+                      style={{ animationDelay: '400ms' }}
+                    />
                   </div>
                 </div>
               </div>
@@ -207,7 +224,7 @@ const ChatbotWindow = () => {
         {/* Input Area */}
         <div className="p-8 bg-gradient-to-t from-[var(--color-notion-bg)] via-[var(--color-notion-bg)] to-transparent">
           <div className="max-w-4xl mx-auto relative group">
-            <textarea 
+            <textarea
               rows="2"
               value={inputValue}
               onChange={(e) => setInputValue(e.target.value)}
@@ -222,14 +239,16 @@ const ChatbotWindow = () => {
                 resize-none transition-all duration-300 shadow-inner
               "
             />
-            <button 
+            <button
               onClick={handleSend}
               disabled={!inputValue.trim()}
               className={`
                 absolute right-4 bottom-4 p-3.5 rounded-2xl
-                ${inputValue.trim() 
-                  ? 'bg-indigo-600 text-white shadow-xl shadow-indigo-500/30 hover:scale-105 active:scale-95' 
-                  : 'bg-stone-200 dark:bg-stone-800 text-stone-400 opacity-50 cursor-not-allowed'}
+                ${
+                  inputValue.trim()
+                    ? 'bg-indigo-600 text-white shadow-xl shadow-indigo-500/30 hover:scale-105 active:scale-95'
+                    : 'bg-stone-200 dark:bg-stone-800 text-stone-400 opacity-50 cursor-not-allowed'
+                }
                 transition-all duration-300
               `}
             >
@@ -247,9 +266,7 @@ const ChatbotWindow = () => {
               <span>Creative Suite</span>
             </div>
             <div className="w-1 h-1 rounded-full bg-stone-500" />
-            <div className="text-[11px] font-bold">
-              CTRL + ENTER TO SEND
-            </div>
+            <div className="text-[11px] font-bold">CTRL + ENTER TO SEND</div>
           </div>
         </div>
       </div>

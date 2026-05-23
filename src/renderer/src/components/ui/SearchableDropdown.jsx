@@ -151,21 +151,23 @@ const SearchableDropdown = ({
         />
       </div>
 
-
-
       {/* Menu Content Logic */}
       {(() => {
         const menuContent = (
           <div
             ref={menuRef}
-            style={usePortal ? {
-              position: 'fixed',
-              top: coords.top,
-              left: coords.left,
-              width: width.includes('w-') ? 'auto' : coords.width,
-              minWidth: width.includes('w-') ? undefined : coords.width
-            } : undefined}
-                className={`
+            style={
+              usePortal
+                ? {
+                    position: 'fixed',
+                    top: coords.top,
+                    left: coords.left,
+                    width: width.includes('w-') ? 'auto' : coords.width,
+                    minWidth: width.includes('w-') ? undefined : coords.width
+                  }
+                : undefined
+            }
+            className={`
                     ${usePortal ? 'z-[9999]' : 'absolute top-full left-0 mt-1 w-full z-[100]'}
                     min-w-[120px]
                     bg-white dark:bg-neutral-800 
@@ -189,10 +191,11 @@ const SearchableDropdown = ({
                     className={`
                         w-full px-3 py-1.5 text-left text-sm flex items-center justify-between
                         transition-colors duration-100
-                        ${option.value === value
-                        ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400'
-                        : 'text-gray-600 dark:text-neutral-300 hover:bg-gray-50 dark:hover:bg-neutral-700/50'
-                      }
+                        ${
+                          option.value === value
+                            ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400'
+                            : 'text-gray-600 dark:text-neutral-300 hover:bg-gray-50 dark:hover:bg-neutral-700/50'
+                        }
                         `}
                   >
                     <span>

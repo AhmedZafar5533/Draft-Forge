@@ -59,9 +59,10 @@ If nothing new was established, return: {}`
  */
 async function extractMemory(userMessage, assistantReply, currentMemory = {}) {
   // Build a compact representation of current memory for delta detection
-  const currentMemoryStr = Object.keys(currentMemory).length > 0
-    ? `\nCURRENT SESSION MEMORY (only include changes/additions):\n${JSON.stringify(currentMemory, null, 0)}`
-    : '\nCURRENT SESSION MEMORY: (empty — extract everything relevant)'
+  const currentMemoryStr =
+    Object.keys(currentMemory).length > 0
+      ? `\nCURRENT SESSION MEMORY (only include changes/additions):\n${JSON.stringify(currentMemory, null, 0)}`
+      : '\nCURRENT SESSION MEMORY: (empty — extract everything relevant)'
 
   const userPrompt = [
     `USER MESSAGE:\n${userMessage.slice(0, 3000)}`,
@@ -130,9 +131,7 @@ function mergeMemory(existing, patch) {
   if (patch.world?.length) {
     if (!merged.world) merged.world = []
     for (const newFact of patch.world) {
-      const exists = merged.world.some(
-        (w) => w.fact?.toLowerCase() === newFact.fact?.toLowerCase()
-      )
+      const exists = merged.world.some((w) => w.fact?.toLowerCase() === newFact.fact?.toLowerCase())
       if (!exists) merged.world.push(newFact)
     }
   }
@@ -141,9 +140,7 @@ function mergeMemory(existing, patch) {
   if (patch.plot?.length) {
     if (!merged.plot) merged.plot = []
     for (const newFact of patch.plot) {
-      const exists = merged.plot.some(
-        (p) => p.fact?.toLowerCase() === newFact.fact?.toLowerCase()
-      )
+      const exists = merged.plot.some((p) => p.fact?.toLowerCase() === newFact.fact?.toLowerCase())
       if (!exists) merged.plot.push(newFact)
     }
   }
@@ -196,7 +193,12 @@ function formatMemoryForPrompt(memory) {
   if (memory.characters?.length) {
     lines.push('\nCHARACTERS DISCUSSED:')
     for (const c of memory.characters) {
-      const status = c.status === 'locked' ? '[LOCKED]' : c.status === 'set_aside' ? '[SET ASIDE]' : '[EXPLORING]'
+      const status =
+        c.status === 'locked'
+          ? '[LOCKED]'
+          : c.status === 'set_aside'
+            ? '[SET ASIDE]'
+            : '[EXPLORING]'
       const traits = c.traits?.length ? ` [${c.traits.join(', ')}]` : ''
       const role = c.role ? ` — ${c.role}` : ''
       const notes = c.notes ? ` — ${c.notes}` : ''
@@ -208,7 +210,12 @@ function formatMemoryForPrompt(memory) {
   if (memory.world?.length) {
     lines.push('\nWORLD RULES/SETTING:')
     for (const w of memory.world) {
-      const status = w.status === 'locked' ? '[LOCKED]' : w.status === 'set_aside' ? '[SET ASIDE]' : '[EXPLORING]'
+      const status =
+        w.status === 'locked'
+          ? '[LOCKED]'
+          : w.status === 'set_aside'
+            ? '[SET ASIDE]'
+            : '[EXPLORING]'
       lines.push(`  ${status} ${w.fact}`)
     }
   }
@@ -217,7 +224,12 @@ function formatMemoryForPrompt(memory) {
   if (memory.plot?.length) {
     lines.push('\nPLOT POINTS:')
     for (const p of memory.plot) {
-      const status = p.status === 'locked' ? '[LOCKED]' : p.status === 'set_aside' ? '[SET ASIDE]' : '[EXPLORING]'
+      const status =
+        p.status === 'locked'
+          ? '[LOCKED]'
+          : p.status === 'set_aside'
+            ? '[SET ASIDE]'
+            : '[EXPLORING]'
       lines.push(`  ${status} ${p.fact}`)
     }
   }
@@ -226,7 +238,12 @@ function formatMemoryForPrompt(memory) {
   if (memory.decisions?.length) {
     lines.push('\nDECISIONS:')
     for (const d of memory.decisions) {
-      const status = d.status === 'locked' ? '[LOCKED]' : d.status === 'set_aside' ? '[SET ASIDE]' : '[EXPLORING]'
+      const status =
+        d.status === 'locked'
+          ? '[LOCKED]'
+          : d.status === 'set_aside'
+            ? '[SET ASIDE]'
+            : '[EXPLORING]'
       lines.push(`  ${status} ${d.what}`)
     }
   }

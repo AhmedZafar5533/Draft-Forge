@@ -1,11 +1,10 @@
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 
-
 // DIAGNOSTIC: Check native capability on load
 setTimeout(() => {
   try {
-    console.log("[Preload DIAGNOSTIC] Starting...")
+    console.log('[Preload DIAGNOSTIC] Starting...')
     const testWord = 'heldd'
     const isMisspelled = webFrame.isWordMisspelled(testWord)
     // const suggestions = webFrame.getWordSuggestions(testWord)
@@ -19,7 +18,6 @@ setTimeout(() => {
 
 // Load dictionary
 // Load dictionary
-
 
 // Custom APIs for renderer - Project and File Management
 const api = {
@@ -150,23 +148,24 @@ const api = {
       ipcRenderer.invoke('analysis:checkConsistency', { premise, hypothesis }),
     indexChapter: (sentences, docId) =>
       ipcRenderer.invoke('analysis:indexChapter', { sentences, docId }),
-    searchIndex: (query, topK) =>
-      ipcRenderer.invoke('analysis:searchIndex', { query, topK })
+    searchIndex: (query, topK) => ipcRenderer.invoke('analysis:searchIndex', { query, topK })
   },
 
   // Character Tracker
   characters: {
     extract: (text, docId, projectId) =>
       ipcRenderer.invoke('characters:extract', { text, docId, projectId }),
-    getForProject: (projectId) =>
-      ipcRenderer.invoke('characters:getForProject', { projectId })
+    getForProject: (projectId) => ipcRenderer.invoke('characters:getForProject', { projectId })
   },
 
   // AI Chat Persistence
   chat: {
     saveSession: (session) => ipcRenderer.invoke('chat:saveSession', { session }),
     getSessions: () => ipcRenderer.invoke('chat:getSessions'),
-    deleteSession: (sessionId) => ipcRenderer.invoke('chat:deleteSession', { sessionId })
+    deleteSession: (sessionId) => ipcRenderer.invoke('chat:deleteSession', { sessionId }),
+    saveSnapshot: (sessionId, chunkIndex, turnsCovered, snapshot) =>
+      ipcRenderer.invoke('chat:saveSnapshot', { sessionId, chunkIndex, turnsCovered, snapshot }),
+    getSnapshots: (sessionId) => ipcRenderer.invoke('chat:getSnapshots', { sessionId })
   },
 
   window: {
@@ -187,7 +186,6 @@ const api = {
     log: (message) => ipcRenderer.invoke('debug:log', message),
     dbQuery: (sql) => ipcRenderer.invoke('debug:dbQuery', { sql })
   }
-
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to

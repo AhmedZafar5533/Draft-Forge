@@ -39,8 +39,6 @@ const TabBar = React.memo(({ pane = null }) => {
     }
   }
 
-
-
   const [contextMenu, setContextMenu] = React.useState({ isOpen: false, x: 0, y: 0, tabId: null })
 
   const handleTabContextMenu = (e, id) => {
@@ -54,7 +52,7 @@ const TabBar = React.memo(({ pane = null }) => {
     const tabs = pane && isSplitView ? splitTabs[pane === 'left' ? 'right' : 'left'] : null
 
     // We need to access the full list of open tabs from store or filter them
-    // If split view, we only close tabs in CURRENT pane usually? 
+    // If split view, we only close tabs in CURRENT pane usually?
     // Or close ALL open tabs except this one? Standard behavior is "Close Others in this group/pane".
     // Since we have a single `openTabs` list for the main view but `splitTabs` are just pointers...
     // Actually, `openTabs` is the list of ALL open files.
@@ -73,7 +71,7 @@ const TabBar = React.memo(({ pane = null }) => {
 
     // We don't have a "setOpenTabs" action exposed directly in the destructuring, check store.
     // We have `closeTab`. We can iterate.
-    openTabs.forEach(id => {
+    openTabs.forEach((id) => {
       if (!keepIds.includes(id)) closeTab(id)
     })
     setContextMenu({ ...contextMenu, isOpen: false })
@@ -86,7 +84,7 @@ const TabBar = React.memo(({ pane = null }) => {
     const toClose = openTabs.slice(index + 1)
     const otherSplitTabId = isSplitView ? splitTabs[pane === 'left' ? 'right' : 'left'] : null
 
-    toClose.forEach(id => {
+    toClose.forEach((id) => {
       if (id !== otherSplitTabId) closeTab(id)
     })
     setContextMenu({ ...contextMenu, isOpen: false })
@@ -99,7 +97,7 @@ const TabBar = React.memo(({ pane = null }) => {
     const toClose = openTabs.slice(0, index)
     const otherSplitTabId = isSplitView ? splitTabs[pane === 'left' ? 'right' : 'left'] : null
 
-    toClose.forEach(id => {
+    toClose.forEach((id) => {
       if (id !== otherSplitTabId) closeTab(id)
     })
     setContextMenu({ ...contextMenu, isOpen: false })
@@ -146,7 +144,9 @@ const TabBar = React.memo(({ pane = null }) => {
         borderColor: 'var(--color-notion-border)'
       }}
       onClick={handlePaneClick}
-      onContextMenu={(e) => { e.preventDefault(); /* Prevent native menu on bar */ }}
+      onContextMenu={(e) => {
+        e.preventDefault() /* Prevent native menu on bar */
+      }}
     >
       {/* Scrollable Tabs Region — takes all available space, scrolls internally */}
       <div
@@ -256,8 +256,18 @@ const TabBar = React.memo(({ pane = null }) => {
                   marginBottom: '-1px',
                   zIndex: isActive ? 10 : 0
                 }}
-                onMouseEnter={(e) => { if (!isActive) { e.currentTarget.style.color = 'var(--color-notion-text)'; e.currentTarget.style.background = 'var(--color-notion-hover)'; } }}
-                onMouseLeave={(e) => { if (!isActive) { e.currentTarget.style.color = 'var(--color-notion-text-dim)'; e.currentTarget.style.background = 'transparent'; } }}
+                onMouseEnter={(e) => {
+                  if (!isActive) {
+                    e.currentTarget.style.color = 'var(--color-notion-text)'
+                    e.currentTarget.style.background = 'var(--color-notion-hover)'
+                  }
+                }}
+                onMouseLeave={(e) => {
+                  if (!isActive) {
+                    e.currentTarget.style.color = 'var(--color-notion-text-dim)'
+                    e.currentTarget.style.background = 'transparent'
+                  }
+                }}
               >
                 <FileText size={14} className="flex-shrink-0 opacity-60" />
                 <span className="truncate">{item.name}</span>
@@ -269,8 +279,10 @@ const TabBar = React.memo(({ pane = null }) => {
                     ${isActive ? 'opacity-60 hover:opacity-100' : 'opacity-0 group-hover:opacity-60'}
                   `}
                   style={{ color: 'var(--color-notion-text)' }}
-                  onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--color-notion-hover)'}
-                  onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
+                  onMouseEnter={(e) =>
+                    (e.currentTarget.style.backgroundColor = 'var(--color-notion-hover)')
+                  }
+                  onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
                 >
                   <X size={12} />
                 </span>
@@ -280,82 +292,107 @@ const TabBar = React.memo(({ pane = null }) => {
       </div>
 
       {/* Split View Toggle — pinned, never clipped */}
-      {
-        (!pane || pane === 'left') && (
-          <div className="flex-shrink-0 px-2 py-1 border-l" style={{ borderColor: 'var(--color-notion-border)' }}>
-            <button
-              onClick={toggleSplitView}
-              className={`
+      {(!pane || pane === 'left') && (
+        <div
+          className="flex-shrink-0 px-2 py-1 border-l"
+          style={{ borderColor: 'var(--color-notion-border)' }}
+        >
+          <button
+            onClick={toggleSplitView}
+            className={`
               p-1.5 rounded-md transition-colors
             `}
-              style={{
-                background: isSplitView ? 'var(--color-notion-hover)' : 'transparent',
-                color: isSplitView ? 'var(--color-notion-text)' : 'var(--color-notion-text-dim)'
-              }}
-              onMouseEnter={(e) => { if (!isSplitView) { e.currentTarget.style.color = 'var(--color-notion-text)'; e.currentTarget.style.backgroundColor = 'var(--color-notion-hover)'; } }}
-              onMouseLeave={(e) => { if (!isSplitView) { e.currentTarget.style.color = 'var(--color-notion-text-dim)'; e.currentTarget.style.backgroundColor = 'transparent'; } }}
-              title={isSplitView ? 'Exit Split View' : 'Split View'}
-            >
-              <Columns size={16} />
-            </button>
-          </div>
-        )
-      }
+            style={{
+              background: isSplitView ? 'var(--color-notion-hover)' : 'transparent',
+              color: isSplitView ? 'var(--color-notion-text)' : 'var(--color-notion-text-dim)'
+            }}
+            onMouseEnter={(e) => {
+              if (!isSplitView) {
+                e.currentTarget.style.color = 'var(--color-notion-text)'
+                e.currentTarget.style.backgroundColor = 'var(--color-notion-hover)'
+              }
+            }}
+            onMouseLeave={(e) => {
+              if (!isSplitView) {
+                e.currentTarget.style.color = 'var(--color-notion-text-dim)'
+                e.currentTarget.style.backgroundColor = 'transparent'
+              }
+            }}
+            title={isSplitView ? 'Exit Split View' : 'Split View'}
+          >
+            <Columns size={16} />
+          </button>
+        </div>
+      )}
 
       {/* Search Widget should be in App.jsx but could be here if needed? No, App.jsx handles it. */}
 
       {/* Context Menu Portal/Overlay */}
-      {
-        contextMenu.isOpen && (
-          <div
-            className="fixed z-[100] w-56 border rounded-lg shadow-xl py-1.5 flex flex-col gap-0.5 animate-in fade-in zoom-in-95 duration-100 origin-top-left"
-            style={{ top: contextMenu.y, left: contextMenu.x, background: 'var(--modal-bg)', borderColor: 'var(--modal-border)', color: 'var(--modal-text)' }}
-            onClick={(e) => e.stopPropagation()}
+      {contextMenu.isOpen && (
+        <div
+          className="fixed z-[100] w-56 border rounded-lg shadow-xl py-1.5 flex flex-col gap-0.5 animate-in fade-in zoom-in-95 duration-100 origin-top-left"
+          style={{
+            top: contextMenu.y,
+            left: contextMenu.x,
+            background: 'var(--modal-bg)',
+            borderColor: 'var(--modal-border)',
+            color: 'var(--modal-text)'
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            onClick={closeToRight}
+            className="w-full text-left px-3 py-1.5 text-sm transition-colors"
+            style={{ color: 'var(--modal-text)' }}
+            onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--modal-hover)')}
+            onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
           >
-            <button onClick={closeToRight} className="w-full text-left px-3 py-1.5 text-sm transition-colors"
-              style={{ color: 'var(--modal-text)' }}
-              onMouseEnter={e => e.currentTarget.style.background = 'var(--modal-hover)'}
-              onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-            >
-              Close to the Right
-            </button>
-            <button onClick={closeToLeft} className="w-full text-left px-3 py-1.5 text-sm transition-colors"
-              style={{ color: 'var(--modal-text)' }}
-              onMouseEnter={e => e.currentTarget.style.background = 'var(--modal-hover)'}
-              onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-            >
-              Close to the Left
-            </button>
-            <button onClick={closeOthers} className="w-full text-left px-3 py-1.5 text-sm transition-colors border-b mb-0.5"
-              style={{ color: 'var(--modal-text)', borderColor: 'var(--modal-border)' }}
-              onMouseEnter={e => e.currentTarget.style.background = 'var(--modal-hover)'}
-              onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-            >
-              Close Others
-            </button>
+            Close to the Right
+          </button>
+          <button
+            onClick={closeToLeft}
+            className="w-full text-left px-3 py-1.5 text-sm transition-colors"
+            style={{ color: 'var(--modal-text)' }}
+            onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--modal-hover)')}
+            onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+          >
+            Close to the Left
+          </button>
+          <button
+            onClick={closeOthers}
+            className="w-full text-left px-3 py-1.5 text-sm transition-colors border-b mb-0.5"
+            style={{ color: 'var(--modal-text)', borderColor: 'var(--modal-border)' }}
+            onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--modal-hover)')}
+            onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+          >
+            Close Others
+          </button>
 
-            {openTabs.length > 1 && (
-              <>
-                <button onClick={() => splitTo('left')} className="w-full text-left px-3 py-1.5 text-sm transition-colors"
-                  style={{ color: 'var(--modal-text)' }}
-                  onMouseEnter={e => e.currentTarget.style.background = 'var(--modal-hover)'}
-                  onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-                >
-                  Split Left
-                </button>
-                <button onClick={() => splitTo('right')} className="w-full text-left px-3 py-1.5 text-sm transition-colors"
-                  style={{ color: 'var(--modal-text)' }}
-                  onMouseEnter={e => e.currentTarget.style.background = 'var(--modal-hover)'}
-                  onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-                >
-                  Split Right
-                </button>
-              </>
-            )}
-          </div>
-        )
-      }
-    </div >
+          {openTabs.length > 1 && (
+            <>
+              <button
+                onClick={() => splitTo('left')}
+                className="w-full text-left px-3 py-1.5 text-sm transition-colors"
+                style={{ color: 'var(--modal-text)' }}
+                onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--modal-hover)')}
+                onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+              >
+                Split Left
+              </button>
+              <button
+                onClick={() => splitTo('right')}
+                className="w-full text-left px-3 py-1.5 text-sm transition-colors"
+                style={{ color: 'var(--modal-text)' }}
+                onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--modal-hover)')}
+                onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+              >
+                Split Right
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
   )
 })
 

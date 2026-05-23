@@ -19,13 +19,15 @@ export const createFileSystemSlice = (set, get) => ({
   items: {},
 
   // Folder Expansion State
-  expandedFolders: { 'root': true },
-  toggleFolder: (id) => set((state) => ({
-    expandedFolders: { ...state.expandedFolders, [id]: !state.expandedFolders[id] }
-  })),
-  setFolderExpanded: (id, isExpanded) => set((state) => ({
-    expandedFolders: { ...state.expandedFolders, [id]: isExpanded }
-  })),
+  expandedFolders: { root: true },
+  toggleFolder: (id) =>
+    set((state) => ({
+      expandedFolders: { ...state.expandedFolders, [id]: !state.expandedFolders[id] }
+    })),
+  setFolderExpanded: (id, isExpanded) =>
+    set((state) => ({
+      expandedFolders: { ...state.expandedFolders, [id]: isExpanded }
+    })),
 
   selectedItemId: null,
 
@@ -52,25 +54,31 @@ export const createFileSystemSlice = (set, get) => ({
     set((state) => {
       // console.log('[Slice] loadItemsFromManifest called with tree keys:', Object.keys(manifest?.tree || {}).length)
       if (manifest?.tree) {
-        Object.values(manifest.tree).filter(i => i.type === 'note').forEach(n => {
-          // console.log(`[Slice] Loaded note ${n.name} (${n.id}) priority: ${n.priority}`)
-        })
+        Object.values(manifest.tree)
+          .filter((i) => i.type === 'note')
+          .forEach((n) => {
+            // console.log(`[Slice] Loaded note ${n.name} (${n.id}) priority: ${n.priority}`)
+          })
       }
       const newItems = mergeManifest(state.items, manifest?.tree || {})
       // Preserve selection and tabs if they still exist in the new tree
-      const newSelectedId = newItems[state.selectedItemId] || state.selectedItemId === 'ai-chat' ? state.selectedItemId : null
+      const newSelectedId =
+        newItems[state.selectedItemId] || state.selectedItemId === 'ai-chat'
+          ? state.selectedItemId
+          : null
       const newOpenTabs = state.openTabs.filter((id) => newItems[id] || id === 'ai-chat')
-      const newActiveTab = newItems[state.activeTabId] || state.activeTabId === 'ai-chat' ? state.activeTabId : null
+      const newActiveTab =
+        newItems[state.activeTabId] || state.activeTabId === 'ai-chat' ? state.activeTabId : null
 
       // AUTO-SYNC: Populate openNotes based on the active tab (Context Awareness)
       let newOpenNotes = state.openNotes || []
 
       // If we have an active file, ensure its notes are shown
       if (newActiveTab && newItems[newActiveTab] && newItems[newActiveTab].children) {
-        const childNotes = newItems[newActiveTab].children.filter(childId =>
-          newItems[childId] && newItems[childId].type === 'note'
+        const childNotes = newItems[newActiveTab].children.filter(
+          (childId) => newItems[childId] && newItems[childId].type === 'note'
         )
-        // If we found notes for this file, show them! 
+        // If we found notes for this file, show them!
         // Strategy: If the persistence had NO notes, or strictly following context -> use childNotes
         // User request: "corresponding records should display automatically even when you reload"
         // This implies strict sync.
@@ -95,7 +103,7 @@ export const createFileSystemSlice = (set, get) => ({
       selectedItemId: null,
       openTabs: [],
       activeTabId: null,
-      expandedFolders: { 'root': true }
+      expandedFolders: { root: true }
     }),
 
   // Actions
@@ -128,7 +136,10 @@ export const createFileSystemSlice = (set, get) => ({
       const result = await window.api.file.write(id, content)
       if (!result.success) {
         console.error('Failed to save content:', result.error)
-        get().addNotification('error', `Save failed: ${result.error}. Please close the file if it is open in Word/another app.`)
+        get().addNotification(
+          'error',
+          `Save failed: ${result.error}. Please close the file if it is open in Word/another app.`
+        )
       }
     } catch (error) {
       console.error('Failed to save content:', error)

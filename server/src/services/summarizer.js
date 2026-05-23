@@ -49,9 +49,7 @@ async function generateSummary(turns, currentSummary = '') {
     .join('\n\n')
 
   const userPrompt = [
-    currentSummary
-      ? `Previous flow summary:\n${currentSummary}\n\n`
-      : '',
+    currentSummary ? `Previous flow summary:\n${currentSummary}\n\n` : '',
     `Recent conversation:\n${conversation}`,
     `\nProduce an updated conversation flow summary (2-4 sentences, max 300 tokens).`
   ].join('')

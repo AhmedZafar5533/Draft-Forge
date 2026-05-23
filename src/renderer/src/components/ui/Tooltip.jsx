@@ -49,7 +49,9 @@ const Tooltip = ({ children, content, title, description, position = 'bottom' })
     return (
       <div className="text-center">
         {title && <div className="font-bold">{title}</div>}
-        {description && <div className="font-normal opacity-70 text-[10px] mt-0.5">{description}</div>}
+        {description && (
+          <div className="font-normal opacity-70 text-[10px] mt-0.5">{description}</div>
+        )}
       </div>
     )
   }
@@ -92,37 +94,38 @@ const Tooltip = ({ children, content, title, description, position = 'bottom' })
 
   return (
     <>
-      <div 
+      <div
         ref={triggerRef}
-        onMouseEnter={showTooltip} 
-        onMouseLeave={hideTooltip} 
+        onMouseEnter={showTooltip}
+        onMouseLeave={hideTooltip}
         onMouseDown={hideTooltip}
         className="inline-flex"
       >
         {children}
       </div>
-      
-      {isVisible && createPortal(
-        <div
-          className="
+
+      {isVisible &&
+        createPortal(
+          <div
+            className="
             px-2.5 py-1.5 text-[11px] whitespace-nowrap
             rounded-md shadow-xl pointer-events-none
             border border-[var(--modal-border)]
             transition-all duration-200 animate-in fade-in zoom-in-95
           "
-          style={{
-            ...getPortalStyle(),
-            background: 'var(--modal-surface)',
-            color: 'var(--modal-text)',
-          }}
-        >
-          {renderContent()}
-          
-          {/* Subtle Glow */}
-          <div className="absolute inset-0 rounded-md bg-[var(--color-notion-active)]/5 -z-10" />
-        </div>,
-        document.body
-      )}
+            style={{
+              ...getPortalStyle(),
+              background: 'var(--modal-surface)',
+              color: 'var(--modal-text)'
+            }}
+          >
+            {renderContent()}
+
+            {/* Subtle Glow */}
+            <div className="absolute inset-0 rounded-md bg-[var(--color-notion-active)]/5 -z-10" />
+          </div>,
+          document.body
+        )}
     </>
   )
 }

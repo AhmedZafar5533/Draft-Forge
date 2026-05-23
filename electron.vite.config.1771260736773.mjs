@@ -1,15 +1,15 @@
 // electron.vite.config.mjs
-import { resolve } from "path";
-import { defineConfig, externalizeDepsPlugin } from "electron-vite";
-import react from "@vitejs/plugin-react";
-import tailwindcss from "@tailwindcss/vite";
+import { resolve } from 'path'
+import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
+import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
 var electron_vite_config_default = defineConfig({
   main: {
     plugins: [externalizeDepsPlugin()],
     build: {
       sourcemap: false,
       // <--- ADD THIS LINE
-      minify: "esbuild"
+      minify: 'esbuild'
       // Ensures code is minified
     }
   },
@@ -18,25 +18,23 @@ var electron_vite_config_default = defineConfig({
     build: {
       sourcemap: false,
       // <--- ADD THIS LINE
-      minify: "esbuild"
+      minify: 'esbuild'
       // Ensures code is minified
     }
   },
   renderer: {
     resolve: {
       alias: {
-        "@renderer": resolve("src/renderer/src")
+        '@renderer': resolve('src/renderer/src')
       }
     },
     build: {
       sourcemap: false,
       // <--- ADD THIS LINE
-      minify: "esbuild"
+      minify: 'esbuild'
       // Ensures code is minified
     },
     plugins: [react(), tailwindcss()]
   }
-});
-export {
-  electron_vite_config_default as default
-};
+})
+export { electron_vite_config_default as default }

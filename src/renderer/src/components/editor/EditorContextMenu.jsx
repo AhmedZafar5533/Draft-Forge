@@ -35,8 +35,6 @@ const EditorContextMenu = ({ editor, position, onClose, spellCheckData, grammarC
       const rect = menuRef.current.getBoundingClientRect()
       let { x, y } = position
 
-
-
       // Horizontal adjustment
       if (x + rect.width > window.innerWidth) {
         x = window.innerWidth - rect.width - 10
@@ -76,10 +74,9 @@ const EditorContextMenu = ({ editor, position, onClose, spellCheckData, grammarC
 
   // Spell Check Actions
 
-
   // Clipboard Actions
   const handleCut = () => {
-    // Tiptap doesn't have a direct 'cut' command without clipboard API access usually, 
+    // Tiptap doesn't have a direct 'cut' command without clipboard API access usually,
     // but in Electron/Chrome document.execCommand('cut') works or we use the API.
     // However, the best way for 'Cut' in Tiptap is to copy then delete.
     // Or try standard execution.
@@ -122,7 +119,6 @@ const EditorContextMenu = ({ editor, position, onClose, spellCheckData, grammarC
     editor.chain().focus().toggleMark(mark).run()
     handleClose()
   }
-
 
   return (
     <div
@@ -192,7 +188,7 @@ const EditorContextMenu = ({ editor, position, onClose, spellCheckData, grammarC
               </button>
             </div>
           )}
-          
+
           <div className="h-px bg-gray-100 dark:bg-neutral-700 my-1 mx-2" />
         </>
       )}
@@ -220,10 +216,12 @@ const EditorContextMenu = ({ editor, position, onClose, spellCheckData, grammarC
             </button>
           ))}
           {grammarCheckData.message && grammarCheckData.suggestions.length === 0 && (
-             <div className="px-3 py-1.5 text-xs text-gray-500 bg-gray-50/50 dark:bg-neutral-900/50 border-y border-gray-100/50 dark:border-neutral-700/50 my-0.5">
-                <span className="font-semibold block mb-0.5 text-orange-500 dark:text-orange-400">Issue:</span>
-                {grammarCheckData.message}
-             </div>
+            <div className="px-3 py-1.5 text-xs text-gray-500 bg-gray-50/50 dark:bg-neutral-900/50 border-y border-gray-100/50 dark:border-neutral-700/50 my-0.5">
+              <span className="font-semibold block mb-0.5 text-orange-500 dark:text-orange-400">
+                Issue:
+              </span>
+              {grammarCheckData.message}
+            </div>
           )}
           {grammarCheckData.onIgnoreOnce && grammarCheckData.onIgnoreAll && (
             <div className="flex w-full divide-x divide-gray-100 dark:divide-neutral-700 hover:bg-gray-100 dark:hover:bg-neutral-700 rounded-md transition-colors my-0.5">

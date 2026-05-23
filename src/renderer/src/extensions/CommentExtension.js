@@ -10,23 +10,23 @@ export const CommentExtension = Mark.create({
     return {
       id: {
         default: null,
-        parseHTML: element => element.getAttribute('data-comment-id'),
-        renderHTML: attributes => {
+        parseHTML: (element) => element.getAttribute('data-comment-id'),
+        renderHTML: (attributes) => {
           if (!attributes.id) return {}
           return { 'data-comment-id': attributes.id }
         }
       },
       text: {
         default: '',
-        parseHTML: element => element.getAttribute('data-comment-text') || '',
-        renderHTML: attributes => {
+        parseHTML: (element) => element.getAttribute('data-comment-text') || '',
+        renderHTML: (attributes) => {
           return { 'data-comment-text': attributes.text ?? '' }
         }
       },
       timestamp: {
         default: null,
-        parseHTML: element => element.getAttribute('data-comment-timestamp'),
-        renderHTML: attributes => {
+        parseHTML: (element) => element.getAttribute('data-comment-timestamp'),
+        renderHTML: (attributes) => {
           if (!attributes.timestamp) return {}
           return { 'data-comment-timestamp': String(attributes.timestamp) }
         }
@@ -39,11 +39,7 @@ export const CommentExtension = Mark.create({
   },
 
   renderHTML({ HTMLAttributes }) {
-    return [
-      'span',
-      mergeAttributes({ class: 'comment-highlight' }, HTMLAttributes),
-      0,
-    ]
+    return ['span', mergeAttributes({ class: 'comment-highlight' }, HTMLAttributes), 0]
   },
 
   addCommands() {
@@ -62,13 +58,11 @@ export const CommentExtension = Mark.create({
           let found = false
           state.doc.descendants((node, pos) => {
             if (!node.isText) return true
-            const marks = node.marks.filter(
-              m => m.type.name === this.name && m.attrs.id === id
-            )
+            const marks = node.marks.filter((m) => m.type.name === this.name && m.attrs.id === id)
             if (marks.length > 0) {
               found = true
               if (dispatch) {
-                marks.forEach(mark => {
+                marks.forEach((mark) => {
                   tr.removeMark(pos, pos + node.nodeSize, mark)
                 })
               }
@@ -88,7 +82,7 @@ export const CommentExtension = Mark.create({
           state.doc.descendants((node, pos) => {
             if (!node.isText) return true
             const targetMark = node.marks.find(
-              m => m.type.name === this.name && m.attrs.id === id
+              (m) => m.type.name === this.name && m.attrs.id === id
             )
             if (targetMark) {
               found = true
@@ -110,5 +104,5 @@ export const CommentExtension = Mark.create({
           return found
         }
     }
-  },
+  }
 })

@@ -32,169 +32,169 @@
 /* ===== THEME SYSTEM ===== */
 
 /* Paper — Warm Cream (The Warm Classic) */
-[data-theme="paper"] {
-  --modal-bg: #F9F5EB;
-  --modal-surface: #F2EEE2;
-  --modal-border: #E0D8C0;
-  --modal-text: #4A4A4A;
-  --modal-text-dim: #8C8C8C;
-  --modal-hover: #EBE5D5;
-  --color-notion-bg: #F9F5EB;
-  --color-notion-sidebar: #F2EEE2;
-  --color-notion-hover: #EBE5D5;
-  --color-notion-border: #E0D8C0;
-  --color-notion-text: #4A4A4A;
+[data-theme='paper'] {
+  --modal-bg: #f9f5eb;
+  --modal-surface: #f2eee2;
+  --modal-border: #e0d8c0;
+  --modal-text: #4a4a4a;
+  --modal-text-dim: #8c8c8c;
+  --modal-hover: #ebe5d5;
+  --color-notion-bg: #f9f5eb;
+  --color-notion-sidebar: #f2eee2;
+  --color-notion-hover: #ebe5d5;
+  --color-notion-border: #e0d8c0;
+  --color-notion-text: #4a4a4a;
   --color-notion-text-dim: rgba(74, 74, 74, 0.8);
-  --color-notion-active: #D4A373;
-  --color-notion-dark-bg: #F9F5EB;
-  --color-notion-dark-sidebar: #F2EEE2;
-  --color-notion-dark-hover: #EBE5D5;
-  --color-notion-dark-border: #E0D8C0;
-  --color-notion-dark-text: #4A4A4A;
+  --color-notion-active: #d4a373;
+  --color-notion-dark-bg: #f9f5eb;
+  --color-notion-dark-sidebar: #f2eee2;
+  --color-notion-dark-hover: #ebe5d5;
+  --color-notion-dark-border: #e0d8c0;
+  --color-notion-dark-text: #4a4a4a;
   --color-notion-dark-text-dim: rgba(74, 74, 74, 0.8);
-  --titlebar-bg: #F2EEE2;
-  --titlebar-border: #E0D8C0;
-  --titlebar-text: #8C8C8C;
-  --welcome-bg: #F9F5EB;
+  --titlebar-bg: #f2eee2;
+  --titlebar-border: #e0d8c0;
+  --titlebar-text: #8c8c8c;
+  --welcome-bg: #f9f5eb;
 }
 
 /* Midnight — Deep Void Gray (The Deep Focus) */
-[data-theme="midnight"] {
+[data-theme='midnight'] {
   --modal-bg: #121212;
-  --modal-surface: #1E1E1E;
-  --modal-border: #2A2A2A;
-  --modal-text: #E0E0E0;
-  --modal-text-dim: #A0A0A0;
+  --modal-surface: #1e1e1e;
+  --modal-border: #2a2a2a;
+  --modal-text: #e0e0e0;
+  --modal-text-dim: #a0a0a0;
   --modal-hover: #252525;
   --color-notion-bg: #121212;
-  --color-notion-sidebar: #0D0D0D;
-  --color-notion-hover: #1E1E1E;
-  --color-notion-border: #2A2A2A;
-  --color-notion-text: #E0E0E0;
+  --color-notion-sidebar: #0d0d0d;
+  --color-notion-hover: #1e1e1e;
+  --color-notion-border: #2a2a2a;
+  --color-notion-text: #e0e0e0;
   --color-notion-text-dim: rgba(224, 224, 224, 0.75);
-  --color-notion-active: #BB86FC;
+  --color-notion-active: #bb86fc;
   --color-notion-dark-bg: #121212;
-  --color-notion-dark-sidebar: #0D0D0D;
-  --color-notion-dark-hover: #1E1E1E;
-  --color-notion-dark-border: #2A2A2A;
-  --color-notion-dark-text: #E0E0E0;
+  --color-notion-dark-sidebar: #0d0d0d;
+  --color-notion-dark-hover: #1e1e1e;
+  --color-notion-dark-border: #2a2a2a;
+  --color-notion-dark-text: #e0e0e0;
   --color-notion-dark-text-dim: rgba(224, 224, 224, 0.75);
-  --titlebar-bg: #0D0D0D;
-  --titlebar-border: #2A2A2A;
-  --titlebar-text: #A0A0A0;
+  --titlebar-bg: #0d0d0d;
+  --titlebar-border: #2a2a2a;
+  --titlebar-text: #a0a0a0;
   --welcome-bg: #121212;
 }
 
 /* Sage — Mist/Nature (The Nature Retreat) */
-[data-theme="sage"] {
-  --modal-bg: #F1F5F2;
-  --modal-surface: #E6EBE7;
-  --modal-border: #CCD6D0;
-  --modal-text: #2C3E33;
-  --modal-text-dim: #6B7A70;
-  --modal-hover: #DDE4E0;
-  --color-notion-bg: #F1F5F2;
-  --color-notion-sidebar: #E6EBE7;
-  --color-notion-hover: #DDE4E0;
-  --color-notion-border: #CCD6D0;
-  --color-notion-text: #2C3E33;
+[data-theme='sage'] {
+  --modal-bg: #f1f5f2;
+  --modal-surface: #e6ebe7;
+  --modal-border: #ccd6d0;
+  --modal-text: #2c3e33;
+  --modal-text-dim: #6b7a70;
+  --modal-hover: #dde4e0;
+  --color-notion-bg: #f1f5f2;
+  --color-notion-sidebar: #e6ebe7;
+  --color-notion-hover: #dde4e0;
+  --color-notion-border: #ccd6d0;
+  --color-notion-text: #2c3e33;
   --color-notion-text-dim: rgba(44, 62, 51, 0.75);
-  --color-notion-active: #7A9E88;
-  --color-notion-dark-bg: #F1F5F2;
-  --color-notion-dark-sidebar: #E6EBE7;
-  --color-notion-dark-hover: #DDE4E0;
-  --color-notion-dark-border: #CCD6D0;
-  --color-notion-dark-text: #2C3E33;
+  --color-notion-active: #7a9e88;
+  --color-notion-dark-bg: #f1f5f2;
+  --color-notion-dark-sidebar: #e6ebe7;
+  --color-notion-dark-hover: #dde4e0;
+  --color-notion-dark-border: #ccd6d0;
+  --color-notion-dark-text: #2c3e33;
   --color-notion-dark-text-dim: rgba(44, 62, 51, 0.75);
-  --titlebar-bg: #E6EBE7;
-  --titlebar-border: #CCD6D0;
-  --titlebar-text: #6B7A70;
-  --welcome-bg: #F1F5F2;
+  --titlebar-bg: #e6ebe7;
+  --titlebar-border: #ccd6d0;
+  --titlebar-text: #6b7a70;
+  --welcome-bg: #f1f5f2;
 }
 
 /* Nordic — Ice Blue (The Crisp Morning) */
-[data-theme="nordic"] {
-  --modal-bg: #F0F4F8;
-  --modal-surface: #E1E8F0;
-  --modal-border: #BCCCDC;
-  --modal-text: #334E68;
-  --modal-text-dim: #627D98;
-  --modal-hover: #D6E0EA;
-  --color-notion-bg: #F0F4F8;
-  --color-notion-sidebar: #E1E8F0;
-  --color-notion-hover: #D6E0EA;
-  --color-notion-border: #BCCCDC;
-  --color-notion-text: #334E68;
+[data-theme='nordic'] {
+  --modal-bg: #f0f4f8;
+  --modal-surface: #e1e8f0;
+  --modal-border: #bcccdc;
+  --modal-text: #334e68;
+  --modal-text-dim: #627d98;
+  --modal-hover: #d6e0ea;
+  --color-notion-bg: #f0f4f8;
+  --color-notion-sidebar: #e1e8f0;
+  --color-notion-hover: #d6e0ea;
+  --color-notion-border: #bcccdc;
+  --color-notion-text: #334e68;
   --color-notion-text-dim: rgba(51, 78, 104, 0.75);
-  --color-notion-active: #62B0E8;
-  --color-notion-dark-bg: #F0F4F8;
-  --color-notion-dark-sidebar: #E1E8F0;
-  --color-notion-dark-hover: #D6E0EA;
-  --color-notion-dark-border: #BCCCDC;
-  --color-notion-dark-text: #334E68;
+  --color-notion-active: #62b0e8;
+  --color-notion-dark-bg: #f0f4f8;
+  --color-notion-dark-sidebar: #e1e8f0;
+  --color-notion-dark-hover: #d6e0ea;
+  --color-notion-dark-border: #bcccdc;
+  --color-notion-dark-text: #334e68;
   --color-notion-dark-text-dim: rgba(51, 78, 104, 0.75);
-  --titlebar-bg: #E1E8F0;
-  --titlebar-border: #BCCCDC;
-  --titlebar-text: #627D98;
-  --welcome-bg: #F0F4F8;
+  --titlebar-bg: #e1e8f0;
+  --titlebar-border: #bcccdc;
+  --titlebar-text: #627d98;
+  --welcome-bg: #f0f4f8;
 }
 
 /* Sakura — Blush Pink (The Soft Dream) */
-[data-theme="sakura"] {
-  --modal-bg: #FFF5F5;
-  --modal-surface: #FAEEEE;
-  --modal-border: #ECD0D0;
-  --modal-text: #5E4B56;
+[data-theme='sakura'] {
+  --modal-bg: #fff5f5;
+  --modal-surface: #faeeee;
+  --modal-border: #ecd0d0;
+  --modal-text: #5e4b56;
   --modal-text-dim: #988088;
-  --modal-hover: #F5E0E0;
-  --color-notion-bg: #FFF5F5;
-  --color-notion-sidebar: #FAEEEE;
-  --color-notion-hover: #F5E0E0;
-  --color-notion-border: #ECD0D0;
-  --color-notion-text: #5E4B56;
+  --modal-hover: #f5e0e0;
+  --color-notion-bg: #fff5f5;
+  --color-notion-sidebar: #faeeee;
+  --color-notion-hover: #f5e0e0;
+  --color-notion-border: #ecd0d0;
+  --color-notion-text: #5e4b56;
   --color-notion-text-dim: rgba(94, 75, 86, 0.75);
-  --color-notion-active: #E5989B;
-  --color-notion-dark-bg: #FFF5F5;
-  --color-notion-dark-sidebar: #FAEEEE;
-  --color-notion-dark-hover: #F5E0E0;
-  --color-notion-dark-border: #ECD0D0;
-  --color-notion-dark-text: #5E4B56;
+  --color-notion-active: #e5989b;
+  --color-notion-dark-bg: #fff5f5;
+  --color-notion-dark-sidebar: #faeeee;
+  --color-notion-dark-hover: #f5e0e0;
+  --color-notion-dark-border: #ecd0d0;
+  --color-notion-dark-text: #5e4b56;
   --color-notion-dark-text-dim: rgba(94, 75, 86, 0.75);
-  --titlebar-bg: #FAEEEE;
-  --titlebar-border: #ECD0D0;
+  --titlebar-bg: #faeeee;
+  --titlebar-border: #ecd0d0;
   --titlebar-text: #988088;
-  --welcome-bg: #FFF5F5;
+  --welcome-bg: #fff5f5;
 }
 
 /* Carbon — Monochromatic (The Modern Mono) */
-[data-theme="carbon"] {
-  --modal-bg: #F5F5F5;
-  --modal-surface: #EEEEEE;
-  --modal-border: #CCCCCC;
-  --modal-text: #1A1A1A;
+[data-theme='carbon'] {
+  --modal-bg: #f5f5f5;
+  --modal-surface: #eeeeee;
+  --modal-border: #cccccc;
+  --modal-text: #1a1a1a;
   --modal-text-dim: #757575;
-  --modal-hover: #E0E0E0;
-  --color-notion-bg: #F5F5F5;
-  --color-notion-sidebar: #EEEEEE;
-  --color-notion-hover: #E0E0E0;
-  --color-notion-border: #CCCCCC;
-  --color-notion-text: #1A1A1A;
+  --modal-hover: #e0e0e0;
+  --color-notion-bg: #f5f5f5;
+  --color-notion-sidebar: #eeeeee;
+  --color-notion-hover: #e0e0e0;
+  --color-notion-border: #cccccc;
+  --color-notion-text: #1a1a1a;
   --color-notion-text-dim: rgba(26, 26, 26, 0.75);
-  --color-notion-active: #9E9E9E;
-  --color-notion-dark-bg: #F5F5F5;
-  --color-notion-dark-sidebar: #EEEEEE;
-  --color-notion-dark-hover: #E0E0E0;
-  --color-notion-dark-border: #CCCCCC;
-  --color-notion-dark-text: #1A1A1A;
+  --color-notion-active: #9e9e9e;
+  --color-notion-dark-bg: #f5f5f5;
+  --color-notion-dark-sidebar: #eeeeee;
+  --color-notion-dark-hover: #e0e0e0;
+  --color-notion-dark-border: #cccccc;
+  --color-notion-dark-text: #1a1a1a;
   --color-notion-dark-text-dim: rgba(26, 26, 26, 0.75);
-  --titlebar-bg: #EEEEEE;
-  --titlebar-border: #CCCCCC;
+  --titlebar-bg: #eeeeee;
+  --titlebar-border: #cccccc;
   --titlebar-text: #757575;
-  --welcome-bg: #F5F5F5;
+  --welcome-bg: #f5f5f5;
 }
 
 /* Zenith — Warm Charcoal (Kept) */
-[data-theme="zenith"] {
+[data-theme='zenith'] {
   --modal-bg: #1a1a1a;
   --modal-surface: #242424;
   --modal-border: #333333;

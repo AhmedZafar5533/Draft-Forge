@@ -76,7 +76,7 @@ export const FocusContext = Extension.create({
               let found = 0
               let currentIndex = index - 1
 
-              // Track position for decoration. 
+              // Track position for decoration.
               // Start position of current node is currentBlockPos.
               // Previous node ends at currentBlockPos.
               let currentPosTracker = currentBlockPos

@@ -42,7 +42,9 @@ export const useProjectStore = create(
           set({ recentProjects: projects || [], isLoading: false })
         } catch (error) {
           console.error('Failed to load recent projects:', error)
-          useStore.getState().addNotification('error', `Recent projects unavailable: ${error.message}`)
+          useStore
+            .getState()
+            .addNotification('error', `Recent projects unavailable: ${error.message}`)
           set({ error: error.message, isLoading: false })
           // Keep existing recentProjects on error? Maybe safest.
         }
@@ -210,7 +212,10 @@ export const useProjectStore = create(
           // thinks there is a loaded project, attempt to auto-reopen it!
           const currentProj = get().currentProject
           if (currentProj && currentProj.path) {
-            console.log('[ProjectStore] Main process has no active project. Attempting to auto-reopen last project:', currentProj.path)
+            console.log(
+              '[ProjectStore] Main process has no active project. Attempting to auto-reopen last project:',
+              currentProj.path
+            )
             const openResult = await get().openProject(currentProj.path)
             if (openResult.success) {
               console.log('[ProjectStore] Successfully auto-reopened project:', currentProj.path)
@@ -219,7 +224,9 @@ export const useProjectStore = create(
           }
 
           // If there's no persisted path or auto-reopening failed, fall back to Welcome Screen
-          console.warn('[ProjectStore] Failed to sync or auto-open project. Resetting state to show Welcome Screen.')
+          console.warn(
+            '[ProjectStore] Failed to sync or auto-open project. Resetting state to show Welcome Screen.'
+          )
           set({
             currentProject: null,
             isProjectLoaded: false

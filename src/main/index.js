@@ -16,6 +16,8 @@ import {
   saveChatSession,
   getChatSessions,
   deleteChatSession,
+  saveSnapshot,
+  getSnapshots,
   runRawQuery
 } from './services/database.js'
 import * as fileManager from './services/fileManager.js'
@@ -31,7 +33,6 @@ import { saveSessionState, getSessionState } from './sessionStore.js'
 import { recordDailyStats, incrementSessionCount, getWritingStats } from './writingStatsStore.js'
 import { processChapterMentions } from './services/characterExtractor.js'
 
-
 // Store current project path in memory
 let currentProjectPath = null
 let currentManifest = null
@@ -41,32 +42,30 @@ console.log('[Main] Requesting single instance lock...')
 const gotTheLock = app.requestSingleInstanceLock()
 console.log('[Main] Lock obtained:', gotTheLock)
 
-
-
 app.whenReady().then(async () => {
   try {
-    await session.defaultSession.clearCache();
-    console.log("Cache cleared");
+    await session.defaultSession.clearCache()
+    console.log('Cache cleared')
   } catch (e) {
-    console.error("Cache clear failed", e);
+    console.error('Cache clear failed', e)
   }
 
   // Proactive periodic garbage collection to enforce strict memory footprint
   if (global.gc) {
     setInterval(() => {
       try {
-        global.gc();
-        console.log('[Main] Garbage collection triggered successfully');
+        global.gc()
+        console.log('[Main] Garbage collection triggered successfully')
       } catch (e) {
-        console.error('[Main] Periodic GC failed:', e);
+        console.error('[Main] Periodic GC failed:', e)
       }
-    }, 60000);
+    }, 60000)
   }
-});
-app.commandLine.appendSwitch("disable-http-cache");
-app.commandLine.appendSwitch("js-flags", "--expose-gc --max-old-space-size=256");
-app.commandLine.appendSwitch("force-gpu-mem-available-mb", "64");
-app.commandLine.appendSwitch("disable-gpu-process-crash-limit");
+})
+app.commandLine.appendSwitch('disable-http-cache')
+app.commandLine.appendSwitch('js-flags', '--expose-gc --max-old-space-size=256')
+app.commandLine.appendSwitch('force-gpu-mem-available-mb', '64')
+app.commandLine.appendSwitch('disable-gpu-process-crash-limit')
 if (!gotTheLock) {
   console.log('[Main] Quitting because lock was not obtained.')
   app.quit()
@@ -78,10 +77,10 @@ if (!gotTheLock) {
     const windows = BrowserWindow.getAllWindows()
     if (windows.length > 0) {
       const mainWindow = windows[0]
-      mainWindow.webContents.on("render-process-gone", () => {
-        console.log("Renderer crashed — reloading");
-        mainWindow.reload();
-      });
+      mainWindow.webContents.on('render-process-gone', () => {
+        console.log('Renderer crashed — reloading')
+        mainWindow.reload()
+      })
       if (mainWindow.isMinimized()) mainWindow.restore()
       mainWindow.focus()
     }
@@ -101,7 +100,12 @@ async function loadCustomWords() {
     const { readFile } = await import('fs/promises')
     const filePath = join(currentProjectPath, customWordsFileName)
     const content = await readFile(filePath, 'utf-8')
-    customWords = new Set(content.split('\n').map(w => w.trim().toLowerCase()).filter(Boolean))
+    customWords = new Set(
+      content
+        .split('\n')
+        .map((w) => w.trim().toLowerCase())
+        .filter(Boolean)
+    )
     console.log('[Spell] Loaded', customWords.size, 'custom words')
   } catch (err) {
     // File doesn't exist yet, that's fine
@@ -132,7 +136,7 @@ const IGNORE_PATTERNS = [
 ]
 
 function shouldIgnoreWord(word) {
-  return IGNORE_PATTERNS.some(regex => regex.test(word))
+  return IGNORE_PATTERNS.some((regex) => regex.test(word))
 }
 
 // Initialize spell checker dictionary using advanced en-US dictionary and nspell
@@ -183,7 +187,7 @@ function createWindow() {
 
   // Forward renderer console logs to main process terminal
   mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
-    console.log(`[Renderer] ${message}`);
+    console.log(`[Renderer] ${message}`)
   })
 
   // Emit maximize event
@@ -205,7 +209,6 @@ function createWindow() {
 
   // Spellcheck Context Menu
   mainWindow.webContents.on('context-menu', (event, params) => {
-
     // DEBUG: Log everything UNCONDITIONALLY
     // console.log('!!! [Main] context-menu EVENT FIRED !!!')
     // console.log('Params:', {
@@ -265,7 +268,6 @@ const onWatcherUpdate = ({ type, filePath, projectPath }) => {
 // Some APIs can only be used after this event occurs.
 
 // SINGLE INSTANCE LOCK
-
 
 if (!gotTheLock) {
   app.quit()
@@ -432,7 +434,8 @@ function registerIPCHandlers() {
           const fullPath = join(dir, entry.name)
 
           if (entry.isDirectory()) {
-            if (entry.name === '.git' || entry.name === 'node_modules' || entry.name === '.trash') continue
+            if (entry.name === '.git' || entry.name === 'node_modules' || entry.name === '.trash')
+              continue
             await scanDir(fullPath)
           } else if (entry.isFile()) {
             const ext = extname(entry.name).toLowerCase()
@@ -447,7 +450,7 @@ function registerIPCHandlers() {
                 // But we need to map back to a "fileId" that the renderer understands.
 
                 // The renderer knows files by ID in the tree.
-                // We need to resolve file path to ID? 
+                // We need to resolve file path to ID?
                 // `currentManifest.tree` has IDs. Items have `path` (relative?).
                 // The manifest tree is ID -> Item.
 
@@ -511,7 +514,6 @@ function registerIPCHandlers() {
           if (matches.length > 0) {
             return { fileId: id, name: item.name, path: item.path, matches }
           }
-
         } catch (err) {
           // Ignore
         }
@@ -520,7 +522,6 @@ function registerIPCHandlers() {
 
       const resultsOrNull = await Promise.all(searchPromises)
       return resultsOrNull.filter(Boolean)
-
     } catch (err) {
       console.error('Search error:', err)
       return []
@@ -842,6 +843,14 @@ function registerIPCHandlers() {
     return deleteChatSession(sessionId)
   })
 
+  safeHandle('chat:saveSnapshot', async (event, { sessionId, chunkIndex, turnsCovered, snapshot }) => {
+    return saveSnapshot(sessionId, chunkIndex, turnsCovered, snapshot)
+  })
+
+  safeHandle('chat:getSnapshots', async (event, { sessionId }) => {
+    return getSnapshots(sessionId)
+  })
+
   // Export Handler
   safeHandle('export:saveDocx', async (event, { fileIds, options }) => {
     try {
@@ -905,12 +914,10 @@ function registerIPCHandlers() {
       // Write File
       writeFileSync(filePath, buffer)
       return { success: true, filePath }
-
     } catch (error) {
       console.error('Export failed:', error)
       return { success: false, error: error.message }
     }
-
   })
 
   // Export Handler (PDF)
@@ -931,7 +938,7 @@ function registerIPCHandlers() {
             if (typeof content === 'string') {
               try {
                 if (content.trim().startsWith('{')) content = JSON.parse(content)
-              } catch (e) { }
+              } catch (e) {}
             }
             filesData.push({ title: item.name, content })
           }
@@ -954,9 +961,7 @@ function registerIPCHandlers() {
       const now = new Date()
       const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 
-      const defaultName = filesData.length === 1
-        ? `${safeName}.pdf`
-        : `${safeName}_${dateStr}.pdf`
+      const defaultName = filesData.length === 1 ? `${safeName}.pdf` : `${safeName}_${dateStr}.pdf`
 
       // 1. Show Save Dialog FIRST to get the user's chosen filename
       const { filePath, canceled } = await dialog.showSaveDialog({
@@ -979,13 +984,11 @@ function registerIPCHandlers() {
       // 4. Write File
       writeFileSync(filePath, buffer)
       return { success: true, filePath }
-
     } catch (error) {
       console.error('PDF Export failed:', error)
       return { success: false, error: error.message }
     }
   })
-
 
   // ============================================
   // SCRIVENER IMPORT HANDLER
@@ -1008,7 +1011,10 @@ function registerIPCHandlers() {
       // Validate it looks like a .scriv folder
       const folderName = basename(scrivPath)
       if (!folderName.endsWith('.scriv')) {
-        return { success: false, error: 'Selected folder does not appear to be a Scrivener project (.scriv)' }
+        return {
+          success: false,
+          error: 'Selected folder does not appear to be a Scrivener project (.scriv)'
+        }
       }
 
       // 2. Pick destination folder
@@ -1090,10 +1096,7 @@ function registerIPCHandlers() {
       return { success: false, error: err.message }
     }
   })
-
 }
-
-
 
 // Quit when all windows are closed, except on macOS.
 app.on('window-all-closed', () => {
@@ -1207,7 +1210,7 @@ app.whenReady().then(async () => {
     // Note: createWindow manages showing itself via 'ready-to-show'
     // We need to modify createWindow to close splash when main is ready
     const windows = BrowserWindow.getAllWindows()
-    const mainWindow = windows.find(w => w !== splashWindow)
+    const mainWindow = windows.find((w) => w !== splashWindow)
 
     if (mainWindow) {
       mainWindow.once('ready-to-show', () => {
@@ -1219,7 +1222,6 @@ app.whenReady().then(async () => {
         mainWindow.show()
       })
     }
-
   } catch (error) {
     console.error('Startup failed:', error)
     // If startup fails, close splash maybe? Or show error?

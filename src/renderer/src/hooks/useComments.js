@@ -19,13 +19,11 @@ export const useComments = (editor) => {
       editor.state.doc.descendants((node, pos) => {
         if (!node.isText) return true
 
-        const commentMarks = node.marks.filter(
-          (mark) => mark.type.name === 'comment'
-        )
+        const commentMarks = node.marks.filter((mark) => mark.type.name === 'comment')
 
         commentMarks.forEach((mark) => {
           const { id, text, timestamp } = mark.attrs
-          
+
           if (!newCommentsMap.has(id)) {
             newCommentsMap.set(id, {
               id,
@@ -45,10 +43,8 @@ export const useComments = (editor) => {
         return true
       })
 
-      const commentsArray = Array.from(newCommentsMap.values()).sort(
-        (a, b) => a.from - b.from
-      )
-      
+      const commentsArray = Array.from(newCommentsMap.values()).sort((a, b) => a.from - b.from)
+
       setComments(commentsArray)
     }
 

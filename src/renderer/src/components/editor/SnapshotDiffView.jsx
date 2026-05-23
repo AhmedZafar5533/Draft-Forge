@@ -27,7 +27,7 @@ const SnapshotDiffView = ({ snapshotContent, currentContent, onClose, onRestore 
   // Sync content
   useEffect(() => {
     if (snapshotEditor && snapshotContent) {
-      snapshotEditor.commands.setContent(snapshotContent)
+      snapshotEditor.commands.setContentBypass(snapshotContent)
     }
   }, [snapshotContent, snapshotEditor])
 
@@ -68,8 +68,8 @@ const SnapshotDiffView = ({ snapshotContent, currentContent, onClose, onRestore 
       let html = ''
       try {
         html = generateHTML({ type: 'doc', content: blocks }, extensions)
-      } catch (e) {
-        // console.error('Diff HTML Gen Error', e)
+      } catch {
+        // console.error('Diff HTML Gen Error')
         useStore.getState().addNotification('error', 'Error rendering diff')
         html = '<p class="text-red-500">[Error rendering diff block]</p>'
       }

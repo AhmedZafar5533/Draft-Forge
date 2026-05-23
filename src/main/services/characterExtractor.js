@@ -31,7 +31,7 @@ const CONFIG = {
   weights: {
     patternScore: 0.25,
     contextScore: 0.25,
-    frequencyScore: 0.20,
+    frequencyScore: 0.2,
     positionScore: 0.15,
     nlpConfirmation: 0.15
   }
@@ -59,30 +59,145 @@ class PatternRegistry {
       /^(?:grand|high|arch|vice|deputy|assistant)$/i
     ])
 
-    this.literalSets.set('titles', new Set([
-      'lord', 'lady', 'king', 'queen', 'prince', 'princess', 'duke', 'duchess',
-      'baron', 'baroness', 'count', 'countess', 'earl', 'marquis', 'marquess',
-      'archduke', 'grand duke', 'high king', 'emperor', 'empress', 'tsar', 'tsarina',
-      'pharaoh', 'sultan', 'sultana', 'caliph', 'emir', 'raja', 'rani', 'shogun',
-      'captain', 'general', 'sergeant', 'commander', 'admiral', 'marshal',
-      'lieutenant', 'colonel', 'major', 'corporal', 'private', 'warden', 'constable',
-      'knight', 'ser', 'sir', 'dame', 'paladin', 'champion', 'ranger',
-      'battlemaster', 'warmaster', 'swordmaster', 'warlord', 'chieftain',
-      'father', 'mother', 'brother', 'sister', 'septon', 'septa', 'maester',
-      'archmaester', 'high priest', 'priestess', 'oracle', 'prophet', 'saint',
-      'reverend', 'bishop', 'archbishop', 'cardinal', 'pope', 'high priestess',
-      'shaman', 'druid', 'archdruid', 'cleric', 'deacon', 'abbot', 'abbess',
-      'doctor', 'professor', 'master', 'apprentice', 'scholar', 'sage',
-      'mage', 'archmage', 'wizard', 'sorcerer', 'sorceress', 'magister',
-      'enchanter', 'enchantress', 'necromancer', 'conjurer', 'alchemist',
-      'arcanist', 'battlemage', 'spellweaver', 'lorekeeper', 'keeper',
-      'agent', 'elder', 'chief', 'thane', 'jarl', 'khan', 'khal', 'khaleesi',
-      'hand', 'regent', 'steward', 'castellan', 'seneschal', 'herald',
-      'ambassador', 'envoy', 'overseer', 'headmaster', 'headmistress',
-      'grandmaster', 'guildmaster', 'trader', 'merchant prince',
-      'grand', 'high', 'arch', 'vice', 'deputy', 'assistant',
-      'grand master', 'grand maester'
-    ]))
+    this.literalSets.set(
+      'titles',
+      new Set([
+        'lord',
+        'lady',
+        'king',
+        'queen',
+        'prince',
+        'princess',
+        'duke',
+        'duchess',
+        'baron',
+        'baroness',
+        'count',
+        'countess',
+        'earl',
+        'marquis',
+        'marquess',
+        'archduke',
+        'grand duke',
+        'high king',
+        'emperor',
+        'empress',
+        'tsar',
+        'tsarina',
+        'pharaoh',
+        'sultan',
+        'sultana',
+        'caliph',
+        'emir',
+        'raja',
+        'rani',
+        'shogun',
+        'captain',
+        'general',
+        'sergeant',
+        'commander',
+        'admiral',
+        'marshal',
+        'lieutenant',
+        'colonel',
+        'major',
+        'corporal',
+        'private',
+        'warden',
+        'constable',
+        'knight',
+        'ser',
+        'sir',
+        'dame',
+        'paladin',
+        'champion',
+        'ranger',
+        'battlemaster',
+        'warmaster',
+        'swordmaster',
+        'warlord',
+        'chieftain',
+        'father',
+        'mother',
+        'brother',
+        'sister',
+        'septon',
+        'septa',
+        'maester',
+        'archmaester',
+        'high priest',
+        'priestess',
+        'oracle',
+        'prophet',
+        'saint',
+        'reverend',
+        'bishop',
+        'archbishop',
+        'cardinal',
+        'pope',
+        'high priestess',
+        'shaman',
+        'druid',
+        'archdruid',
+        'cleric',
+        'deacon',
+        'abbot',
+        'abbess',
+        'doctor',
+        'professor',
+        'master',
+        'apprentice',
+        'scholar',
+        'sage',
+        'mage',
+        'archmage',
+        'wizard',
+        'sorcerer',
+        'sorceress',
+        'magister',
+        'enchanter',
+        'enchantress',
+        'necromancer',
+        'conjurer',
+        'alchemist',
+        'arcanist',
+        'battlemage',
+        'spellweaver',
+        'lorekeeper',
+        'keeper',
+        'agent',
+        'elder',
+        'chief',
+        'thane',
+        'jarl',
+        'khan',
+        'khal',
+        'khaleesi',
+        'hand',
+        'regent',
+        'steward',
+        'castellan',
+        'seneschal',
+        'herald',
+        'ambassador',
+        'envoy',
+        'overseer',
+        'headmaster',
+        'headmistress',
+        'grandmaster',
+        'guildmaster',
+        'trader',
+        'merchant prince',
+        'grand',
+        'high',
+        'arch',
+        'vice',
+        'deputy',
+        'assistant',
+        'grand master',
+        'grand maester'
+      ])
+    )
 
     // False positive patterns — comprehensive
     this.register('falsePositive', [
@@ -357,7 +472,7 @@ class PatternRegistry {
   matches(category, word) {
     if (!word) return false
     const patterns = this.patterns.get(category) || []
-    return patterns.some(p => p.test(word))
+    return patterns.some((p) => p.test(word))
   }
 
   getPatterns(category) {
@@ -376,7 +491,7 @@ class PatternRegistry {
     if (!this.literalSets.has(setName)) {
       this.literalSets.set(setName, new Set())
     }
-    literals.forEach(l => this.literalSets.get(setName).add(l.toLowerCase()))
+    literals.forEach((l) => this.literalSets.get(setName).add(l.toLowerCase()))
   }
 }
 
@@ -417,15 +532,18 @@ class NamePatternAnalyzer {
       hasApostrophe: /['''`]/.test(str),
       hasHyphen: /-/.test(str),
       hasAccents: /[àáâäãåæçèéêëìíîïñòóôöõøùúûüýÿÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ]/.test(str),
-      isPrefixedName: /^(?:Mac|Mc|O'|D'|De|Van|Von|Al|El)[A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ]/.test(str),
+      isPrefixedName: /^(?:Mac|Mc|O'|D'|De|Van|Von|Al|El)[A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ]/.test(
+        str
+      ),
       hasInternalCaps: /^[A-Z][a-z]+[A-Z]/.test(str),
       isAllCaps: /^[A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ]+$/.test(str) && str.length > 2,
       hasNumbers: /\d/.test(str),
-      hasInvalidChars: /[^a-zA-ZàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ'''`\-\s]/.test(str),
+      hasInvalidChars:
+        /[^a-zA-ZàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ'''`\-\s]/.test(str),
       length: str.length,
       syllables: this._estimateSyllables(str),
       consonantVowelRatio: this._getConsonantVowelRatio(str),
-      matchesNamePattern: patternRegistry.getPatterns('nameStructure').some(p => p.test(str))
+      matchesNamePattern: patternRegistry.getPatterns('nameStructure').some((p) => p.test(str))
     }
   }
 
@@ -502,7 +620,8 @@ class ContextAnalyzer {
 
   _findCapitalizedWords() {
     const caps = new Map()
-    const regex = /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ'''`\-]*[a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]?)\b/g
+    const regex =
+      /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ'''`\-]*[a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]?)\b/g
 
     let match
     while ((match = regex.exec(this.text)) !== null) {
@@ -548,15 +667,15 @@ class ContextAnalyzer {
   }
 
   isInDialogue(position) {
-    return this.dialogueRegions.some(r => position >= r.start && position <= r.end)
+    return this.dialogueRegions.some((r) => position >= r.start && position <= r.end)
   }
 
   getContextScore(name, position) {
     let score = 0
     const context = this._extractContext(position, name.length)
-    const words = context.split(/\s+/).map(w => w.replace(/[^\w'''`-]/g, ''))
+    const words = context.split(/\s+/).map((w) => w.replace(/[^\w'''`-]/g, ''))
 
-    const hasIndicatorVerb = words.some(w => patternRegistry.matches('indicatorVerb', w))
+    const hasIndicatorVerb = words.some((w) => patternRegistry.matches('indicatorVerb', w))
     if (hasIndicatorVerb) score += 0.2
 
     if (new RegExp(`${this._escapeRegex(name)}['']s\\b`, 'i').test(context)) {
@@ -574,7 +693,10 @@ class ContextAnalyzer {
       score += 0.25
     }
 
-    if (/[,!]\s*$/.test(beforeName) || /^[,.]/.test(context.slice(context.indexOf(name) + name.length))) {
+    if (
+      /[,!]\s*$/.test(beforeName) ||
+      /^[,.]/.test(context.slice(context.indexOf(name) + name.length))
+    ) {
       score += 0.1
     }
 
@@ -636,11 +758,7 @@ function editDistance(a, b) {
     for (let i = 1; i <= la; i++) {
       const cost = a[i - 1].toLowerCase() === b[j - 1].toLowerCase() ? 0 : 1
       const temp = row[i]
-      row[i] = Math.min(
-        row[i - 1] + 1,
-        row[i] + 1,
-        prev + cost
-      )
+      row[i] = Math.min(row[i - 1] + 1, row[i] + 1, prev + cost)
       prev = temp
     }
   }
@@ -751,9 +869,7 @@ class ExtractedName {
   }
 
   get normalizedKey() {
-    return (this.firstName || this.fullName)
-      .toLowerCase()
-      .replace(/['''`\-]/g, '')
+    return (this.firstName || this.fullName).toLowerCase().replace(/['''`\-]/g, '')
   }
 
   matches(other, threshold = CONFIG.similarityThreshold) {
@@ -773,7 +889,8 @@ class ExtractedName {
     if (stringSimilarity(thisLower, otherLower) >= threshold) return true
 
     if (thisLower.includes(otherLower) || otherLower.includes(thisLower)) {
-      const lenRatio = Math.min(thisLower.length, otherLower.length) /
+      const lenRatio =
+        Math.min(thisLower.length, otherLower.length) /
         Math.max(thisLower.length, otherLower.length)
       if (lenRatio > 0.5) return true
     }
@@ -816,7 +933,8 @@ function extractTitledNames(text, analyzer = null) {
   const results = []
   analyzer = analyzer || getOrCreateAnalyzer(text)
 
-  const regex = /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+)(?:\s+([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ'''`\-]*)){1,4}/g
+  const regex =
+    /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+)(?:\s+([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ'''`\-]*)){1,4}/g
 
   let match
   while ((match = regex.exec(text)) !== null) {
@@ -826,9 +944,9 @@ function extractTitledNames(text, analyzer = null) {
     if (!isTitle(words[0])) continue
 
     const title = words[0]
-    const nameParts = words.slice(1).filter(w =>
-      !isFalsePositive(w) && !isConnector(w.toLowerCase())
-    )
+    const nameParts = words
+      .slice(1)
+      .filter((w) => !isFalsePositive(w) && !isConnector(w.toLowerCase()))
 
     if (nameParts.length === 0) continue
 
@@ -861,7 +979,8 @@ function extractMultiWordNames(text, analyzer = null) {
   const results = []
   analyzer = analyzer || getOrCreateAnalyzer(text)
 
-  const twoWordRegex = /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ'''`\-]+)\s+([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ'''`\-]+)\b/g
+  const twoWordRegex =
+    /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ'''`\-]+)\s+([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ'''`\-]+)\b/g
 
   let match
   while ((match = twoWordRegex.exec(text)) !== null) {
@@ -875,7 +994,11 @@ function extractMultiWordNames(text, analyzer = null) {
     if (isFalsePositive(second)) continue
     if (isConnector(first)) continue
 
-    if (/^(?:just|as|like|than|but|and|or|so|if|when|while|after|before|until|since|because|although|though|where|how|also|even|too|very|quite|rather|still|yet)$/i.test(first)) {
+    if (
+      /^(?:just|as|like|than|but|and|or|so|if|when|while|after|before|until|since|because|although|though|where|how|also|even|too|very|quite|rather|still|yet)$/i.test(
+        first
+      )
+    ) {
       continue
     }
 
@@ -906,7 +1029,8 @@ function extractMultiWordNames(text, analyzer = null) {
     results.push(extracted)
   }
 
-  const connectorRegex = /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+)(?:\s+(?:of|von|van|de|son\s+of|daughter\s+of|the)\s+)+(?:the\s+)?([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+)\b/gi
+  const connectorRegex =
+    /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+)(?:\s+(?:of|von|van|de|son\s+of|daughter\s+of|the)\s+)+(?:the\s+)?([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+)\b/gi
 
   while ((match = connectorRegex.exec(text)) !== null) {
     const fullMatch = match[0]
@@ -940,11 +1064,31 @@ function extractFantasyStyledNames(text, analyzer = null) {
   analyzer = analyzer || getOrCreateAnalyzer(text)
 
   const patterns = [
-    { regex: /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ]['''`][A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+)\b/g, type: 'apostrophe-prefix' },
-    { regex: /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+['''`][a-zA-ZàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ]+)\b/g, type: 'apostrophe-internal' },
-    { regex: /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+-[A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+)\b/g, type: 'hyphenated' },
-    { regex: /\b((?:Mac|Mc)[A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+)\b/g, type: 'celtic' },
-    { regex: /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+)\s+([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]*['''`][A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+)\b/g, type: 'fantasy-full' }
+    {
+      regex:
+        /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ]['''`][A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+)\b/g,
+      type: 'apostrophe-prefix'
+    },
+    {
+      regex:
+        /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+['''`][a-zA-ZàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ]+)\b/g,
+      type: 'apostrophe-internal'
+    },
+    {
+      regex:
+        /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+-[A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+)\b/g,
+      type: 'hyphenated'
+    },
+    {
+      regex:
+        /\b((?:Mac|Mc)[A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+)\b/g,
+      type: 'celtic'
+    },
+    {
+      regex:
+        /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+)\s+([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]*['''`][A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+)\b/g,
+      type: 'fantasy-full'
+    }
   ]
 
   for (const { regex, type } of patterns) {
@@ -987,7 +1131,8 @@ function extractEpithetNames(text, analyzer = null) {
   const results = []
   analyzer = analyzer || getOrCreateAnalyzer(text)
 
-  const epithetRegex = /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+)\s+(the\s+[A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+(?:\s+(?:of|from)\s+(?:the\s+)?[A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+)?)\b/g
+  const epithetRegex =
+    /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+)\s+(the\s+[A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+(?:\s+(?:of|from)\s+(?:the\s+)?[A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+)?)\b/g
 
   let match
   while ((match = epithetRegex.exec(text)) !== null) {
@@ -1015,7 +1160,8 @@ function extractEpithetNames(text, analyzer = null) {
     results.push(extracted)
   }
 
-  const nicknamedRegex = /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+)(?:[,\s]+(?:called|known\s+as|nicknamed|dubbed)\s+(?:the\s+)?([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+))/gi
+  const nicknamedRegex =
+    /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+)(?:[,\s]+(?:called|known\s+as|nicknamed|dubbed)\s+(?:the\s+)?([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+))/gi
 
   while ((match = nicknamedRegex.exec(text)) !== null) {
     const name = match[1]
@@ -1079,7 +1225,8 @@ function extractContextualNames(text, analyzer = null) {
 
   // Priority 2: Speech attribution using compromise POS fallback
   // Pattern 1: "quote" Name verb
-  const postQuoteRegex = /["'""][^""'"]{1,200}["'""]\s*,?\s*([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ'''`\-]+)/g
+  const postQuoteRegex =
+    /["'""][^""'"]{1,200}["'""]\s*,?\s*([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ'''`\-]+)/g
   let m
   while ((m = postQuoteRegex.exec(text)) !== null) {
     const name = m[1]
@@ -1089,8 +1236,8 @@ function extractContextualNames(text, analyzer = null) {
     const firstWord = afterName.trim().split(/\s+/)[0]?.replace(/[^\w]/g, '')
     if (!firstWord) continue
 
-    const isVerb = nlp(firstWord).verbs().length > 0
-      || patternRegistry.matches('indicatorVerb', firstWord)
+    const isVerb =
+      nlp(firstWord).verbs().length > 0 || patternRegistry.matches('indicatorVerb', firstWord)
     if (!isVerb) continue
 
     const analysis = NamePatternAnalyzer.analyze(name)
@@ -1107,14 +1254,14 @@ function extractContextualNames(text, analyzer = null) {
   }
 
   // Pattern 2: Name verb "quote"
-  const preQuoteRegex = /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ'''`\-]+)\s+(\w+)\s*,?\s*["'""][^""'"]{1,200}["'""]/g
+  const preQuoteRegex =
+    /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ'''`\-]+)\s+(\w+)\s*,?\s*["'""][^""'"]{1,200}["'""]/g
   while ((m = preQuoteRegex.exec(text)) !== null) {
     const name = m[1]
     const verb = m[2]
     if (isFalsePositive(name) || isTitle(name)) continue
 
-    const isVerb = nlp(verb).verbs().length > 0
-      || patternRegistry.matches('indicatorVerb', verb)
+    const isVerb = nlp(verb).verbs().length > 0 || patternRegistry.matches('indicatorVerb', verb)
     if (!isVerb) continue
 
     const analysis = NamePatternAnalyzer.analyze(name)
@@ -1171,7 +1318,8 @@ function extractContextualNames(text, analyzer = null) {
   }
 
   // Possessive patterns
-  const possessiveRegex = /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ'''`\-]+)['''`]s\s+(?!said|asked)/g
+  const possessiveRegex =
+    /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ'''`\-]+)['''`]s\s+(?!said|asked)/g
 
   let match
   while ((match = possessiveRegex.exec(text)) !== null) {
@@ -1323,10 +1471,7 @@ function clusterRelatedNames(names) {
       if (name.fullName.split(/\s+/).length === 1) {
         const canonLastName = getLastName(cluster.canonical.fullName)
         if (canonLastName) {
-          const simLast = stringSimilarity(
-            name.fullName.toLowerCase(),
-            canonLastName.toLowerCase()
-          )
+          const simLast = stringSimilarity(name.fullName.toLowerCase(), canonLastName.toLowerCase())
           if (simLast >= 0.9) {
             maxSim = Math.max(maxSim, 0.92)
           }
@@ -1365,7 +1510,10 @@ function clusterRelatedNames(names) {
 
         if (name.fullName.split(/\s+/).length === 1) {
           const aliasLast = getLastName(alias.fullName)
-          if (aliasLast && stringSimilarity(name.fullName.toLowerCase(), aliasLast.toLowerCase()) >= 0.9) {
+          if (
+            aliasLast &&
+            stringSimilarity(name.fullName.toLowerCase(), aliasLast.toLowerCase()) >= 0.9
+          ) {
             maxSim = Math.max(maxSim, 0.92)
           }
         }
@@ -1396,8 +1544,7 @@ function clusterRelatedNames(names) {
 
       // Priority 1: accumulate mentionCount properly
       cluster.canonical.mentionCount =
-        (cluster.canonical.mentionCount ?? 1) +
-        (name.mentionCount ?? 1)
+        (cluster.canonical.mentionCount ?? 1) + (name.mentionCount ?? 1)
     } else {
       clusters.set(name.fullName, {
         canonical: name,
@@ -1413,13 +1560,11 @@ function resolveToExisting(extractedName, existingChars) {
   const nameLower = extractedName.fullName.toLowerCase()
   const firstLower = extractedName.firstName?.toLowerCase()
 
-  const exact = existingChars.find(c =>
-    c.full_name.toLowerCase() === nameLower
-  )
+  const exact = existingChars.find((c) => c.full_name.toLowerCase() === nameLower)
   if (exact) return exact.full_name
 
   if (firstLower && firstLower.length > 2) {
-    const firstMatch = existingChars.find(c => {
+    const firstMatch = existingChars.find((c) => {
       const existingFirst = getFirstName(c.full_name).toLowerCase()
       return existingFirst === firstLower
     })
@@ -1428,7 +1573,7 @@ function resolveToExisting(extractedName, existingChars) {
 
   // Last name match
   if (extractedName.fullName.split(/\s+/).length === 1) {
-    const lastNameMatch = existingChars.find(c => {
+    const lastNameMatch = existingChars.find((c) => {
       const existingLast = getLastName(c.full_name)
       return existingLast && existingLast.toLowerCase() === nameLower && nameLower.length > 2
     })
@@ -1436,8 +1581,11 @@ function resolveToExisting(extractedName, existingChars) {
   }
 
   // Nickname match
-  if (extractedName.fullName.split(/\s+/).length === 1 && nameLower.length >= CONFIG.nicknameMinLength) {
-    const nicknameMatch = existingChars.find(c => {
+  if (
+    extractedName.fullName.split(/\s+/).length === 1 &&
+    nameLower.length >= CONFIG.nicknameMinLength
+  ) {
+    const nicknameMatch = existingChars.find((c) => {
       const existingFirst = getFirstName(c.full_name)
       return couldBeNicknameOf(extractedName.fullName, existingFirst)
     })
@@ -1450,10 +1598,9 @@ function resolveToExisting(extractedName, existingChars) {
     }
   }
 
-  const moreComplete = existingChars.find(c => {
+  const moreComplete = existingChars.find((c) => {
     const existingLower = c.full_name.toLowerCase()
-    return nameLower.includes(existingLower) &&
-      extractedName.fullName.length > c.full_name.length
+    return nameLower.includes(existingLower) && extractedName.fullName.length > c.full_name.length
   })
   if (moreComplete) return extractedName.fullName
 
@@ -1476,7 +1623,7 @@ export function extractAllNames(text) {
     ...extractStandaloneNames(text, analyzer)
   ]
 
-  const filtered = allNames.filter(n => n.confidence >= CONFIG.minConfidence)
+  const filtered = allNames.filter((n) => n.confidence >= CONFIG.minConfidence)
 
   return mergeExtractedNames(filtered)
 }
@@ -1497,7 +1644,7 @@ export function extractCharacters(text) {
 
   const clusters = clusterRelatedNames(allNames)
 
-  return Array.from(clusters.values()).map(cluster => ({
+  return Array.from(clusters.values()).map((cluster) => ({
     name: cluster.canonical.fullName,
     title: cluster.canonical.title,
     epithet: cluster.canonical.epithet,
@@ -1505,9 +1652,9 @@ export function extractCharacters(text) {
     confidence: cluster.canonical.confidence,
     patternScore: cluster.canonical.patternScore,
     features: cluster.canonical.features,
-    aliases: Array.from(cluster.aliases).map(a => a.fullName),
+    aliases: Array.from(cluster.aliases).map((a) => a.fullName),
     // Priority 1: use accumulated mentionCount from clustering
-    mentionCount: cluster.canonical.mentionCount ?? (1 + cluster.aliases.size)
+    mentionCount: cluster.canonical.mentionCount ?? 1 + cluster.aliases.size
   }))
 }
 
@@ -1540,7 +1687,7 @@ export async function processChapterMentions(text, docId, projectId) {
         charId = upsertCharacter(projectId, canonical)
         seenCanonical[canonical] = charId
 
-        if (!existingChars.find(c => c.full_name === canonical)) {
+        if (!existingChars.find((c) => c.full_name === canonical)) {
           existingChars.push({ id: charId, full_name: canonical })
         }
       }

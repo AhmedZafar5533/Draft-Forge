@@ -25,17 +25,12 @@ export default function AIStoryBibleTab() {
   const currentProject = useProjectStore((state) => state.currentProject)
   const projectPath = currentProject?.path || ''
 
-  const {
-    storyBible,
-    storyBibleChangeLog,
-    isBibleLoading,
-    fetchStoryBible,
-    updateStoryBible
-  } = useAIStore()
+  const { storyBible, storyBibleChangeLog, isBibleLoading, fetchStoryBible, updateStoryBible } =
+    useAIStore()
 
   // Tabs: 'metadata', 'characters', 'world', 'plot', 'changelog'
   const [activeSection, setActiveSection] = useState('metadata')
-  
+
   // Local state copy of the bible for editing
   const [editedBible, setEditedBible] = useState(null)
   const [isDirty, setIsDirty] = useState(false)
@@ -76,7 +71,7 @@ export default function AIStoryBibleTab() {
   const updateField = (path, value) => {
     if (!editedBible) return
     const newBible = JSON.parse(JSON.stringify(editedBible))
-    
+
     // Resolve nested path (e.g. ['metadata', 'title'])
     let current = newBible
     for (let i = 0; i < path.length - 1; i++) {
@@ -84,7 +79,7 @@ export default function AIStoryBibleTab() {
       current = current[path[i]]
     }
     current[path[path.length - 1]] = value
-    
+
     setEditedBible(newBible)
     setIsDirty(true)
   }
@@ -131,7 +126,15 @@ export default function AIStoryBibleTab() {
           onClick={() => {
             // Initialize empty story bible structure
             const initial = {
-              metadata: { title: currentProject?.name || '', genre: '', tone: '', themes: [], pov_style: '', narrative_tense: '', target_audience: '' },
+              metadata: {
+                title: currentProject?.name || '',
+                genre: '',
+                tone: '',
+                themes: [],
+                pov_style: '',
+                narrative_tense: '',
+                target_audience: ''
+              },
               world: { setting: '', factions: [], lore: [] },
               characters: [],
               plot: { premise: '', acts: [], chapter_log: [], open_threads: [] },
@@ -150,7 +153,6 @@ export default function AIStoryBibleTab() {
 
   return (
     <div className="flex-1 flex flex-col h-full bg-[var(--color-notion-bg)] text-[var(--color-notion-text)] overflow-hidden font-sans">
-      
       {/* ── Header Bar ── */}
       <header className="flex-shrink-0 flex items-center justify-between px-6 py-4 border-b border-[var(--color-notion-border)] bg-[var(--color-notion-bg)]">
         <div className="flex items-center gap-3">
@@ -177,17 +179,14 @@ export default function AIStoryBibleTab() {
             disabled={!isDirty || isSaving}
             className={`
               flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold shadow-sm transition-all duration-200
-              ${isDirty
-                ? 'bg-indigo-600 hover:bg-indigo-500 text-white hover:shadow'
-                : 'bg-stone-100 dark:bg-stone-800 text-stone-400 dark:text-stone-600 cursor-not-allowed'
+              ${
+                isDirty
+                  ? 'bg-indigo-600 hover:bg-indigo-500 text-white hover:shadow'
+                  : 'bg-stone-100 dark:bg-stone-800 text-stone-400 dark:text-stone-600 cursor-not-allowed'
               }
             `}
           >
-            {isSaving ? (
-              <RefreshCw size={13} className="animate-spin" />
-            ) : (
-              <Save size={13} />
-            )}
+            {isSaving ? <RefreshCw size={13} className="animate-spin" /> : <Save size={13} />}
             Save Changes
           </button>
         </div>
@@ -195,7 +194,6 @@ export default function AIStoryBibleTab() {
 
       {/* ── Main Layout ── */}
       <div className="flex-1 flex min-h-0">
-        
         {/* Navigation Sidebar */}
         <aside className="w-48 flex-shrink-0 border-r border-[var(--color-notion-border)] bg-[var(--color-notion-sidebar)] flex flex-col justify-between py-4">
           <nav className="flex flex-col gap-1 px-2.5">
@@ -235,7 +233,7 @@ export default function AIStoryBibleTab() {
               Changelog
             </button>
           </nav>
-          
+
           <div className="px-4 text-[10px] text-stone-400 dark:text-stone-600 leading-tight">
             Story Bible values are used directly as system prompts for consistency checking.
           </div>
@@ -244,7 +242,12 @@ export default function AIStoryBibleTab() {
         {/* Content Pane */}
         <main className="flex-1 overflow-y-auto p-8 max-w-4xl mx-auto w-full">
           {activeSection === 'metadata' && (
-            <MetadataTab editedBible={editedBible} updateField={updateField} handleAddTag={handleAddTag} handleRemoveTag={handleRemoveTag} />
+            <MetadataTab
+              editedBible={editedBible}
+              updateField={updateField}
+              handleAddTag={handleAddTag}
+              handleRemoveTag={handleRemoveTag}
+            />
           )}
           {activeSection === 'characters' && (
             <CharactersTab
@@ -257,14 +260,22 @@ export default function AIStoryBibleTab() {
             />
           )}
           {activeSection === 'world' && (
-            <WorldTab editedBible={editedBible} updateField={updateField} handleAddTag={handleAddTag} handleRemoveTag={handleRemoveTag} />
+            <WorldTab
+              editedBible={editedBible}
+              updateField={updateField}
+              handleAddTag={handleAddTag}
+              handleRemoveTag={handleRemoveTag}
+            />
           )}
           {activeSection === 'plot' && (
-            <PlotTab editedBible={editedBible} updateField={updateField} handleAddTag={handleAddTag} handleRemoveTag={handleRemoveTag} />
+            <PlotTab
+              editedBible={editedBible}
+              updateField={updateField}
+              handleAddTag={handleAddTag}
+              handleRemoveTag={handleRemoveTag}
+            />
           )}
-          {activeSection === 'changelog' && (
-            <ChangelogTab changeLog={storyBibleChangeLog} />
-          )}
+          {activeSection === 'changelog' && <ChangelogTab changeLog={storyBibleChangeLog} />}
         </main>
       </div>
     </div>
@@ -276,7 +287,7 @@ export default function AIStoryBibleTab() {
    ───────────────────────────────────────────────────────────────────────────── */
 
 // ── Tag Input Utility ──
-const TagInput = ({ label, tags = [], onAdd, onRemove, placeholder = "Add item..." }) => {
+const TagInput = ({ label, tags = [], onAdd, onRemove, placeholder = 'Add item...' }) => {
   const [val, setVal] = useState('')
   const handleKeyDown = (e) => {
     if (e.key === 'Enter') {
@@ -289,10 +300,15 @@ const TagInput = ({ label, tags = [], onAdd, onRemove, placeholder = "Add item..
   }
   return (
     <div className="flex flex-col gap-1.5">
-      <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">{label}</label>
+      <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">
+        {label}
+      </label>
       <div className="flex flex-wrap gap-1.5 p-2 rounded-lg border border-[var(--color-notion-border)] bg-[var(--color-notion-surface, var(--color-notion-bg))]">
         {tags.map((tag, idx) => (
-          <span key={idx} className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 text-xs font-semibold select-none">
+          <span
+            key={idx}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 text-xs font-semibold select-none"
+          >
             {tag}
             <button onClick={() => onRemove(idx)} className="hover:text-red-500 p-px rounded">
               <X size={10} />
@@ -321,12 +337,16 @@ const MetadataTab = ({ editedBible, updateField, handleAddTag, handleRemoveTag }
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-200">
       <div>
         <h2 className="text-base font-bold mb-1">Metadata & Style</h2>
-        <p className="text-xs text-[var(--color-notion-text-dim)]">Configure the core parameters and style guidelines for the project.</p>
+        <p className="text-xs text-[var(--color-notion-text-dim)]">
+          Configure the core parameters and style guidelines for the project.
+        </p>
       </div>
 
       <div className="grid grid-cols-2 gap-4">
         <div className="flex flex-col gap-1.5">
-          <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">Story Title</label>
+          <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">
+            Story Title
+          </label>
           <input
             type="text"
             value={meta.title || ''}
@@ -335,7 +355,9 @@ const MetadataTab = ({ editedBible, updateField, handleAddTag, handleRemoveTag }
           />
         </div>
         <div className="flex flex-col gap-1.5">
-          <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">Genre</label>
+          <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">
+            Genre
+          </label>
           <input
             type="text"
             value={meta.genre || ''}
@@ -348,7 +370,9 @@ const MetadataTab = ({ editedBible, updateField, handleAddTag, handleRemoveTag }
 
       <div className="grid grid-cols-3 gap-4">
         <div className="flex flex-col gap-1.5">
-          <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">POV Style</label>
+          <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">
+            POV Style
+          </label>
           <select
             value={meta.pov_style || ''}
             onChange={(e) => updateField(['metadata', 'pov_style'], e.target.value)}
@@ -362,7 +386,9 @@ const MetadataTab = ({ editedBible, updateField, handleAddTag, handleRemoveTag }
           </select>
         </div>
         <div className="flex flex-col gap-1.5">
-          <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">Narrative Tense</label>
+          <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">
+            Narrative Tense
+          </label>
           <select
             value={meta.narrative_tense || ''}
             onChange={(e) => updateField(['metadata', 'narrative_tense'], e.target.value)}
@@ -375,7 +401,9 @@ const MetadataTab = ({ editedBible, updateField, handleAddTag, handleRemoveTag }
           </select>
         </div>
         <div className="flex flex-col gap-1.5">
-          <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">Target Audience</label>
+          <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">
+            Target Audience
+          </label>
           <input
             type="text"
             value={meta.target_audience || ''}
@@ -387,7 +415,9 @@ const MetadataTab = ({ editedBible, updateField, handleAddTag, handleRemoveTag }
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">Narrative Tone & Atmosphere</label>
+        <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">
+          Narrative Tone & Atmosphere
+        </label>
         <textarea
           value={meta.tone || ''}
           onChange={(e) => updateField(['metadata', 'tone'], e.target.value)}
@@ -409,7 +439,9 @@ const MetadataTab = ({ editedBible, updateField, handleAddTag, handleRemoveTag }
         <h3 className="text-sm font-bold mb-3">Writing Style & Guidelines</h3>
         <div className="space-y-4">
           <div className="flex flex-col gap-1.5">
-            <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">Author Style Notes</label>
+            <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">
+              Author Style Notes
+            </label>
             <textarea
               value={style.author_notes || ''}
               onChange={(e) => updateField(['style_guide', 'author_notes'], e.target.value)}
@@ -418,7 +450,7 @@ const MetadataTab = ({ editedBible, updateField, handleAddTag, handleRemoveTag }
               className="px-3 py-2.5 rounded-lg border border-[var(--color-notion-border)] bg-transparent text-xs focus:ring-1 focus:ring-indigo-500/25 outline-none resize-y"
             />
           </div>
-          
+
           <div className="grid grid-cols-2 gap-4">
             <TagInput
               label="Recurring Motifs"
@@ -442,7 +474,14 @@ const MetadataTab = ({ editedBible, updateField, handleAddTag, handleRemoveTag }
 }
 
 // ── 👥 Characters Tab ──
-const CharactersTab = ({ editedBible, updateField, handleAddTag, handleRemoveTag, selectedIndex, setSelectedIndex }) => {
+const CharactersTab = ({
+  editedBible,
+  updateField,
+  handleAddTag,
+  handleRemoveTag,
+  selectedIndex,
+  setSelectedIndex
+}) => {
   const chars = editedBible.characters || []
   const activeChar = chars[selectedIndex]
 
@@ -471,11 +510,12 @@ const CharactersTab = ({ editedBible, updateField, handleAddTag, handleRemoveTag
 
   return (
     <div className="flex gap-6 h-[65vh] animate-in fade-in slide-in-from-bottom-2 duration-200">
-      
       {/* Left List Pane */}
       <div className="w-56 flex-shrink-0 flex flex-col border border-[var(--color-notion-border)] rounded-xl bg-[var(--color-notion-sidebar)] overflow-hidden">
         <div className="p-3 border-b border-[var(--color-notion-border)] flex items-center justify-between">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">Characters</span>
+          <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">
+            Characters
+          </span>
           <button
             onClick={handleAddCharacter}
             className="p-1 rounded-md text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 transition-colors"
@@ -491,9 +531,10 @@ const CharactersTab = ({ editedBible, updateField, handleAddTag, handleRemoveTag
               onClick={() => setSelectedIndex(idx)}
               className={`
                 w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition-all duration-150 text-left group
-                ${idx === selectedIndex
-                  ? 'bg-indigo-50 dark:bg-indigo-950/20 text-indigo-600 dark:text-indigo-400'
-                  : 'text-[var(--color-notion-text-dim)] hover:bg-stone-50 dark:hover:bg-stone-850/40'
+                ${
+                  idx === selectedIndex
+                    ? 'bg-indigo-50 dark:bg-indigo-950/20 text-indigo-600 dark:text-indigo-400'
+                    : 'text-[var(--color-notion-text-dim)] hover:bg-stone-50 dark:hover:bg-stone-850/40'
                 }
               `}
             >
@@ -520,20 +561,28 @@ const CharactersTab = ({ editedBible, updateField, handleAddTag, handleRemoveTag
           <>
             <div className="grid grid-cols-2 gap-4">
               <div className="flex flex-col gap-1.5">
-                <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">Name</label>
+                <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">
+                  Name
+                </label>
                 <input
                   type="text"
                   value={activeChar.name || ''}
-                  onChange={(e) => updateField(['characters', selectedIndex, 'name'], e.target.value)}
+                  onChange={(e) =>
+                    updateField(['characters', selectedIndex, 'name'], e.target.value)
+                  }
                   className="px-3 py-2 rounded-lg border border-[var(--color-notion-border)] bg-transparent text-xs focus:ring-1 focus:ring-indigo-500/25 outline-none font-medium"
                 />
               </div>
               <div className="flex flex-col gap-1.5">
-                <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">Age / Bio details</label>
+                <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">
+                  Age / Bio details
+                </label>
                 <input
                   type="text"
                   value={activeChar.age || ''}
-                  onChange={(e) => updateField(['characters', selectedIndex, 'age'], e.target.value)}
+                  onChange={(e) =>
+                    updateField(['characters', selectedIndex, 'age'], e.target.value)
+                  }
                   placeholder="e.g. 18, Immortal"
                   className="px-3 py-2 rounded-lg border border-[var(--color-notion-border)] bg-transparent text-xs focus:ring-1 focus:ring-indigo-500/25 outline-none"
                 />
@@ -541,11 +590,15 @@ const CharactersTab = ({ editedBible, updateField, handleAddTag, handleRemoveTag
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">Key Item / Association</label>
+              <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">
+                Key Item / Association
+              </label>
               <input
                 type="text"
                 value={activeChar.key_item || ''}
-                onChange={(e) => updateField(['characters', selectedIndex, 'key_item'], e.target.value)}
+                onChange={(e) =>
+                  updateField(['characters', selectedIndex, 'key_item'], e.target.value)
+                }
                 placeholder="e.g. A broken compass pointing to unmapped lands"
                 className="px-3 py-2 rounded-lg border border-[var(--color-notion-border)] bg-transparent text-xs focus:ring-1 focus:ring-indigo-500/25 outline-none"
               />
@@ -560,10 +613,14 @@ const CharactersTab = ({ editedBible, updateField, handleAddTag, handleRemoveTag
             />
 
             <div className="flex flex-col gap-1.5">
-              <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">Backstory & Motivations</label>
+              <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">
+                Backstory & Motivations
+              </label>
               <textarea
                 value={activeChar.backstory || ''}
-                onChange={(e) => updateField(['characters', selectedIndex, 'backstory'], e.target.value)}
+                onChange={(e) =>
+                  updateField(['characters', selectedIndex, 'backstory'], e.target.value)
+                }
                 placeholder="Detailed character arc, motivations, origin details..."
                 rows={4}
                 className="px-3 py-2.5 rounded-lg border border-[var(--color-notion-border)] bg-transparent text-xs focus:ring-1 focus:ring-indigo-500/25 outline-none resize-y"
@@ -577,7 +634,6 @@ const CharactersTab = ({ editedBible, updateField, handleAddTag, handleRemoveTag
           </div>
         )}
       </div>
-
     </div>
   )
 }
@@ -590,11 +646,15 @@ const WorldTab = ({ editedBible, updateField, handleAddTag, handleRemoveTag }) =
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-200">
       <div>
         <h2 className="text-base font-bold mb-1">World & Setting</h2>
-        <p className="text-xs text-[var(--color-notion-text-dim)]">Detail your world setting, factions, and rules of nature.</p>
+        <p className="text-xs text-[var(--color-notion-text-dim)]">
+          Detail your world setting, factions, and rules of nature.
+        </p>
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">Core Setting & Lore Outline</label>
+        <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">
+          Core Setting & Lore Outline
+        </label>
         <textarea
           value={world.setting || ''}
           onChange={(e) => updateField(['world', 'setting'], e.target.value)}
@@ -631,11 +691,15 @@ const PlotTab = ({ editedBible, updateField, handleAddTag, handleRemoveTag }) =>
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-200">
       <div>
         <h2 className="text-base font-bold mb-1">Plot & Narrative Structure</h2>
-        <p className="text-xs text-[var(--color-notion-text-dim)]">Set down the premise, main narrative arc, and consequences/open threads.</p>
+        <p className="text-xs text-[var(--color-notion-text-dim)]">
+          Set down the premise, main narrative arc, and consequences/open threads.
+        </p>
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">Premise</label>
+        <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">
+          Premise
+        </label>
         <textarea
           value={plot.premise || ''}
           onChange={(e) => updateField(['plot', 'premise'], e.target.value)}
@@ -656,9 +720,17 @@ const PlotTab = ({ editedBible, updateField, handleAddTag, handleRemoveTag }) =>
       <div className="border-t border-[var(--color-notion-border)] pt-5">
         <h3 className="text-sm font-bold mb-3">Acts & Narrative Chapters</h3>
         <div className="flex flex-col gap-1.5">
-          <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">Act Breakdowns</label>
+          <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">
+            Act Breakdowns
+          </label>
           <textarea
-            value={typeof plot.acts === 'string' ? plot.acts : (plot.acts ? JSON.stringify(plot.acts, null, 2) : '')}
+            value={
+              typeof plot.acts === 'string'
+                ? plot.acts
+                : plot.acts
+                  ? JSON.stringify(plot.acts, null, 2)
+                  : ''
+            }
             onChange={(e) => updateField(['plot', 'acts'], e.target.value)}
             placeholder="Outline your Act 1, Act 2, and Act 3 structures..."
             rows={5}
@@ -676,7 +748,9 @@ const ChangelogTab = ({ changeLog = [] }) => {
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-200">
       <div>
         <h2 className="text-base font-bold mb-1">Changelog History</h2>
-        <p className="text-xs text-[var(--color-notion-text-dim)]">Audit trail of changes made to the Story Bible.</p>
+        <p className="text-xs text-[var(--color-notion-text-dim)]">
+          Audit trail of changes made to the Story Bible.
+        </p>
       </div>
 
       <div className="relative border-l-2 border-stone-200 dark:border-stone-850 ml-3 pl-6 space-y-6 py-2">
@@ -691,7 +765,9 @@ const ChangelogTab = ({ changeLog = [] }) => {
           const removingCount = removing.length
           const dateStr = entry.applied_at
             ? new Date(entry.applied_at).toLocaleString()
-            : (entry.timestamp ? new Date(entry.timestamp).toLocaleString() : 'Recent')
+            : entry.timestamp
+              ? new Date(entry.timestamp).toLocaleString()
+              : 'Recent'
 
           return (
             <div key={idx} className="relative">
@@ -725,7 +801,9 @@ const ChangelogTab = ({ changeLog = [] }) => {
                     </span>
                   )}
                   {addingCount === 0 && modifyingCount === 0 && removingCount === 0 && (
-                    <span className="text-stone-400 dark:text-stone-600 italic">No structural changes</span>
+                    <span className="text-stone-400 dark:text-stone-600 italic">
+                      No structural changes
+                    </span>
                   )}
                 </div>
 
@@ -743,7 +821,13 @@ const ChangelogTab = ({ changeLog = [] }) => {
                       <div key={i} className="flex gap-1 items-start">
                         <span className="text-blue-500 font-bold shrink-0">~</span>
                         <span className="italic shrink-0">{item.field}</span>
-                        <span>: <span className="line-through text-stone-400">{String(item.previous)}</span> ➔ {String(item.updated)}</span>
+                        <span>
+                          :{' '}
+                          <span className="line-through text-stone-400">
+                            {String(item.previous)}
+                          </span>{' '}
+                          ➔ {String(item.updated)}
+                        </span>
                       </div>
                     ))}
                     {removing.map((item, i) => (

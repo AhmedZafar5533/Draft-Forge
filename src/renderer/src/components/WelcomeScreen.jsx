@@ -67,12 +67,14 @@ const ActionCard = ({ icon: Icon, title, subtitle, onClick, disabled, color, chi
       }}
     >
       <div className="flex flex-col items-center gap-2.5 text-center">
-        <div className={`
+        <div
+          className={`
           w-10 h-10 rounded-lg
           flex items-center justify-center
           ${c.iconBg} ${c.hoverIconBg}
           transition-colors duration-200
-        `}>
+        `}
+        >
           <Icon size={19} strokeWidth={1.8} className={c.iconColor} />
         </div>
         <div>
@@ -107,22 +109,24 @@ const ProjectRow = ({ project, onClick, onRemove, formatDate }) => {
         group/row
       "
       style={{ color: 'var(--color-notion-text)' }}
-      onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--color-notion-hover)' }}
-      onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent' }}
+      onMouseEnter={(e) => {
+        e.currentTarget.style.background = 'var(--color-notion-hover)'
+      }}
+      onMouseLeave={(e) => {
+        e.currentTarget.style.background = 'transparent'
+      }}
     >
       {/* Icon */}
-      <div className="
+      <div
+        className="
         w-8 h-8 rounded-lg
         flex items-center justify-center flex-shrink-0
         bg-blue-50/80 dark:bg-blue-500/8
         group-hover/row:bg-blue-100/80 dark:group-hover/row:bg-blue-500/12
         transition-colors duration-150
-      ">
-        <BookOpen
-          size={14}
-          strokeWidth={1.8}
-          className="text-blue-500/70 dark:text-blue-400/60"
-        />
+      "
+      >
+        <BookOpen size={14} strokeWidth={1.8} className="text-blue-500/70 dark:text-blue-400/60" />
       </div>
 
       {/* Info */}
@@ -329,11 +333,16 @@ const WelcomeScreen = () => {
               src={Logo}
               alt="Zen Writer"
               className="w-16 h-16 relative z-10 drop-shadow-lg"
-              style={{ filter: 'drop-shadow(0 4px 12px color-mix(in srgb, var(--color-notion-accent) 20%, transparent))' }}
+              style={{
+                filter:
+                  'drop-shadow(0 4px 12px color-mix(in srgb, var(--color-notion-accent) 20%, transparent))'
+              }}
             />
             <div
               className="absolute inset-0 rounded-full scale-[2] blur-xl"
-              style={{ background: 'color-mix(in srgb, var(--color-notion-accent) 10%, transparent)' }}
+              style={{
+                background: 'color-mix(in srgb, var(--color-notion-accent) 10%, transparent)'
+              }}
             />
           </div>
 
@@ -343,10 +352,7 @@ const WelcomeScreen = () => {
           >
             Zen Writer
           </h1>
-          <p
-            className="text-[13px]"
-            style={{ color: 'var(--color-notion-text-dim)' }}
-          >
+          <p className="text-[13px]" style={{ color: 'var(--color-notion-text-dim)' }}>
             Your distraction-free writing sanctuary
           </p>
         </div>
@@ -408,8 +414,13 @@ const WelcomeScreen = () => {
             {/* Progress bar overlay for Scrivener if active */}
             {scrivImporting && (
               <div className="absolute inset-0 bg-emerald-500/5 dark:bg-emerald-400/5 backdrop-blur-[1px] flex items-end">
-                <div className="w-full h-[3px] bg-emerald-500 dark:bg-emerald-400 transition-all duration-300"
-                  style={{ width: scrivProgress ? `${Math.round((scrivProgress.current / scrivProgress.total) * 100)}%` : '100%' }}
+                <div
+                  className="w-full h-[3px] bg-emerald-500 dark:bg-emerald-400 transition-all duration-300"
+                  style={{
+                    width: scrivProgress
+                      ? `${Math.round((scrivProgress.current / scrivProgress.total) * 100)}%`
+                      : '100%'
+                  }}
                 />
               </div>
             )}
@@ -440,15 +451,18 @@ const WelcomeScreen = () => {
                 shadow-2xl shadow-black/8 dark:shadow-black/30
                 overflow-hidden
                 transition-all duration-200
-                ${isClosingModal
-                  ? 'opacity-0 scale-[0.97] translate-y-1'
-                  : 'opacity-100 scale-100 translate-y-0'
+                ${
+                  isClosingModal
+                    ? 'opacity-0 scale-[0.97] translate-y-1'
+                    : 'opacity-100 scale-100 translate-y-0'
                 }
               `}
               style={{
                 background: 'var(--color-notion-bg)',
                 borderColor: 'var(--color-notion-border)',
-                animation: !isClosingModal ? 'modalIn 200ms cubic-bezier(0.16, 1, 0.3, 1)' : undefined
+                animation: !isClosingModal
+                  ? 'modalIn 200ms cubic-bezier(0.16, 1, 0.3, 1)'
+                  : undefined
               }}
             >
               {/* Header */}
@@ -457,10 +471,12 @@ const WelcomeScreen = () => {
                 style={{ borderBottom: '1px solid var(--color-notion-border)' }}
               >
                 <div className="flex items-center gap-2.5">
-                  <div className="
+                  <div
+                    className="
                     w-7 h-7 rounded-lg flex items-center justify-center
                     bg-blue-50 dark:bg-blue-900/20
-                  ">
+                  "
+                  >
                     <Plus size={14} strokeWidth={2} className="text-blue-500 dark:text-blue-400" />
                   </div>
                   <div>
@@ -586,28 +602,44 @@ const WelcomeScreen = () => {
                 shadow-2xl shadow-black/8 dark:shadow-black/30
                 overflow-hidden
                 transition-all duration-200
-                ${isClosingImportOptions
-                  ? 'opacity-0 scale-[0.97] translate-y-1'
-                  : 'opacity-100 scale-100 translate-y-0'
+                ${
+                  isClosingImportOptions
+                    ? 'opacity-0 scale-[0.97] translate-y-1'
+                    : 'opacity-100 scale-100 translate-y-0'
                 }
               `}
               style={{
                 background: 'var(--color-notion-bg)',
                 borderColor: 'var(--color-notion-border)',
-                animation: !isClosingImportOptions ? 'modalIn 200ms cubic-bezier(0.16, 1, 0.3, 1)' : undefined
+                animation: !isClosingImportOptions
+                  ? 'modalIn 200ms cubic-bezier(0.16, 1, 0.3, 1)'
+                  : undefined
               }}
             >
               {/* Header */}
-              <div className="px-5 py-4" style={{ borderBottom: '1px solid var(--color-notion-border)' }}>
+              <div
+                className="px-5 py-4"
+                style={{ borderBottom: '1px solid var(--color-notion-border)' }}
+              >
                 <div className="flex items-center gap-2.5">
                   <div className="w-7 h-7 rounded-lg flex items-center justify-center bg-emerald-50 dark:bg-emerald-900/20">
-                    <Download size={14} strokeWidth={2} className="text-emerald-500 dark:text-emerald-400" />
+                    <Download
+                      size={14}
+                      strokeWidth={2}
+                      className="text-emerald-500 dark:text-emerald-400"
+                    />
                   </div>
                   <div>
-                    <h3 className="text-[14px] font-semibold leading-tight" style={{ color: 'var(--color-notion-text)' }}>
+                    <h3
+                      className="text-[14px] font-semibold leading-tight"
+                      style={{ color: 'var(--color-notion-text)' }}
+                    >
                       Import Project
                     </h3>
-                    <p className="text-[10.5px] mt-0.5" style={{ color: 'var(--color-notion-text-dim)' }}>
+                    <p
+                      className="text-[10.5px] mt-0.5"
+                      style={{ color: 'var(--color-notion-text-dim)' }}
+                    >
                       Select your import source
                     </p>
                   </div>
@@ -633,8 +665,15 @@ const WelcomeScreen = () => {
                     <Download size={20} className="text-emerald-600 dark:text-emerald-400" />
                   </div>
                   <div className="text-center">
-                    <div className="text-[13px] font-semibold" style={{ color: 'var(--color-notion-text)' }}>Google Drive</div>
-                    <div className="text-[10px]" style={{ color: 'var(--color-notion-text-dim)' }}>Download from cloud</div>
+                    <div
+                      className="text-[13px] font-semibold"
+                      style={{ color: 'var(--color-notion-text)' }}
+                    >
+                      Google Drive
+                    </div>
+                    <div className="text-[10px]" style={{ color: 'var(--color-notion-text-dim)' }}>
+                      Download from cloud
+                    </div>
                   </div>
                 </button>
 
@@ -655,20 +694,33 @@ const WelcomeScreen = () => {
                 >
                   <div className="w-10 h-10 rounded-full bg-violet-50 dark:bg-violet-500/10 flex items-center justify-center group-hover:scale-110 transition-transform">
                     {scrivImporting ? (
-                      <Loader2 size={20} className="text-violet-600 dark:text-violet-400 animate-spin" />
+                      <Loader2
+                        size={20}
+                        className="text-violet-600 dark:text-violet-400 animate-spin"
+                      />
                     ) : (
                       <FileText size={20} className="text-violet-600 dark:text-violet-400" />
                     )}
                   </div>
                   <div className="text-center">
-                    <div className="text-[13px] font-semibold" style={{ color: 'var(--color-notion-text)' }}>Scrivener</div>
-                    <div className="text-[10px]" style={{ color: 'var(--color-notion-text-dim)' }}>Import .scriv file</div>
+                    <div
+                      className="text-[13px] font-semibold"
+                      style={{ color: 'var(--color-notion-text)' }}
+                    >
+                      Scrivener
+                    </div>
+                    <div className="text-[10px]" style={{ color: 'var(--color-notion-text-dim)' }}>
+                      Import .scriv file
+                    </div>
                   </div>
                 </button>
               </div>
 
               {/* Footer */}
-              <div className="px-5 py-3 flex justify-end" style={{ borderTop: '1px solid var(--color-notion-border)' }}>
+              <div
+                className="px-5 py-3 flex justify-end"
+                style={{ borderTop: '1px solid var(--color-notion-border)' }}
+              >
                 <button
                   onClick={closeImportOptions}
                   className="px-3.5 py-1.5 rounded-md text-[12px] font-medium hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
@@ -695,11 +747,7 @@ const WelcomeScreen = () => {
             style={{ borderBottom: '1px solid var(--color-notion-border)' }}
           >
             <div className="flex items-center gap-2">
-              <Clock
-                size={12}
-                strokeWidth={2}
-                className="text-stone-300 dark:text-stone-600"
-              />
+              <Clock size={12} strokeWidth={2} className="text-stone-300 dark:text-stone-600" />
               <span
                 className="text-[11px] font-semibold uppercase tracking-[0.06em]"
                 style={{ color: 'var(--color-notion-text-dim)', opacity: 0.55 }}
@@ -708,12 +756,14 @@ const WelcomeScreen = () => {
               </span>
             </div>
             {recentProjects.length > 0 && (
-              <span className="
+              <span
+                className="
                 text-[10px] font-bold tabular-nums
                 px-1.5 py-[1px] rounded-md
                 bg-stone-100 dark:bg-stone-800
                 text-stone-400 dark:text-stone-500
-              ">
+              "
+              >
                 {recentProjects.length}
               </span>
             )}
@@ -735,7 +785,8 @@ const WelcomeScreen = () => {
             </div>
           ) : recentProjects.length === 0 ? (
             <div className="py-12 flex flex-col items-center justify-center">
-              <div className="
+              <div
+                className="
                 w-12 h-12 rounded-xl mb-3
                 flex items-center justify-center
                 border
@@ -771,7 +822,10 @@ const WelcomeScreen = () => {
                   key={project.path}
                   style={
                     idx < recentProjects.length - 1
-                      ? { borderBottom: '1px solid color-mix(in srgb, var(--color-notion-border) 40%, transparent)' }
+                      ? {
+                          borderBottom:
+                            '1px solid color-mix(in srgb, var(--color-notion-border) 40%, transparent)'
+                        }
                       : {}
                   }
                 >

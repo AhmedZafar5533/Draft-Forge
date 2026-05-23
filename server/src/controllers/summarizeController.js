@@ -1,4 +1,4 @@
-'use strict';
+'use strict'
 
 /**
  * summarizeController.js
@@ -10,27 +10,26 @@
  * Response: { summary: "..." }
  */
 
-const { generateSummary } = require('../services/summarizer');
+const { generateSummary } = require('../services/summarizer')
 
 class SummarizeController {
   async handleSummarize(req, res) {
     try {
-      const { turns = [], currentSummary = '' } = req.body;
+      const { turns = [], currentSummary = '' } = req.body
 
       if (!Array.isArray(turns) || turns.length === 0) {
-        return res.json({ summary: currentSummary });
+        return res.json({ summary: currentSummary })
       }
 
-      const summary = await generateSummary(turns, currentSummary);
-      console.log(`[Summarize] Generated summary (${summary.length} chars)`);
+      const summary = await generateSummary(turns, currentSummary)
+      console.log(`[Summarize] Generated summary (${summary.length} chars)`)
 
-      return res.json({ summary });
-
+      return res.json({ summary })
     } catch (error) {
-      console.error('[SummarizeController] Error:', error);
-      return res.status(500).json({ error: 'Failed to generate summary' });
+      console.error('[SummarizeController] Error:', error)
+      return res.status(500).json({ error: 'Failed to generate summary' })
     }
   }
 }
 
-module.exports = new SummarizeController();
+module.exports = new SummarizeController()
