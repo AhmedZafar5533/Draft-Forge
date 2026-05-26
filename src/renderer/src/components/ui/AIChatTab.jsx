@@ -16,8 +16,7 @@ import {
   X,
   PenLine,
   Mic,
-  ArrowUp,
-  Zap
+  ArrowUp
 } from 'lucide-react'
 import { useStore } from '../../store/store'
 import { useAIStore } from '../../store/aiStore'
@@ -129,8 +128,82 @@ const CHAT_MODE_MAP = {
   brainstormer: { id: 'brainstormer', label: 'Brainstormer', icon: Sparkles },
   'character-drafting': { id: 'character-drafting', label: 'Character', icon: User },
   editor: { id: 'editor', label: 'Editor', icon: PenLine },
-  critique: { id: 'critique', label: 'Critique', icon: MessageSquare },
-  'consistency-checker': { id: 'consistency-checker', label: 'Checker', icon: Zap }
+  critique: { id: 'critique', label: 'Critique', icon: MessageSquare }
+}
+
+/* ─── Consistency Check Progress Component ──────────────────────── */
+const ConsistencyCheckProgress = ({ msg }) => {
+  const [expandedChapterId, setExpandedChapterId] = useState(null)
+
+  return (
+    <div className="w-full bg-[var(--surface-2)] border border-[var(--border)] rounded-xl p-5 space-y-4 my-2 msg-enter">
+      <div className="flex items-center gap-2.5">
+        <div className="w-8 h-8 rounded-lg bg-indigo-500/10 text-indigo-500 flex items-center justify-center">
+          <Sparkles size={16} />
+        </div>
+        <div>
+          <h4 className="text-xs font-semibold text-[var(--text)]">Consistency Checker</h4>
+          <p className="text-[10px] text-[var(--muted)]">Extracting data across chapters</p>
+        </div>
+      </div>
+
+      <div className="relative border-l-2 border-[var(--border)] ml-4 pl-4 space-y-4 py-1">
+        {msg.chapters && msg.chapters.map((ch, idx) => {
+          const isPending = ch.status === 'pending'
+          const isProcessing = ch.status === 'processing'
+          const isDone = ch.status === 'done'
+          const isError = ch.status === 'error'
+
+          let statusColor = 'bg-stone-200 dark:bg-stone-800'
+          if (isProcessing) statusColor = 'bg-indigo-500 animate-pulse animate-duration-1000'
+          if (isDone) statusColor = 'bg-emerald-500'
+          if (isError) statusColor = 'bg-rose-500'
+
+          return (
+            <div key={ch.id} className="relative">
+              {/* Step indicator dot */}
+              <div className={`absolute -left-[21px] top-[3px] w-2 h-2 rounded-full ${statusColor} ring-4 ring-[var(--surface-1)]`} />
+
+              <div className="flex flex-col">
+                <div className="flex items-center justify-between">
+                  <span className={`text-[12px] font-medium ${isDone ? 'text-[var(--text)]' : isError ? 'text-rose-500' : isProcessing ? 'text-indigo-500 font-semibold' : 'text-[var(--muted)]'}`}>
+                    Step {idx + 1}: {ch.name}
+                  </span>
+                  <span className={`text-[10.5px] font-mono ${isError ? 'text-rose-500 font-semibold' : 'text-[var(--muted)]'}`}>
+                    {isDone ? 'Done' : isError ? 'Error' : isProcessing ? 'In progress…' : 'Queued'}
+                  </span>
+                </div>
+
+                {isProcessing && (
+                  <p className="text-[11px] text-[var(--muted)] mt-1 animate-pulse">
+                    Analyzing characters, settings, and continuity details…
+                  </p>
+                )}
+
+                {(isDone || isError) && ch.result && (
+                  <div className="mt-2">
+                    <button
+                      onClick={() => setExpandedChapterId(expandedChapterId === ch.id ? null : ch.id)}
+                      className={`text-[10.5px] font-semibold flex items-center gap-1 cursor-pointer ${isError ? 'text-rose-500 hover:text-rose-600' : 'text-indigo-500 hover:text-indigo-600'}`}
+                    >
+                      {expandedChapterId === ch.id ? 'Hide extracted details' : 'Show extracted details'}
+                      <ChevronDown size={11} className={`transition-transform ${expandedChapterId === ch.id ? 'rotate-180' : ''}`} />
+                    </button>
+
+                    {expandedChapterId === ch.id && (
+                      <div className="mt-2 p-3.5 bg-[var(--surface-1)] border border-[var(--border)] rounded-lg text-xs leading-relaxed max-h-[300px] overflow-y-auto chat-scrollbar prose dark:prose-invert">
+                        <pre className={`whitespace-pre-wrap font-sans text-[11px] leading-relaxed ${isError ? 'text-rose-500' : 'text-[var(--text)]'}`}>{ch.result}</pre>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
 }
 
 /* ─── Main Component ─────────────────────────────────────────────── */
@@ -161,6 +234,9 @@ const AIChatTab = () => {
   const [hasText, setHasText] = useState(false)
   const [showPinPopover, setShowPinPopover] = useState(false)
   const [pinnedText, setPinnedText] = useState('')
+  const [showConsistencyPrompt, setShowConsistencyPrompt] = useState(false)
+  const [showChapterSelector, setShowChapterSelector] = useState(false)
+  const [selectedChapterIds, setSelectedChapterIds] = useState(new Set())
 
   // Uncontrolled textarea — avoids re-render on every keystroke
   const inputRef = useRef('')
@@ -337,6 +413,172 @@ const AIChatTab = () => {
     (item) => item.type === 'file' && item.id !== 'ai-chat'
   )
 
+  const handleConsistencyCheckerClick = useCallback(() => {
+    if (activeSession && activeSession.messages.length > 0) {
+      setShowConsistencyPrompt(true)
+    } else {
+      setShowChapterSelector(true)
+    }
+  }, [activeSession])
+
+  const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api'
+
+  const startConsistencyCheck = useCallback(async () => {
+    let chatIdToUse = activeChatId
+    if (activeChatId === 'new') {
+      chatIdToUse = initNewChatSession()
+    }
+
+    const currentSession = useAIStore.getState().chatSessions[chatIdToUse]
+    const projectId = currentSession?.project_id || ''
+
+    const selectedFiles = projectFiles.filter((f) => selectedChapterIds.has(f.id))
+    const messageId = Date.now()
+
+    const initialCheckMessage = {
+      id: messageId,
+      role: 'assistant',
+      type: 'consistency_check',
+      chapters: selectedFiles.map((f) => ({
+        id: f.id,
+        name: f.name,
+        status: 'pending',
+        result: ''
+      })),
+      timestamp: Date.now()
+    }
+
+    addChatMessage(initialCheckMessage, chatIdToUse)
+    setShowChapterSelector(false)
+    setSelectedChapterIds(new Set())
+
+    const runSequentialExtraction = async () => {
+      let currentChapters = [...initialCheckMessage.chapters]
+      let hasError = false
+      let finalReport = null
+
+      for (let i = 0; i < currentChapters.length; i++) {
+        const ch = currentChapters[i]
+
+        // 1. Set status to processing
+        currentChapters = currentChapters.map((c, idx) =>
+          idx === i ? { ...c, status: 'processing' } : c
+        )
+        useAIStore.getState().updateChatMessageCustom(
+          messageId,
+          { chapters: currentChapters },
+          chatIdToUse
+        )
+
+        // 2. Read chapter contents, retrieve local consistency files, and hit backend
+        let resultText = ''
+        let isSuccess = false
+        try {
+          if (!window.api?.consistency) {
+            throw new Error('Local consistency storage API is not loaded. Please restart the desktop application to load the updated native modules.')
+          }
+
+          const fileData = await window.api.file.read(ch.id)
+          const plainText = extractPlainText(fileData.content)
+
+          // a. Wipe the directory if we are starting a fresh check
+          if (i === 0) {
+            await window.api.consistency.wipe(projectId)
+          }
+
+          // b. Read the current consistency state from local files
+          const localState = await window.api.consistency.readState(projectId)
+
+          // c. Send local consistency state in the payload to the stateless backend
+          const response = await fetch(`${API_URL}/consistency/extract`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              chapterIndex: i,
+              chapterName: ch.name,
+              chapterContent: plainText,
+              isFirst: i === 0,
+              isLast: i === currentChapters.length - 1,
+              masterFile: localState.masterFile,
+              entityLedger: localState.entityLedger,
+              contradictionsLog: localState.contradictionsLog
+            })
+          })
+
+          if (response.ok) {
+            const data = await response.json()
+            resultText = data.result
+            isSuccess = true
+
+            // d. Save updated state back to local files
+            await window.api.consistency.writeState(projectId, {
+              masterFile: data.masterFile,
+              entityLedger: data.entityLedger,
+              contradictionsLog: data.contradictionsLog
+            })
+
+            // e. Save individual chapter extraction/delta file locally
+            const filename = (i === 0)
+              ? `ch_${String(i + 1).padStart(2, '0')}_extraction.json`
+              : `ch_${String(i + 1).padStart(2, '0')}_delta.json`
+            await window.api.consistency.writeExtraction(projectId, filename, resultText)
+
+            // f. Write final report locally if returned
+            if (data.report) {
+              finalReport = data.report
+              await window.api.consistency.writeReport(projectId, finalReport)
+            }
+          } else {
+            resultText = 'Failed to extract consistency data: Server returned error status.'
+            hasError = true
+          }
+        } catch (err) {
+          console.error('[Consistency] Error extracting ' + ch.name, err)
+          resultText = 'Failed to extract consistency data: ' + err.message
+          hasError = true
+        }
+
+        // 3. Set status and store result
+        currentChapters = currentChapters.map((c, idx) =>
+          idx === i ? { ...c, status: isSuccess ? 'done' : 'error', result: resultText } : c
+        )
+        useAIStore.getState().updateChatMessageCustom(
+          messageId,
+          { chapters: currentChapters },
+          chatIdToUse
+        )
+      }
+
+      // 4. Log a final completion system message
+      const finalSummary = hasError
+        ? `Consistency Check finished with some errors for chapters: ${selectedFiles.map((f) => f.name).join(', ')}. Expand the red steps above to view the errors.`
+        : `Consistency Check finished successfully for chapters: ${selectedFiles.map((f) => f.name).join(', ')}. You can expand each chapter step above to view the extracted continuity details.`
+      addChatMessage(
+        {
+          id: Date.now(),
+          role: 'system',
+          content: finalSummary,
+          timestamp: Date.now()
+        },
+        chatIdToUse
+      )
+
+      if (finalReport) {
+        addChatMessage(
+          {
+            id: Date.now() + 10,
+            role: 'assistant',
+            content: finalReport,
+            timestamp: Date.now() + 10
+          },
+          chatIdToUse
+        )
+      }
+    }
+
+    runSequentialExtraction()
+  }, [activeChatId, projectFiles, selectedChapterIds, initNewChatSession, addChatMessage])
+
   return (
     <>
       {/* ── CSS Variables ── */}
@@ -395,6 +637,17 @@ const AIChatTab = () => {
                 New conversation
               </button>
             </Tooltip>
+
+            <button
+              onClick={handleConsistencyCheckerClick}
+              className="w-full flex items-center gap-2 px-3 py-1.5 rounded-lg border border-indigo-500/20 bg-indigo-500/5 hover:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 text-xs font-medium transition-all group cursor-pointer"
+            >
+              <Sparkles
+                size={13}
+                className="text-indigo-500 group-hover:animate-pulse"
+              />
+              Consistency Checker
+            </button>
 
             <div className="relative">
               <Search
@@ -478,15 +731,24 @@ const AIChatTab = () => {
             <div ref={messagesContainerRef} className="h-full overflow-y-auto chat-scrollbar">
               {!isWelcome && (
                 <div className="max-w-3xl mx-auto px-6 py-8 flex flex-col gap-6">
-                  {activeSession.messages.map((msg, idx) => (
-                    <div key={msg.id || idx}>
-                      <StreamingBubble
-                        msg={msg}
-                        isGenerating={isGenerating && idx === activeSession.messages.length - 1}
-                        sessionId={activeChatId}
-                      />
-                    </div>
-                  ))}
+                  {activeSession.messages.map((msg, idx) => {
+                    if (msg.type === 'consistency_check') {
+                      return (
+                        <div key={msg.id || idx} className="msg-enter">
+                          <ConsistencyCheckProgress msg={msg} />
+                        </div>
+                      )
+                    }
+                    return (
+                      <div key={msg.id || idx}>
+                        <StreamingBubble
+                          msg={msg}
+                          isGenerating={isGenerating && idx === activeSession.messages.length - 1}
+                          sessionId={activeChatId}
+                        />
+                      </div>
+                    )
+                  })}
                   <div ref={messagesEndRef} />
                 </div>
               )}
@@ -813,6 +1075,112 @@ const AIChatTab = () => {
 
         {/* ── Bible Diff Modal (commit confirmation) ── */}
         {pendingBibleDiff && <BibleDiffModal sessionId={activeChatId} />}
+
+        {/* ── Consistency Checker Alert Prompt (requires new chat) ── */}
+        {showConsistencyPrompt && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-center p-6 bg-black/40 backdrop-blur-sm">
+            <div className="w-full max-w-sm bg-[var(--surface-1)] border border-[var(--border-strong)] rounded-2xl p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-150">
+              <h3 className="text-sm font-semibold text-[var(--text)]">New Chat Required</h3>
+              <p className="text-xs text-[var(--muted)] leading-relaxed">
+                Consistency checking runs sequentially across selected chapters and logs results into a clean, dedicated conversation.
+              </p>
+              <div className="flex gap-2.5 pt-2">
+                <button
+                  onClick={() => setShowConsistencyPrompt(false)}
+                  className="flex-1 py-2 rounded-lg border border-[var(--border)] text-xs text-[var(--text)] hover:bg-[var(--surface-3)] transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => {
+                    setShowConsistencyPrompt(false)
+                    createNewChat()
+                    setShowChapterSelector(true)
+                  }}
+                  className="flex-1 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  Start New Chat
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── Consistency Checker Chapter Selection Modal ── */}
+        {showChapterSelector && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-center p-6 bg-black/40 backdrop-blur-sm" onClick={() => setShowChapterSelector(false)}>
+            <div className="w-full max-w-md bg-[var(--surface-1)] border border-[var(--border-strong)] rounded-2xl shadow-2xl flex flex-col max-h-[500px] animate-in fade-in zoom-in-95 duration-150" onClick={e => e.stopPropagation()}>
+              {/* Header */}
+              <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--border)] bg-[var(--surface-2)]">
+                <div className="flex items-center gap-2">
+                  <div className="w-5 h-5 rounded-md bg-indigo-500/10 flex items-center justify-center text-indigo-500">
+                    <Sparkles size={11} className="stroke-[2.5]" />
+                  </div>
+                  <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text)]">
+                    Select Chapters to Check
+                  </span>
+                </div>
+                <button
+                  onClick={() => setShowChapterSelector(false)}
+                  className="text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-3)] p-1 rounded-md transition-colors cursor-pointer"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+              
+              {/* Chapters list */}
+              <div className="p-4 overflow-y-auto chat-scrollbar flex-1 space-y-2">
+                {projectFiles.length === 0 ? (
+                  <div className="text-center py-12 text-[var(--muted)]">
+                    <File size={28} className="mx-auto mb-2 opacity-30" />
+                    <p className="text-xs font-medium">No chapters available</p>
+                    <p className="text-[10px] mt-0.5">Add narrative documents to your binder first</p>
+                  </div>
+                ) : (
+                  projectFiles.map((file) => {
+                    const checked = selectedChapterIds.has(file.id)
+                    return (
+                      <label key={file.id} className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-[var(--surface-3)] cursor-pointer transition-all border border-[var(--border)] bg-[var(--surface-2)]/30 active:scale-[0.99]">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => {
+                            const next = new Set(selectedChapterIds)
+                            if (next.has(file.id)) next.delete(file.id)
+                            else next.add(file.id)
+                            setSelectedChapterIds(next)
+                          }}
+                          className="rounded border-[var(--border)] text-indigo-600 focus:ring-indigo-500 cursor-pointer w-4 h-4"
+                        />
+                        <div className="flex flex-col min-w-0 flex-1">
+                          <span className="text-[12.5px] font-medium text-[var(--text)] truncate">{file.name}</span>
+                          <span className="text-[9.5px] text-[var(--muted)] truncate mt-0.5">Narrative Chapter</span>
+                        </div>
+                      </label>
+                    )
+                  })
+                )}
+              </div>
+              
+              {/* Footer */}
+              <div className="px-5 py-3 border-t border-[var(--border)] flex justify-end gap-2 bg-[var(--surface-2)]">
+                <button
+                  onClick={() => setShowChapterSelector(false)}
+                  className="px-4 py-2 rounded-lg border border-[var(--border)] text-xs text-[var(--text)] hover:bg-[var(--surface-3)] transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={startConsistencyCheck}
+                  disabled={selectedChapterIds.size === 0}
+                  className="px-5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold transition-all cursor-pointer"
+                >
+                  Run Consistency Check
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* ── Contradiction warning banner ── */}
         {contradictionWarnings.length > 0 && (

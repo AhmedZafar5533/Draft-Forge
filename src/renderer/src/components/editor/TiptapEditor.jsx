@@ -388,6 +388,9 @@ const TiptapEditor = ({
           const currentSessionWords = useStore.getState().sessionWordCount
           setSessionWordCount(Math.max(0, currentSessionWords + delta))
 
+          const currentFileSessionWords = useStore.getState().fileSessionWords?.[fileId] || 0
+          useStore.getState().setFileSessionWords(fileId, Math.max(0, currentFileSessionWords + delta))
+
           if (delta < 0) {
             const currentSessionDeleted = useStore.getState().sessionDeletedWords || 0
             setSessionDeletedWords(currentSessionDeleted + Math.abs(delta))
@@ -407,6 +410,7 @@ const TiptapEditor = ({
       }
       lastWordCountRef.current = words
       setWordCount(words)
+      useStore.getState().setFileWordCount(fileId, words)
     },
     [editor, fileId, setWordCount, setSessionWordCount, setSessionDeletedWords]
   )

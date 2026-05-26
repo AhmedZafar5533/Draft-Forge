@@ -200,6 +200,9 @@ const FileItemContent = React.memo(
     const isFolder = item.type === 'folder'
     const canHaveChildren = !isNote
 
+    const wordCount = useStore(useCallback((state) => state.fileWordCounts?.[item.id] || 0, [item.id]))
+    const sessionWords = useStore(useCallback((state) => state.fileSessionWords?.[item.id] || 0, [item.id]))
+
     const handleToggleClick = (e) => {
       e.stopPropagation()
       onToggle && onToggle(item.id)
@@ -237,10 +240,9 @@ const FileItemContent = React.memo(
           cursor-pointer text-[13px]
           transition-all duration-150 ease-out
           rounded-md group/item select-none
-          ${
-            isSelected
-              ? 'bg-blue-50/80 dark:bg-blue-900/20 font-medium'
-              : 'hover:bg-stone-50 dark:hover:bg-stone-800/40'
+          ${isSelected
+            ? 'bg-blue-50/80 dark:bg-blue-900/20 font-medium'
+            : 'hover:bg-stone-50 dark:hover:bg-stone-800/40'
           }
           ${className || ''}
         `}
@@ -305,6 +307,24 @@ const FileItemContent = React.memo(
         >
           {item.name}
         </span>
+
+        {/* Word count badge for files */}
+        {isFile && (
+          <span
+            className={`
+              text-[10px] font-mono mr-2 flex-shrink-0 transition-opacity duration-150 ml-auto
+              ${isSelected ? 'opacity-85 font-medium' : 'opacity-40 group-hover/item:opacity-0'}
+            `}
+            style={{ color: 'var(--color-notion-text-dim)' }}
+          >
+            {wordCount > 0 ? wordCount.toLocaleString() : '0'}
+            {sessionWords > 0 && (
+              <span className="text-emerald-500 dark:text-emerald-400 font-semibold ml-1">
+                +{sessionWords}
+              </span>
+            )}
+          </span>
+        )}
 
         {/* Note priority mini-label (visible on hover or selection) */}
         {isNote && item.priority && (
@@ -551,10 +571,9 @@ const ConnectedProjectRoot = ({
           cursor-pointer rounded-md
           transition-all duration-150
           group/root
-          ${
-            isOver
-              ? 'bg-blue-50 dark:bg-blue-900/30 ring-1 ring-inset ring-blue-400/40'
-              : 'hover:bg-stone-50 dark:hover:bg-stone-800/40'
+          ${isOver
+            ? 'bg-blue-50 dark:bg-blue-900/30 ring-1 ring-inset ring-blue-400/40'
+            : 'hover:bg-stone-50 dark:hover:bg-stone-800/40'
           }
         `}
       >
@@ -718,7 +737,20 @@ const DragPreview = ({ id }) => {
 
 /* ─── Binder Footer ────────────────────────────────────────────── */
 const BinderFooter = React.memo(() => {
-  const { wordCount, sessionWordCount, sessionDeletedWords, syncStatus, isAuth } = useStore()
+  const { sessionDeletedWords, syncStatus, isAuth } = useStore()
+  const selectedItemId = useStore((state) => state.selectedItemId)
+  const items = useStore((state) => state.items || {})
+  const activeTabId = useStore((state) => state.activeTabId)
+  const fileWordCounts = useStore((state) => state.fileWordCounts || {})
+  const fileSessionWords = useStore((state) => state.fileSessionWords || {})
+
+  const selectedItem = items[selectedItemId]
+  const isSelectedFile = selectedItem?.type === 'file'
+  const targetFileId = isSelectedFile ? selectedItemId : activeTabId
+  const targetFile = items[targetFileId]
+  const displayWords = targetFileId ? (fileWordCounts[targetFileId] || 0) : 0
+  const displaySessionWords = targetFileId ? (fileSessionWords[targetFileId] || 0) : 0
+
   const [isOnline, setIsOnline] = useState(navigator.onLine)
 
   useEffect(() => {
@@ -743,23 +775,23 @@ const BinderFooter = React.memo(() => {
       {/* Word Counts */}
       <div className="flex flex-col gap-0.5 mb-2.5">
         <div className="flex items-center justify-between">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400 dark:text-stone-500">
-            Total Words
+          <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400 dark:text-stone-500 truncate max-w-[70%]">
+            {targetFile ? `Words (${targetFile.name})` : 'Total Words'}
           </span>
           <span
             className="text-[13px] font-mono font-medium"
             style={{ color: 'var(--color-notion-text)' }}
           >
-            {wordCount.toLocaleString()}
+            {displayWords.toLocaleString()}
           </span>
         </div>
-        {sessionWordCount > 0 && (
+        {displaySessionWords > 0 && (
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-500/80">
               Session
             </span>
             <span className="text-[12px] font-mono font-medium text-emerald-600 dark:text-emerald-500">
-              +{sessionWordCount.toLocaleString()}
+              +{displaySessionWords.toLocaleString()}
             </span>
           </div>
         )}
@@ -849,6 +881,33 @@ const Binder = () => {
   const selectedItemId = useStore((state) => state.selectedItemId)
 
   const hasRoot = useStore((state) => !!state.items['root'])
+
+  const items = useStore((state) => state.items)
+  const setFileWordCounts = useStore((state) => state.setFileWordCounts)
+
+  const fileIds = useMemo(() => {
+    return Object.values(items)
+      .filter((item) => item?.type === 'file')
+      .map((item) => item.id)
+  }, [items])
+
+  useEffect(() => {
+    if (window.api?.file?.getStats && fileIds.length > 0) {
+      window.api.file
+        .getStats(fileIds)
+        .then((result) => {
+          const stats = Array.isArray(result) ? result : result?.stats || []
+          if (Array.isArray(stats)) {
+            const counts = {}
+            stats.forEach((s) => {
+              counts[s.id] = s.wordCount || 0
+            })
+            setFileWordCounts(counts)
+          }
+        })
+        .catch((err) => console.error('[Binder] Error fetching stats:', err))
+    }
+  }, [fileIds, setFileWordCounts])
 
   const itemsRef = useRef({})
   React.useEffect(() => {
@@ -1144,10 +1203,9 @@ const Binder = () => {
             <div
               className={`
                 w-[3px] h-8 rounded-full transition-all duration-200
-                ${
-                  isResizing
-                    ? 'bg-blue-500/60 scale-y-100'
-                    : 'bg-transparent group-hover/resize:bg-blue-400/40 scale-y-75 group-hover/resize:scale-y-100'
+                ${isResizing
+                  ? 'bg-blue-500/60 scale-y-100'
+                  : 'bg-transparent group-hover/resize:bg-blue-400/40 scale-y-75 group-hover/resize:scale-y-100'
                 }
               `}
             />

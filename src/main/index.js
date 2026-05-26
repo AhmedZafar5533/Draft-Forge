@@ -24,7 +24,7 @@ import * as fileManager from './services/fileManager.js'
 import { startWatcher, stopWatcher } from './services/watcherService.js'
 import snapshotManager from './services/snapshotManager.js'
 import { exportFilesToDocx } from './services/docxService.js'
-import { writeFileSync } from 'fs'
+import { writeFileSync, existsSync, rmSync, mkdirSync, readFileSync } from 'fs'
 import nspell from 'nspell'
 import dictionary from 'dictionary-en-us'
 import SyncManager from './services/SyncManager.js'
@@ -32,6 +32,15 @@ import { importScrivenerProject } from './services/scrivenerImporter.js'
 import { saveSessionState, getSessionState } from './sessionStore.js'
 import { recordDailyStats, incrementSessionCount, getWritingStats } from './writingStatsStore.js'
 import { processChapterMentions } from './services/characterExtractor.js'
+
+// Electron Main Process Error Guardrails
+process.on('uncaughtException', (err) => {
+  console.error('[Main Process Uncaught Exception]:', err.stack || err)
+})
+
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('[Main Process Unhandled Rejection]: at:', promise, 'reason:', reason)
+})
 
 // Store current project path in memory
 let currentProjectPath = null
@@ -294,7 +303,14 @@ function registerIPCHandlers() {
     } catch (e) {
       // Ignore
     }
-    ipcMain.handle(channel, handler)
+    ipcMain.handle(channel, async (event, ...args) => {
+      try {
+        return await handler(event, ...args)
+      } catch (err) {
+        console.error(`[Main Process IPC Error] Error in handler for channel "${channel}":`, err.stack || err)
+        throw err
+      }
+    })
   }
 
   // ============================================
@@ -835,8 +851,8 @@ function registerIPCHandlers() {
     return saveChatSession(session)
   })
 
-  safeHandle('chat:getSessions', async () => {
-    return getChatSessions()
+  safeHandle('chat:getSessions', async (event, { projectId } = {}) => {
+    return getChatSessions(projectId)
   })
 
   safeHandle('chat:deleteSession', async (event, { sessionId }) => {
@@ -849,6 +865,74 @@ function registerIPCHandlers() {
 
   safeHandle('chat:getSnapshots', async (event, { sessionId }) => {
     return getSnapshots(sessionId)
+  })
+
+  // Consistency File Handlers
+  safeHandle('consistency:wipe', async (event, { projectId }) => {
+    const dir = join(projectId, '.consistency')
+    if (existsSync(dir)) {
+      rmSync(dir, { recursive: true, force: true })
+    }
+    return { success: true }
+  })
+
+  safeHandle('consistency:readState', async (event, { projectId }) => {
+    const dir = join(projectId, '.consistency')
+    const masterFilePath = join(dir, 'master_file.json')
+    const ledgerPath = join(dir, 'entity_ledger.json')
+    const contradictionsPath = join(dir, 'contradictions_log.json')
+
+    let masterFile = {}
+    let entityLedger = {}
+    let contradictionsLog = []
+
+    if (existsSync(masterFilePath)) {
+      try { masterFile = JSON.parse(readFileSync(masterFilePath, 'utf-8')) } catch (e) { console.error(e) }
+    }
+    if (existsSync(ledgerPath)) {
+      try { entityLedger = JSON.parse(readFileSync(ledgerPath, 'utf-8')) } catch (e) { console.error(e) }
+    }
+    if (existsSync(contradictionsPath)) {
+      try { contradictionsLog = JSON.parse(readFileSync(contradictionsPath, 'utf-8')) } catch (e) { console.error(e) }
+    }
+
+    return { masterFile, entityLedger, contradictionsLog }
+  })
+
+  safeHandle('consistency:writeState', async (event, { projectId, state }) => {
+    const dir = join(projectId, '.consistency')
+    if (!existsSync(dir)) {
+      mkdirSync(dir, { recursive: true })
+    }
+    const { masterFile, entityLedger, contradictionsLog } = state
+    if (masterFile) {
+      writeFileSync(join(dir, 'master_file.json'), JSON.stringify(masterFile, null, 2), 'utf-8')
+    }
+    if (entityLedger) {
+      writeFileSync(join(dir, 'entity_ledger.json'), JSON.stringify(entityLedger, null, 2), 'utf-8')
+    }
+    if (contradictionsLog) {
+      writeFileSync(join(dir, 'contradictions_log.json'), JSON.stringify(contradictionsLog, null, 2), 'utf-8')
+    }
+    return { success: true }
+  })
+
+  safeHandle('consistency:writeExtraction', async (event, { projectId, filename, content }) => {
+    const dir = join(projectId, '.consistency', 'extractions')
+    if (!existsSync(dir)) {
+      mkdirSync(dir, { recursive: true })
+    }
+    writeFileSync(join(dir, filename), content, 'utf-8')
+    return { success: true }
+  })
+
+  safeHandle('consistency:writeReport', async (event, { projectId, report }) => {
+    const dir = join(projectId, '.consistency')
+    if (!existsSync(dir)) {
+      mkdirSync(dir, { recursive: true })
+    }
+    writeFileSync(join(dir, 'consistency_report.md'), report, 'utf-8')
+    return { success: true }
   })
 
   // Export Handler

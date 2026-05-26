@@ -131,11 +131,24 @@ export const initDatabase = async () => {
         session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
         role TEXT NOT NULL,
         content TEXT NOT NULL,
-        timestamp INTEGER NOT NULL
+        timestamp INTEGER NOT NULL,
+        type TEXT,
+        custom_data TEXT
       )
     `)
 
     db.run(`CREATE INDEX IF NOT EXISTS idx_chat_session ON chat_messages(session_id)`)
+
+    // Migrate existing databases: Add type and custom_data columns if they don't exist
+    try {
+      db.run('ALTER TABLE chat_messages ADD COLUMN type TEXT')
+      console.log('[Database] Migrated chat_messages table: added type column')
+    } catch (e) {}
+
+    try {
+      db.run('ALTER TABLE chat_messages ADD COLUMN custom_data TEXT')
+      console.log('[Database] Migrated chat_messages table: added custom_data column')
+    } catch (e) {}
 
     // Enable foreign keys
     db.run(`PRAGMA foreign_keys = ON;`)
@@ -394,9 +407,22 @@ export const saveChatSession = (session) => {
 
     db.run('BEGIN')
     for (const msg of session.messages) {
+      const type = msg.type || null
+      // Extract custom fields (all except standard ones: id, role, content, timestamp, type, isStreaming, reasoning)
+      const { id: _id, role: _role, content: _content, timestamp: _timestamp, type: _type, isStreaming: _isStreaming, reasoning: _reasoning, ...custom } = msg
+      const customDataStr = Object.keys(custom).length > 0 ? JSON.stringify(custom) : null
+
       db.run(`
-        INSERT INTO chat_messages (id, session_id, role, content, timestamp)
-        VALUES ('${msg.id}', '${session.id}', '${msg.role}', '${msg.content.replace(/'/g, "''")}', ${msg.timestamp})
+        INSERT INTO chat_messages (id, session_id, role, content, timestamp, type, custom_data)
+        VALUES (
+          '${msg.id}', 
+          '${session.id}', 
+          '${msg.role}', 
+          '${(msg.content || '').replace(/'/g, "''")}', 
+          ${msg.timestamp},
+          ${type ? `'${type}'` : 'NULL'},
+          ${customDataStr ? `'${customDataStr.replace(/'/g, "''")}'` : 'NULL'}
+        )
       `)
     }
     db.run('COMMIT')
@@ -413,16 +439,23 @@ export const saveChatSession = (session) => {
   }
 }
 
-export const getChatSessions = () => {
+export const getChatSessions = (projectId) => {
   if (!db) {
     console.error('[Database] Cannot get chats: DB not initialized')
     return {}
   }
   try {
-    console.log('[Database] Fetching all chat sessions...')
-    const result = db.exec(
-      `SELECT id, title, project_id, summary, message_history, turn_count, last_active_at FROM chat_sessions ORDER BY updated_at DESC`
-    )
+    const hasProjectFilter = typeof projectId === 'string' && projectId.trim() !== ''
+    if (hasProjectFilter) {
+      console.log(`[Database] Fetching chat sessions for project: ${projectId}`)
+    } else {
+      console.log('[Database] Fetching all chat sessions...')
+    }
+    const query = hasProjectFilter
+      ? `SELECT id, title, project_id, summary, message_history, turn_count, last_active_at FROM chat_sessions WHERE project_id = '${projectId.replace(/'/g, "''")}' ORDER BY updated_at DESC`
+      : `SELECT id, title, project_id, summary, message_history, turn_count, last_active_at FROM chat_sessions ORDER BY updated_at DESC`
+
+    const result = db.exec(query)
     if (!result.length) {
       console.log('[Database] No chat sessions found in DB.')
       return {}
@@ -431,15 +464,27 @@ export const getChatSessions = () => {
     const sessions = {}
     for (const [id, title, project_id, summary, message_history, turn_count, last_active_at] of result[0].values) {
       const msgResult = db.exec(
-        `SELECT id, role, content, timestamp FROM chat_messages WHERE session_id = '${id}' ORDER BY timestamp ASC`
+        `SELECT id, role, content, timestamp, type, custom_data FROM chat_messages WHERE session_id = '${id}' ORDER BY timestamp ASC`
       )
       const messages = msgResult.length
-        ? msgResult[0].values.map(([mid, role, content, timestamp]) => ({
-            id: mid,
-            role,
-            content,
-            timestamp
-          }))
+        ? msgResult[0].values.map(([mid, role, content, timestamp, type, custom_data]) => {
+            const msgObj = {
+              id: mid,
+              role,
+              content,
+              timestamp
+            }
+            if (type) msgObj.type = type
+            if (custom_data) {
+              try {
+                const parsedCustom = JSON.parse(custom_data)
+                Object.assign(msgObj, parsedCustom)
+              } catch (e) {
+                console.error('[Database] Failed to parse custom_data for message:', mid, e)
+              }
+            }
+            return msgObj
+          })
         : []
 
       let messageHistory = []

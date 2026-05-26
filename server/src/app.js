@@ -16,4 +16,10 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 // Routes
 app.use('/api', chatRoutes);
 
+// Global Error Handling Middleware
+app.use((err, req, res, next) => {
+  console.error('[Express Global Error Handler]:', err.stack || err);
+  res.status(500).json({ error: 'Internal Server Error: ' + err.message });
+});
+
 module.exports = app;

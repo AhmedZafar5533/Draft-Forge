@@ -64,8 +64,14 @@ export const useAIStore = create((set, get) => ({
     ]
 
     let newTitle = session.title
-    if (session.title === 'New Conversation' && message.role === 'user') {
-      newTitle = message.content.slice(0, 30) + (message.content.length > 30 ? '...' : '')
+    if (session.title === 'New Conversation') {
+      if (message.role === 'user' && typeof message.content === 'string') {
+        newTitle = message.content.slice(0, 30) + (message.content.length > 30 ? '...' : '')
+      } else if (message.type === 'consistency_check') {
+        const chapterNames = message.chapters?.map((c) => c.name).join(', ') || ''
+        const baseTitle = `Consistency: ${chapterNames}`
+        newTitle = baseTitle.slice(0, 30) + (baseTitle.length > 30 ? '...' : '')
+      }
     }
 
     const updatedSession = { ...session, messages: newMessages, title: newTitle }
@@ -111,9 +117,38 @@ export const useAIStore = create((set, get) => ({
     if (window.api?.chat) {
       if (saveTimeout) clearTimeout(saveTimeout)
       saveTimeout = setTimeout(() => {
-        window.api.chat
-          .saveSession(updatedSession)
-          .catch((err) => console.error('[aiStore] Async save error:', err))
+        const latestSession = get().chatSessions[sid]
+        if (latestSession) {
+          window.api.chat
+            .saveSession(latestSession)
+            .catch((err) => console.error('[aiStore] Async save error:', err))
+        }
+      }, 500)
+    }
+  },
+
+  updateChatMessageCustom: (messageId, updates, sessionId = null) => {
+    const sid = sessionId || get().activeChatId
+    const session = get().chatSessions[sid]
+    if (!session) return
+
+    const newMessages = session.messages.map((msg) =>
+      msg.id === messageId ? { ...msg, ...updates } : msg
+    )
+
+    const updatedSession = { ...session, messages: newMessages }
+
+    set((state) => ({ chatSessions: { ...state.chatSessions, [sid]: updatedSession } }))
+
+    if (window.api?.chat) {
+      if (saveTimeout) clearTimeout(saveTimeout)
+      saveTimeout = setTimeout(() => {
+        const latestSession = get().chatSessions[sid]
+        if (latestSession) {
+          window.api.chat
+            .saveSession(latestSession)
+            .catch((err) => console.error('[aiStore] Async save error:', err))
+        }
       }, 500)
     }
   },
@@ -135,7 +170,8 @@ export const useAIStore = create((set, get) => ({
       messageHistory: [],
       turnCount: 0,
       lastActiveAt: 0,
-      isReturningSession: true
+      // New sessions have no history — not a returning session
+      isReturningSession: false
     }
 
     set((state) => ({
@@ -164,25 +200,40 @@ export const useAIStore = create((set, get) => ({
   },
 
   loadChatSessions: async () => {
+    const currentProject = useProjectStore.getState().currentProject
+    const projectPath = currentProject?.path || ''
+    if (!projectPath) {
+      set({ chatSessions: {}, activeChatId: 'new' })
+      return
+    }
+
     if (window.api?.chat) {
-      const sessions = await window.api.chat.getSessions()
+      const sessions = await window.api.chat.getSessions(projectPath)
+      const hydrated = {}
       if (sessions && Object.keys(sessions).length > 0) {
-        // Hydrate legacy sessions with memory fields if missing
-        const hydrated = {}
+        // Hydrate legacy sessions with memory fields if missing.
+        // isReturningSession is now computed dynamically at send-time, but we
+        // pre-compute it here so the UI can show an appropriate initial state.
         for (const [id, s] of Object.entries(sessions)) {
           const now = Date.now()
           const lastActiveAt = s.lastActiveAt || 0
-          const isReturningSession = lastActiveAt === 0 || now - lastActiveAt > 30 * 60 * 1000
+          // 35-minute idle threshold — matches send-time check in sendMessage
+          const idleExpired = lastActiveAt === 0 || now - lastActiveAt > 35 * 60 * 1000
+          // Only sessions with existing turns can be "returning"
+          const isReturningSession = (s.turnCount || 0) > 0 && idleExpired
           hydrated[id] = {
             messageHistory: [],
             turnCount: 0,
             lastActiveAt: 0,
             ...s,
-            isReturningSession: s.turnCount > 0 ? isReturningSession : true
+            isReturningSession
           }
         }
-        set({ chatSessions: hydrated, activeChatId: Object.keys(hydrated)[0] })
       }
+      set({
+        chatSessions: hydrated,
+        activeChatId: Object.keys(hydrated).length > 0 ? Object.keys(hydrated)[0] : 'new'
+      })
     }
   },
 
@@ -317,13 +368,27 @@ export const useAIStore = create((set, get) => ({
     try {
       const freshSession = get().chatSessions[sessionId] || session
 
+      // ── Compute isReturningSession dynamically at send-time ──────────────────
+      // This is more reliable than the stored flag, which could be stale if the
+      // app has been open for a long time without the session being reloaded.
+      const now = Date.now()
+      const lastActiveAt = freshSession.lastActiveAt || 0
+      const sessionTurnCount = freshSession.turnCount || 0
+      // A session is "returning" only if it has prior turns AND the KV cache
+      // window (35 min) has expired since the last message was sent.
+      const isReturningSession =
+        sessionTurnCount > 0 && (lastActiveAt === 0 || now - lastActiveAt > 35 * 60 * 1000)
+
       let snapshots = []
       let latestSnapshot = null
 
       if (window.api?.chat) {
         const allSnapshots = await window.api.chat.getSnapshots(sessionId)
         if (allSnapshots && allSnapshots.length > 0) {
-          if (freshSession.isReturningSession) {
+          // Only send the full snapshot list when we need the resume context.
+          // On subsequent turns in an active session the resumeContext pair is
+          // already baked into messageHistory so we don't need to re-send.
+          if (isReturningSession) {
             snapshots = allSnapshots
           }
           latestSnapshot = allSnapshots[allSnapshots.length - 1].snapshot
@@ -339,7 +404,7 @@ export const useAIStore = create((set, get) => ({
           project_id: freshSession.project_id || '',
           messageHistory: freshSession.messageHistory || [],
           turnCount: freshSession.turnCount || 0,
-          isReturningSession: freshSession.isReturningSession || false,
+          isReturningSession,
           snapshots,
           latestSnapshot,
           pinnedContext: freshSession.pinnedContext || '',
@@ -518,8 +583,10 @@ export const useAIStore = create((set, get) => ({
           await window.api.chat.saveSession(finalSession)
         }
 
-        // Trigger background snapshot generation if turnCount > 15 and turnCount % 5 === 0
-        if (newTurnCount > 15 && newTurnCount % 5 === 0) {
+        // Trigger background snapshot generation starting at turn 15, every 5 turns.
+        // We snapshot the OLDER turns (e.g. turns 1-5 at turn 15, turns 6-10 at turn 20)
+        // so the most recent ~10 turns always remain raw in the context window.
+        if (newTurnCount >= 15 && newTurnCount % 5 === 0) {
           get()._generateBackgroundSnapshot(sessionId, newTurnCount)
         }
       }
@@ -545,13 +612,25 @@ export const useAIStore = create((set, get) => ({
   },
 
   // ── Background Snapshot Generation ──────────────────────────────────────
+  /**
+   * Snapshot the OLDER turns, not the most recent ones.
+   *
+   * Trigger pattern (called from sendMessage after each turn):
+   *   - At turn 15: snapshot turns  1-5  (index 0 in chunk series)
+   *   - At turn 20: snapshot turns  6-10 (index 1)
+   *   - At turn 25: snapshot turns 11-15 (index 2)
+   *   … and so on every 5 turns from there.
+   *
+   * This keeps the most recent ~10 turns raw in the context window and
+   * compresses only the history that is well past the LLM's rolling window.
+   */
   _generateBackgroundSnapshot: async (sessionId, turnCount) => {
     const session = get().chatSessions[sessionId]
     if (!session) return
 
     const messageHistory = session.messageHistory || []
 
-    // Pair user/assistant messages into turns
+    // Pair user/assistant messages into turns (each pair = one turn)
     const turns = []
     for (let i = 0; i < messageHistory.length; i += 2) {
       const userMsg = messageHistory[i]
@@ -564,20 +643,35 @@ export const useAIStore = create((set, get) => ({
       }
     }
 
-    const last5Turns = turns.slice(-5)
-    const startTurn = turnCount - 4
-    const endTurn = turnCount
-    const chunkIndex = (turnCount - 15) / 5
+    // Which 5-turn block to snapshot:
+    //   endTurn   = turnCount - 10  (leave the last 10 turns raw)
+    //   startTurn = endTurn - 4     (5-turn block)
+    // At turn 15: endTurn=5, startTurn=1  → turns.slice(0, 5)
+    // At turn 20: endTurn=10, startTurn=6 → turns.slice(5, 10)
+    const endTurn = turnCount - 10
+    const startTurn = endTurn - 4
+    const chunkIndex = startTurn / 5 // 0-based: chunk 0 = turns 1-5, chunk 1 = turns 6-10 …
+
+    // Safety: we need at least endTurn turns available
+    if (turns.length < endTurn) {
+      console.warn(
+        `[aiStore] Not enough turns for snapshot (have ${turns.length}, need ${endTurn}). Skipping.`
+      )
+      return
+    }
+
+    // 0-indexed slice: turns 1-5 → indices 0..4 → slice(0, 5)
+    const slicedTurns = turns.slice(startTurn - 1, endTurn)
 
     try {
       console.log(
-        `[aiStore] Generating background snapshot for session ${sessionId}, turns ${startTurn}-${endTurn}...`
+        `[aiStore] Generating background snapshot for session ${sessionId}, turns ${startTurn}-${endTurn} (chunk ${chunkIndex})...`
       )
       const response = await fetch(`${API_URL}/snapshot`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          turns: last5Turns,
+          turns: slicedTurns,
           startTurn,
           endTurn
         })
@@ -596,9 +690,9 @@ export const useAIStore = create((set, get) => ({
           snapshot
         )
         if (ok) {
-          console.log(`[aiStore] Successfully saved background snapshot chunk ${chunkIndex} to DB`)
+          console.log(`[aiStore] Saved snapshot chunk ${chunkIndex} (turns ${startTurn}-${endTurn}) to DB`)
         } else {
-          console.error(`[aiStore] Failed to save background snapshot chunk ${chunkIndex} to DB`)
+          console.error(`[aiStore] Failed to save snapshot chunk ${chunkIndex} to DB`)
         }
       }
     } catch (err) {

@@ -15,7 +15,6 @@
  *   editor             Style+chars  Memory+Summary   Last 6 turns
  *   writing_asst       Full bible   Memory+Summary   Last 8 turns
  *   critique           Full bible   Memory+Summary   Last 4 turns
- *   consistency-checker Full bible   Memory+Summary   Last 4 turns
  *   character-drafting  Chars only  Memory+Summary   Last 8 turns
  */
 
@@ -26,7 +25,6 @@ const MAX_RECENT_TURNS = {
   editor: 8,
   // writing_asst is consolidated into editor
   critique: 4,
-  'consistency-checker': 4,
   'character-drafting': 8
 }
 
@@ -478,20 +476,6 @@ const MODE_PROMPTS = {
     return parts.join('\n')
   },
 
-  'consistency-checker': (bibleText, sessionSummary, sessionMemoryText, pinnedContext) => {
-    const parts = [
-      `You are a continuity editor. Find inconsistencies between the story text and the established bible.`,
-      `Report each inconsistency as: [CHARACTER/LOCATION/PLOT] — Description — Source of conflict.`,
-      `If no inconsistencies are found, say so clearly.`,
-      `Do NOT invent inconsistencies. Be precise — cite specific bible facts vs text facts.`
-    ]
-    if (bibleText) parts.push(`\n${bibleText}`)
-    if (sessionMemoryText) parts.push(`\n${sessionMemoryText}`)
-    if (sessionSummary) parts.push(`\nCONVERSATION FLOW:\n${sessionSummary}`)
-    if (pinnedContext) parts.push(`\nPINNED INSTRUCTIONS:\n${pinnedContext}`)
-    return parts.join('\n')
-  },
-
   'character-drafting': (bibleText, sessionSummary, sessionMemoryText, pinnedContext) => {
     const parts = [
       `You are a character development specialist.`,
@@ -664,10 +648,6 @@ When the user asks you to edit, revise, or improve existing text:
 Evaluate: plot coherence, character consistency, pacing, prose quality, and thematic resonance.
 Be honest, specific, and constructive. Reference the story bible for consistency checks.
 Only comment on what is actually in the text — do not hallucinate issues that don't exist.`,
-  'consistency-checker': `You are a continuity editor. Find inconsistencies between the story text and the established bible.
-Report each inconsistency as: [CHARACTER/LOCATION/PLOT] — Description — Source of conflict.
-If no inconsistencies are found, say so clearly.
-Do NOT invent inconsistencies. Be precise — cite specific bible facts vs text facts.`,
   'character-drafting': `You are a character development specialist.
 
 CRITICAL RULES:
@@ -713,36 +693,57 @@ function buildResumeContext(bible, snapshots, sessionMemory, pinnedContext) {
     resumeContextParts.push('')
   }
 
-  resumeContextParts.push('## SESSION HISTORY (structured)')
+  resumeContextParts.push('## SESSION HISTORY (structured snapshots)')
 
   if (snapshots && snapshots.length > 0) {
-    const snapshotsText = snapshots
+    // Sort by start turn so chunks appear in chronological order
+    const sortedSnapshots = [...snapshots].sort(
+      (a, b) => (a.turns_covered?.[0] || 0) - (b.turns_covered?.[0] || 0)
+    )
+
+    const snapshotsText = sortedSnapshots
       .map((chunk) => {
         const snap = chunk.snapshot || {}
-        const parts = [
-          `### Turns ${chunk.turns_covered?.[0] || 0}–${chunk.turns_covered?.[1] || 0}`,
-          `Summary: ${snap.summary || ''}`
-        ]
+        const startT = chunk.turns_covered?.[0] || 0
+        const endT = chunk.turns_covered?.[1] || 0
+        const parts = [`### Turns ${startT}–${endT}`]
 
-        if (snap.decisions_made && snap.decisions_made.length > 0) {
-          parts.push(`Decisions: ${snap.decisions_made.join(', ')}`)
+        if (snap.summary) {
+          parts.push(`Summary: ${snap.summary}`)
+        }
+
+        if (snap.world && snap.world.trim() && snap.world !== '(none)') {
+          parts.push(`World/Setting: ${snap.world}`)
         }
 
         if (snap.characters && Object.keys(snap.characters).length > 0) {
           const charLines = Object.entries(snap.characters)
-            .map(([n, d]) => `${n} — ${d}`)
-            .join('; ')
-          parts.push(`Characters: ${charLines}`)
+            .map(([n, d]) => `  ${n}: ${d}`)
+            .join('\n')
+          parts.push(`Characters:\n${charLines}`)
+        }
+
+        if (snap.decisions_made && snap.decisions_made.length > 0) {
+          parts.push(`Decisions made: ${snap.decisions_made.join('; ')}`)
+        }
+
+        if (snap.dialogue_and_key_details && snap.dialogue_and_key_details.length > 0) {
+          parts.push('Key details & dialogue:')
+          snap.dialogue_and_key_details.forEach((d) => parts.push(`  • ${d}`))
+        }
+
+        if (snap.open_questions && snap.open_questions.length > 0) {
+          parts.push(`Open questions: ${snap.open_questions.join('; ')}`)
         }
 
         if (snap.options_presented && Object.keys(snap.options_presented).length > 0) {
-          const optionsLines = Object.entries(snap.options_presented)
+          const optLines = Object.entries(snap.options_presented)
             .map(([topic, opts]) => {
               const list = Array.isArray(opts) ? opts : []
               return `  ${topic}:\n${list.map((o, i) => `    Option ${i + 1}: ${o}`).join('\n')}`
             })
             .join('\n')
-          parts.push(`Options presented:\n${optionsLines}`)
+          parts.push(`Options presented:\n${optLines}`)
         }
 
         return parts.filter(Boolean).join('\n')
@@ -754,6 +755,19 @@ function buildResumeContext(bible, snapshots, sessionMemory, pinnedContext) {
     resumeContextParts.push('(No structured session history yet.)')
   }
 
+  resumeContextParts.push('')
+  resumeContextParts.push(
+    '## INSTRUCTIONS FOR USING SNAPSHOTS'
+  )
+  resumeContextParts.push(
+    'The snapshots above are the authoritative record of turns that are no longer in the raw message window.'
+  )
+  resumeContextParts.push(
+    'If the user asks about something discussed in a previous session, answer EXACTLY from the snapshot content — names, decisions, options, and details as recorded. Do NOT invent, extrapolate, or guess anything not captured in the snapshots or story bible.'
+  )
+  resumeContextParts.push(
+    'If you cannot find the answer in the snapshots or story bible, say so honestly rather than fabricating a response.'
+  )
   resumeContextParts.push('')
   resumeContextParts.push('## RECENT CONVERSATION (verbatim)')
 
@@ -847,26 +861,76 @@ function buildCreativePrompt({
 
   // ── Assemble messages array ───────────────────────────────────────────────────
   if (isReturningSession) {
-    const resumeContext = buildResumeContext(bible, snapshots, sessionMemory, pinnedContext)
+    // ── Returning-session path ────────────────────────────────────────────────
+    // Structure (cache-safe — fixed prefix, growing suffix):
+    //   [0] system:    static mode prompt  (never changes)
+    //   [1] user:      resumeContext block  (snapshots + bible + instructions)
+    //   [2] assistant: "Understood."       (fixed acknowledgement)
+    //   [3..N-1]       raw turns from AFTER the last snapshotted turn
+    //   [N]  user:     finalUserContent    (current message, grows each turn)
+    //
+    // On subsequent turns the stored isReturningSession flag is set to false,
+    // so the else-branch below handles them. By that point messageHistory already
+    // starts with the resumeContext pair (unshifted by aiStore.sendMessage), so
+    // the byte-identical prefix is preserved and cache hits are maximised.
 
+    const totalTurns = Math.floor((messageHistory || []).length / 2)
+    const hasUsableSnapshots = Array.isArray(snapshots) && snapshots.length > 0
+
+    // Compute the last turn index covered by existing snapshots
+    let lastCoveredTurn = 0
+    if (hasUsableSnapshots) {
+      for (const chunk of snapshots) {
+        const endTurn = chunk.turns_covered?.[1] || 0
+        if (endTurn > lastCoveredTurn) lastCoveredTurn = endTurn
+      }
+    }
+
+    // Use snapshots only when the session has enough history (>=15 turns) and
+    // there are actual snapshots to draw from. Otherwise fall through to the
+    // raw-messages path so we never silently drop context.
+    if (hasUsableSnapshots && totalTurns >= 15) {
+      const resumeContext = buildResumeContext(bible, snapshots, sessionMemory, pinnedContext)
+
+      const messages = [
+        { role: 'system', content: staticSystemContent },
+        { role: 'user', content: resumeContext },
+        { role: 'assistant', content: 'Understood. I have reviewed the full session history and will answer faithfully from the snapshots and story bible.' }
+      ]
+
+      // Only include raw turns from AFTER the last snapshotted turn so we never
+      // duplicate what is already compressed in the snapshots.
+      // Each "turn" = 2 entries in messageHistory (user + assistant).
+      const rawStartIndex = lastCoveredTurn * 2
+      const rawTurns = (messageHistory || []).slice(rawStartIndex)
+      for (const t of rawTurns) {
+        messages.push({
+          role: t.role === 'assistant' ? 'assistant' : 'user',
+          content: t.content
+        })
+      }
+
+      messages.push({ role: 'user', content: finalUserContent })
+      return { messages, finalUserContent }
+    }
+
+    // Fallback: session is too short (<15 turns) or has no snapshots yet.
+    // Feed all raw messages so nothing is lost.
     const messages = [
-      { role: 'system', content: staticSystemContent },
-      { role: 'user', content: resumeContext },
-      { role: 'assistant', content: 'Understood. I have full context of our session.' }
+      { role: 'system', content: staticSystemContent }
     ]
-
-    // Append last 20 raw turns from stored history (last 10 conversation turns)
-    const rawTurns = (messageHistory || []).slice(-20)
-    for (const t of rawTurns) {
+    for (const t of messageHistory || []) {
       messages.push({
         role: t.role === 'assistant' ? 'assistant' : 'user',
         content: t.content
       })
     }
-
     messages.push({ role: 'user', content: finalUserContent })
     return { messages, finalUserContent }
   } else {
+    // ── Active-session path (non-returning) ──────────────────────────────────
+    // messageHistory already starts with the resumeContext pair (if the session
+    // was previously resumed), so dumping it in full preserves the cache prefix.
     const messages = [{ role: 'system', content: staticSystemContent }]
 
     for (const t of messageHistory || []) {
@@ -934,7 +998,7 @@ function buildMessages({
       pinnedContext
     )
   } else {
-    // brainstormer, critique, consistency-checker
+    // brainstormer, critique, character-drafting
     const bibleText = compressBibleFull(bible)
     const promptFn = MODE_PROMPTS[mode] || MODE_PROMPTS.brainstormer
     systemContent = promptFn(bibleText, sessionSummary, sessionMemoryText, pinnedContext)

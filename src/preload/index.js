@@ -161,11 +161,21 @@ const api = {
   // AI Chat Persistence
   chat: {
     saveSession: (session) => ipcRenderer.invoke('chat:saveSession', { session }),
-    getSessions: () => ipcRenderer.invoke('chat:getSessions'),
+    getSessions: (projectId) => ipcRenderer.invoke('chat:getSessions', { projectId }),
     deleteSession: (sessionId) => ipcRenderer.invoke('chat:deleteSession', { sessionId }),
     saveSnapshot: (sessionId, chunkIndex, turnsCovered, snapshot) =>
       ipcRenderer.invoke('chat:saveSnapshot', { sessionId, chunkIndex, turnsCovered, snapshot }),
     getSnapshots: (sessionId) => ipcRenderer.invoke('chat:getSnapshots', { sessionId })
+  },
+
+  // Consistency Management
+  consistency: {
+    wipe: (projectId) => ipcRenderer.invoke('consistency:wipe', { projectId }),
+    readState: (projectId) => ipcRenderer.invoke('consistency:readState', { projectId }),
+    writeState: (projectId, state) => ipcRenderer.invoke('consistency:writeState', { projectId, state }),
+    writeExtraction: (projectId, filename, content) =>
+      ipcRenderer.invoke('consistency:writeExtraction', { projectId, filename, content }),
+    writeReport: (projectId, report) => ipcRenderer.invoke('consistency:writeReport', { projectId, report })
   },
 
   window: {

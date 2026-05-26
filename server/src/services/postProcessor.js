@@ -67,7 +67,7 @@ Be conservative — only flag clear, direct contradictions. If nothing is wrong,
 async function checkContradictions(bible, content) {
   if (!bible || !content) return { contradictions: [], warnings: [] }
 
-  // Only check writing_asst and consistency-checker output (skip brainstorm chatter)
+  // Check response output for contradictions (skip brainstorm chatter where appropriate)
   const bibleText = compressBibleFull(bible)
   const snippet = content.slice(0, 1200) // Keep prompt tight
 

@@ -95,6 +95,8 @@ export const useStore = create(
         wordCount: 0,
         sessionWordCount: 0,
         sessionDeletedWords: 0,
+        fileWordCounts: {},
+        fileSessionWords: {},
         activeFormats: {},
 
         // Font Settings
@@ -439,6 +441,21 @@ export const useStore = create(
         setWordCount: (count) => set({ wordCount: count }),
         setSessionWordCount: (count) => set({ sessionWordCount: count }),
         setSessionDeletedWords: (count) => set({ sessionDeletedWords: count }),
+        setFileWordCount: (fileId, count) =>
+          set((state) => ({
+            fileWordCounts: {
+              ...state.fileWordCounts,
+              [fileId]: count
+            }
+          })),
+        setFileWordCounts: (counts) => set({ fileWordCounts: counts }),
+        setFileSessionWords: (fileId, count) =>
+          set((state) => ({
+            fileSessionWords: {
+              ...state.fileSessionWords,
+              [fileId]: count
+            }
+          })),
         setActiveFormats: (formats) => set({ activeFormats: formats }),
         setTheme: (newTheme) => set({ theme: newTheme }),
         setFontSize: (size) => set({ fontSize: size }),
@@ -769,7 +786,8 @@ export const useStore = create(
         ignoredGrammarIssues: state.ignoredGrammarIssues,
         ignoredGrammarIssuesAll: state.ignoredGrammarIssuesAll,
         ignoredSpellIssues: state.ignoredSpellIssues,
-        ignoredSpellIssuesOnce: state.ignoredSpellIssuesOnce
+        ignoredSpellIssuesOnce: state.ignoredSpellIssuesOnce,
+        fileWordCounts: state.fileWordCounts
       })
     }
   )

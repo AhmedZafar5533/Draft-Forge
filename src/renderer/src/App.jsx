@@ -84,13 +84,13 @@ const App = () => {
     closeProject
   } = useProjectStore()
 
-  // Load chat sessions and sync manifest on mount
+  // Load chat sessions and sync manifest on mount/project change
   useEffect(() => {
     loadChatSessions()
     if (isProjectLoaded) {
       syncManifest()
     }
-  }, [loadChatSessions, isProjectLoaded, syncManifest])
+  }, [loadChatSessions, isProjectLoaded, currentProject?.path, syncManifest])
 
   // Sync file system store with project manifest
   useEffect(() => {

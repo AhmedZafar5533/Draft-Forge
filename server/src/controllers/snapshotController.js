@@ -2,29 +2,37 @@
 
 const aiService = require('../services/aiService')
 
-const SNAPSHOT_SYSTEM_PROMPT = `You are a story session extractor. Given a block of conversation turns, produce ONLY a valid JSON object with this exact schema. No prose. No markdown. No fences.
+const SNAPSHOT_SYSTEM_PROMPT = `You are a meticulous story-session archivist. Given a block of conversation turns, produce ONLY a valid JSON object with this exact schema. No prose. No markdown. No fences.
 
 {
   "turns_covered": [<start_turn_number>, <end_turn_number>],
   "characters": {
-    "<name>": "<role, key traits, current arc — one sentence>"
+    "<name>": "<role, key traits, current arc, any established facts — be exhaustive>"
   },
-  "world": "<setting and rules established in these turns — 1-2 sentences>",
-  "decisions_made": ["<confirmed choices the user made in these turns>"],
+  "world": "<setting, locations, rules, systems (magic, tech, social) established in these turns — be specific and complete>",
+  "decisions_made": ["<confirmed choices the user explicitly made in these turns>"],
   "options_presented": {
     "<topic>": ["<exact verbatim text of each option as presented>"]
   },
   "open_questions": ["<unresolved threads introduced in these turns>"],
-  "summary": "<what happened in these 5 turns — 2-3 sentences max>"
+  "dialogue_and_key_details": [
+    "<verbatim or near-verbatim key statements, facts, disclosures, or agreements from the dialogue. Include anything that might be referenced later: specific names, numbers, relationships, backstory reveals, rule definitions, world details, plot points, and character decisions. When in doubt, include it.>"
+  ],
+  "summary": "<what happened in these turns — 2-4 sentences, capturing the arc of the conversation and any significant creative direction shifts>"
 }
 
 RULES:
-- options_presented must use EXACT verbatim wording from the assistant response.
-  Do not paraphrase. Copy the text exactly as it appeared.
-- decisions_made: only include choices the user explicitly confirmed.
-  Do not include explored-but-unchosen options.
-- This JSON covers only these 5 turns. It is one chunk in a series.
+- dialogue_and_key_details is the most important field. Capture EVERY important fact disclosed
+  in the conversation: names, ages, places, relationships, motivations, plot reveals, world rules,
+  magic systems, timelines, conflicts. If a user mentioned something in passing that could be
+  referenced in a future turn, it MUST be in this list. Missing details here = broken recall later.
+- options_presented: use EXACT verbatim wording from the assistant response. Do not paraphrase.
+- decisions_made: only include choices the user explicitly confirmed. Exclude explored-but-unchosen options.
+- characters: be exhaustive. Include every named character mentioned, even briefly.
+- world: include every location, rule, or world-building detail established, even if mentioned briefly.
+- This JSON covers ONLY these turns. It is one chunk in a series.
 - Output ONLY the JSON object. Nothing else.`
+
 
 class SnapshotController {
   async handleSnapshot(req, res) {
