@@ -1277,7 +1277,13 @@ app.whenReady().then(async () => {
 
     // 3. Register IPC Handlers
     registerIPCHandlers()
-    SyncManager.init() // Initialize Sync Manager
+    console.log('[Main] Initializing SyncManager...')
+    try {
+      SyncManager.init()
+      console.log('[Main] SyncManager initialization started')
+    } catch (err) {
+      console.error('[Main] SyncManager synchronous initialization failed:', err)
+    }
 
     // Default open or close DevTools by F12 in development
     app.on('browser-window-created', (_, window) => {

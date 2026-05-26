@@ -4,6 +4,7 @@ import fs from 'fs'
 
 import CryptoService from './CryptoService'
 import GoogleDriveService from './GoogleDriveService'
+import SupabaseAuthService from './SupabaseAuthService'
 
 class SyncManager {
   constructor() {
@@ -16,6 +17,7 @@ class SyncManager {
   }
 
   async init() {
+    console.log('[SyncManager] Initializing and registering IPC handlers...')
     // Listen for char count updates
     ipcMain.removeAllListeners('editor:char-count-update')
     ipcMain.on('editor:char-count-update', (event, { charCount, projectId, projectPath }) => {
@@ -28,6 +30,7 @@ class SyncManager {
         ipcMain.removeHandler(channel)
       } catch (e) {}
       ipcMain.handle(channel, handler)
+      console.log(`[SyncManager] Handler registered for channel: ${channel}`)
     }
 
     safeHandle('sync:now', async () => {
@@ -36,9 +39,9 @@ class SyncManager {
 
     safeHandle('auth:google', async () => {
       try {
-        const profile = await GoogleDriveService.authenticate()
-        await this.initializeKeys(profile.id)
-        return { success: true, profile }
+        const result = await SupabaseAuthService.authenticate('/auth/login-url-redirect')
+        await this.initializeKeys(result.profile.id)
+        return result
       } catch (err) {
         console.error('Auth failed', err)
         return { success: false, error: err.message }
@@ -46,11 +49,25 @@ class SyncManager {
     })
 
     safeHandle('auth:status', () => {
-      return GoogleDriveService.isAuthenticated
+      // Returns a detailed status object instead of a boolean so the frontend can populate user profile & token on startup
+      return {
+        isAuthenticated: SupabaseAuthService.isAuthenticated,
+        token: SupabaseAuthService.getToken(),
+        profile: SupabaseAuthService.getProfile()
+      }
     })
 
     safeHandle('auth:logout', async () => {
       await this.logout()
+      return { success: true }
+    })
+
+    safeHandle('auth:getToken', () => {
+      return SupabaseAuthService.getToken()
+    })
+
+    safeHandle('auth:saveSession', async (event, sessionData) => {
+      await SupabaseAuthService.saveSession(sessionData)
       return { success: true }
     })
 
@@ -78,30 +95,24 @@ class SyncManager {
 
     // Check if already authenticated on startup
     try {
-      // Initialize Drive Service (loads tokens from store)
+      // Initialize Supabase Auth Service (loads session tokens)
+      await SupabaseAuthService.init()
+      
+      // Initialize Drive Service (loads client credentials)
       await GoogleDriveService.init()
 
-      if (GoogleDriveService.isAuthenticated) {
-        const profile = await GoogleDriveService.getUserProfile()
+      if (SupabaseAuthService.isAuthenticated) {
+        const profile = SupabaseAuthService.getProfile()
         await this.initializeKeys(profile.id)
-        console.log('SyncManager: Authenticated and Keys Initialized')
+        console.log('SyncManager: Authenticated and Keys Initialized via Supabase')
       }
     } catch (e) {
       console.warn('SyncManager: Silent auth failed', e)
-
-      // Check for scope error or invalid grant (refresh token expired)
-      if (
-        e.message &&
-        (e.message.includes('granted scopes') || e.message.includes('invalid_grant'))
-      ) {
-        console.log('SyncManager: Scopes changed or token invalid. Logging out to force re-auth.')
-        await this.logout()
-      }
     }
   }
 
   async logout() {
-    await GoogleDriveService.logout()
+    await SupabaseAuthService.logout()
     this.userParams = null
     // We don't clear currentProject as the project is still open locally
   }

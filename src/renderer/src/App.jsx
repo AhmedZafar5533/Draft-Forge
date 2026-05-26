@@ -6,6 +6,7 @@ const DeleteConfirmationModal = lazy(() => import('./components/ui/DeleteConfirm
 const ExportModal = lazy(() => import('./components/modals/ExportModal'))
 const ThemeModal = lazy(() => import('./components/modals/ThemeModal'))
 const WelcomeScreen = lazy(() => import('./components/WelcomeScreen'))
+const AuthModal = lazy(() => import('./components/ui/AuthModal'))
 
 import Binder from './components/layout/Binder'
 import StoryBible from './components/layout/StoryBible'
@@ -257,6 +258,7 @@ const App = () => {
             <ToastContainer />
             <WelcomeScreen />
             <ThemeModal />
+            <AuthModal />
           </Suspense>
         </div>
       </div>
@@ -286,6 +288,7 @@ const App = () => {
           />
           <DeleteConfirmationModal />
           <ThemeModal />
+          <AuthModal />
         </Suspense>
 
         {/* Overlay for sidebars in compact/split view */}

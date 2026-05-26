@@ -489,10 +489,16 @@ const AIChatTab = () => {
           // b. Read the current consistency state from local files
           const localState = await window.api.consistency.readState(projectId)
 
+          const token = useStore.getState().token
+          const headers = { 'Content-Type': 'application/json' }
+          if (token) {
+            headers['Authorization'] = `Bearer ${token}`
+          }
+
           // c. Send local consistency state in the payload to the stateless backend
           const response = await fetch(`${API_URL}/consistency/extract`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers,
             body: JSON.stringify({
               chapterIndex: i,
               chapterName: ch.name,

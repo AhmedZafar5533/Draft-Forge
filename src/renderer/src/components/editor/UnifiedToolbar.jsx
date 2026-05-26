@@ -451,12 +451,22 @@ const UnifiedToolbar = ({ editor }) => {
   )
 
   /* Cloud Sync */
-  const { syncStatus, isAuth, setSyncStatus, setIsAuth, addNotification } = useStore()
+  const { syncStatus, isAuth, setSyncStatus, setIsAuth, addNotification, setToken, setUserProfile, userProfile, openAuthModal } = useStore()
 
   useEffect(() => {
-    window.api.auth.status().then(setIsAuth)
+    window.api.auth.status().then((statusRes) => {
+      if (statusRes && statusRes.isAuthenticated) {
+        setIsAuth(true)
+        setToken(statusRes.token)
+        setUserProfile(statusRes.profile)
+      }
+    })
     const removeListener = window.electron.ipcRenderer.on('auth:success', (event, profile) => {
       setIsAuth(true)
+      setUserProfile(profile)
+      window.api.auth.getToken().then((token) => {
+        setToken(token)
+      })
       addNotification('success', `Authenticated as ${profile.email || 'User'}`)
     })
     return () => removeListener()
@@ -468,20 +478,7 @@ const UnifiedToolbar = ({ editor }) => {
       return
     }
     if (!isAuth) {
-      const result = await window.api.auth.google()
-      if (result.success) {
-        setIsAuth(true)
-        setSyncStatus('syncing')
-        const syncResult = await window.api.sync.now()
-        if (syncResult.status === 'success') {
-          setSyncStatus('success')
-          addNotification('success', 'Synced to Google Drive')
-        } else {
-          setSyncStatus('error')
-          addNotification('error', `Sync failed: ${syncResult.message}`)
-        }
-        setTimeout(() => setSyncStatus('idle'), 3000)
-      }
+      openAuthModal()
     } else {
       setSyncStatus('syncing')
       const result = await window.api.sync.now()
@@ -499,8 +496,10 @@ const UnifiedToolbar = ({ editor }) => {
   const handleLogout = async () => {
     await window.api.auth.logout()
     setIsAuth(false)
+    setToken(null)
+    setUserProfile(null)
     setSyncStatus('idle')
-    addNotification('info', 'Disconnected from Google Drive')
+    addNotification('info', 'Logged out of account')
   }
 
   /* ─── Tab: Project ───────────────────────────────────────────── */
@@ -580,7 +579,7 @@ const UnifiedToolbar = ({ editor }) => {
           label={isAuth ? (syncStatus === 'syncing' ? 'Syncing…' : 'Sync') : 'Connect'}
           onClick={handleCloudSync}
           spinning={syncStatus === 'syncing'}
-          title={isAuth ? 'Sync Now' : 'Connect Google Drive'}
+          title={isAuth ? `Sync (Logged in as ${userProfile?.email || 'User'})` : 'Connect Account'}
         />
         {isAuth && (
           <>

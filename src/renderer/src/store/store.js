@@ -88,8 +88,12 @@ export const useStore = create(
         // Cloud Sync State
         syncStatus: 'idle', // idle, syncing, success, error, offline
         isAuth: false,
+        token: null,
+        userProfile: null,
         setSyncStatus: (status) => set({ syncStatus: status }),
         setIsAuth: (isAuth) => set({ isAuth }),
+        setToken: (token) => set({ token }),
+        setUserProfile: (profile) => set({ userProfile: profile }),
 
         // Editor States
         wordCount: 0,
@@ -760,7 +764,12 @@ export const useStore = create(
         // Theme Modal State
         isThemeModalOpen: false,
         openThemeModal: () => set({ isThemeModalOpen: true }),
-        closeThemeModal: () => set({ isThemeModalOpen: false })
+        closeThemeModal: () => set({ isThemeModalOpen: false }),
+
+        // Auth Modal State
+        isAuthModalOpen: false,
+        openAuthModal: () => set({ isAuthModalOpen: true }),
+        closeAuthModal: () => set({ isAuthModalOpen: false })
       }
     },
     {
@@ -795,8 +804,16 @@ export const useStore = create(
 
 // Initialize Auth Check
 if (typeof window !== 'undefined' && window.api?.auth?.status) {
-  window.api.auth.status().then((status) => {
-    useStore.getState().setIsAuth(status)
+  window.api.auth.status().then((statusRes) => {
+    if (statusRes && statusRes.isAuthenticated) {
+      useStore.getState().setIsAuth(true)
+      useStore.getState().setToken(statusRes.token)
+      useStore.getState().setUserProfile(statusRes.profile)
+    } else {
+      useStore.getState().setIsAuth(false)
+      useStore.getState().setToken(null)
+      useStore.getState().setUserProfile(null)
+    }
   })
 }
 

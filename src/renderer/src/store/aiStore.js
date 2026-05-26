@@ -4,6 +4,15 @@ import { useProjectStore } from './projectStore'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api'
 
+const getAuthHeaders = (extraHeaders = {}) => {
+  const token = useStore.getState().token
+  const headers = { ...extraHeaders }
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`
+  }
+  return headers
+}
+
 let saveTimeout = null
 
 export const useAIStore = create((set, get) => ({
@@ -250,7 +259,9 @@ export const useAIStore = create((set, get) => ({
     if (!projectId) return
     set({ isBibleLoading: true })
     try {
-      const response = await fetch(`${API_URL}/bible?project_id=${encodeURIComponent(projectId)}`)
+      const response = await fetch(`${API_URL}/bible?project_id=${encodeURIComponent(projectId)}`, {
+        headers: getAuthHeaders()
+      })
       if (response.ok) {
         const { bible, changeLog } = await response.json()
         set({ storyBible: bible, storyBibleChangeLog: changeLog || [] })
@@ -267,7 +278,7 @@ export const useAIStore = create((set, get) => ({
     try {
       const response = await fetch(`${API_URL}/bible`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           project_id: projectId,
           bible: updatedBible
@@ -300,7 +311,7 @@ export const useAIStore = create((set, get) => ({
     try {
       const response = await fetch(`${API_URL}/bible/patch`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           project_id: session.project_id,
           patch: pendingBibleDiff.diff,
@@ -397,7 +408,7 @@ export const useAIStore = create((set, get) => ({
 
       const response = await fetch(`${API_URL}/chat`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           userMessage: userMessageContent,
           mode,
@@ -669,7 +680,7 @@ export const useAIStore = create((set, get) => ({
       )
       const response = await fetch(`${API_URL}/snapshot`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           turns: slicedTurns,
           startTurn,

@@ -112,7 +112,9 @@ const api = {
   auth: {
     google: () => ipcRenderer.invoke('auth:google'),
     status: () => ipcRenderer.invoke('auth:status'),
-    logout: () => ipcRenderer.invoke('auth:logout')
+    logout: () => ipcRenderer.invoke('auth:logout'),
+    getToken: () => ipcRenderer.invoke('auth:getToken'),
+    saveSession: (sessionData) => ipcRenderer.invoke('auth:saveSession', sessionData)
   },
   sync: {
     now: () => ipcRenderer.invoke('sync:now'),
