@@ -12,7 +12,6 @@ router.get('/login-url-redirect', authController.redirectGoogleLogin.bind(authCo
 // API Integrations
 router.get('/login-url', authController.getLoginUrl.bind(authController))
 router.get('/callback', authController.handleCallback.bind(authController))
-router.post('/refresh-google', authController.refreshGoogleToken.bind(authController))
 
 // Email Credentials Auth
 router.post('/email-login', authController.handleEmailLogin.bind(authController))

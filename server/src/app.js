@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const chatRoutes = require('./routes/chatRoutes');
 const authRoutes = require('./routes/authRoutes');
+const syncRoutes = require('./routes/syncRoutes');
 const authMiddleware = require('./middleware/authMiddleware');
 const morgan = require('morgan');
 
@@ -19,6 +20,7 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use(authMiddleware);
 app.use('/api', chatRoutes);
 app.use('/api/auth', authRoutes);
+app.use('/api/sync', syncRoutes);
 
 // Global Error Handling Middleware
 app.use((err, req, res, next) => {

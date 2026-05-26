@@ -402,7 +402,7 @@ class AuthController {
         provider: 'google',
         options: {
           redirectTo: `${backendUrl}/api/auth/callback`,
-          scopes: 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.appdata email profile openid',
+          scopes: 'email profile openid',
           queryParams: {
             access_type: 'offline',
             prompt: 'consent'
@@ -433,7 +433,7 @@ class AuthController {
         provider: 'google',
         options: {
           redirectTo: `${backendUrl}/api/auth/callback`,
-          scopes: 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.appdata email profile openid',
+          scopes: 'email profile openid',
           queryParams: {
             access_type: 'offline',
             prompt: 'consent'
@@ -647,51 +647,7 @@ class AuthController {
     }
   }
 
-  /**
-   * Refreshes a Google OAuth access token.
-   */
-  async refreshGoogleToken(req, res) {
-    try {
-      const { refresh_token } = req.body
-      if (!refresh_token) {
-        return res.status(400).json({ error: 'Missing provider refresh token' })
-      }
-
-      const clientId = process.env.GOOGLE_CLIENT_ID
-      const clientSecret = process.env.GOOGLE_CLIENT_SECRET
-
-      if (!clientId || !clientSecret) {
-        console.error('[AuthController] Missing GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET on server')
-        return res.status(500).json({ error: 'Server OAuth credentials are misconfigured' })
-      }
-
-      const response = await fetch('https://oauth2.googleapis.com/token', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({
-          client_id: clientId,
-          client_secret: clientSecret,
-          grant_type: 'refresh_token',
-          refresh_token: refresh_token
-        })
-      })
-
-      const responseData = await response.json()
-      if (!response.ok) {
-        console.error('[AuthController] Google token refresh failed:', responseData)
-        return res.status(response.status).json(responseData)
-      }
-
-      return res.json({
-        access_token: responseData.access_token,
-        expires_in: responseData.expires_in,
-        refresh_token: responseData.refresh_token || refresh_token
-      })
-    } catch (err) {
-      console.error('[AuthController] Exception in refreshGoogleToken:', err)
-      return res.status(500).json({ error: err.message })
-    }
-  }
+  // refreshGoogleToken removed — Drive sync replaced by Cloudflare R2.
 
   /**
    * Renders a connection success landing page.

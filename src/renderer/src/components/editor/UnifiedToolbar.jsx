@@ -484,7 +484,7 @@ const UnifiedToolbar = ({ editor }) => {
       const result = await window.api.sync.now()
       if (result.status === 'success') {
         setSyncStatus('success')
-        addNotification('success', 'Synced to Google Drive')
+        addNotification('success', 'Synced to cloud backup')
       } else {
         setSyncStatus('error')
         addNotification('error', `Sync failed: ${result.message}`)

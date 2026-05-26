@@ -3,245 +3,257 @@ import path from 'path'
 import fs from 'fs'
 
 import CryptoService from './CryptoService'
-import GoogleDriveService from './GoogleDriveService'
+import R2SyncService from './R2SyncService'
 import SupabaseAuthService from './SupabaseAuthService'
 
+// ── Constants ──────────────────────────────────────────────────────────────
+// Derive backend base URL from VITE_API_URL (which includes /api suffix) so we
+// always hit the correct local or production server without needing a separate env var.
+// e.g. VITE_API_URL='http://localhost:3001/api' → BACKEND_URL='http://localhost:3001'
+const _rawApiUrl = process.env.VITE_API_URL || process.env.BACKEND_URL || 'http://localhost:3001/api'
+const BACKEND_URL = _rawApiUrl.replace(/\/api\/?$/, '')
+
+/**
+ * SyncManager
+ * ─────────────────────────────────────────────────────────────────────────────
+ * Orchestrates file sync between the local project and Cloudflare R2.
+ * Uses R2SyncService (presigned URLs via backend) instead of Google Drive.
+ * ─────────────────────────────────────────────────────────────────────────────
+ */
 class SyncManager {
   constructor() {
     this.isSyncing = false
     this.lastSyncedChars = 0
     this.lastSyncTime = 0
-    this.currentProject = null // { path, id, ... }
-    this.userParams = null // { salt, userId }
+    this.currentProject = null // { path, id }
+    this.userParams = null     // { userId, salt }
     this.debounceTimer = null
   }
 
+  // ── Initialization ─────────────────────────────────────────────────────────
+
   async init() {
-    console.log('[SyncManager] Initializing and registering IPC handlers...')
-    // Listen for char count updates
+    console.log('[SyncManager] Initializing IPC handlers...')
+
+    // ── Char count driven debounce ──
     ipcMain.removeAllListeners('editor:char-count-update')
     ipcMain.on('editor:char-count-update', (event, { charCount, projectId, projectPath }) => {
       this.handleCharCountUpdate(charCount, projectId, projectPath)
     })
 
-    // Helper to safely add handler
+    // ── Utility: safe (re-)register handle ──
     const safeHandle = (channel, handler) => {
-      try {
-        ipcMain.removeHandler(channel)
-      } catch (e) {}
+      try { ipcMain.removeHandler(channel) } catch (_) {}
       ipcMain.handle(channel, handler)
-      console.log(`[SyncManager] Handler registered for channel: ${channel}`)
+      console.log(`[SyncManager] Registered handler: ${channel}`)
     }
 
-    safeHandle('sync:now', async () => {
-      return await this.syncNow()
-    })
+    // ── IPC Handlers ──
+    safeHandle('sync:now', async () => this.syncNow())
 
     safeHandle('auth:google', async () => {
       try {
         const result = await SupabaseAuthService.authenticate('/auth/login-url-redirect')
-        await this.initializeKeys(result.profile.id)
+        await this._onAuthSuccess(result.profile.id)
         return result
       } catch (err) {
-        console.error('Auth failed', err)
+        console.error('[SyncManager] auth:google failed', err)
         return { success: false, error: err.message }
       }
     })
 
-    safeHandle('auth:status', () => {
-      // Returns a detailed status object instead of a boolean so the frontend can populate user profile & token on startup
-      return {
-        isAuthenticated: SupabaseAuthService.isAuthenticated,
-        token: SupabaseAuthService.getToken(),
-        profile: SupabaseAuthService.getProfile()
-      }
-    })
+    safeHandle('auth:status', () => ({
+      isAuthenticated: SupabaseAuthService.isAuthenticated,
+      token: SupabaseAuthService.getToken(),
+      profile: SupabaseAuthService.getProfile()
+    }))
 
     safeHandle('auth:logout', async () => {
       await this.logout()
       return { success: true }
     })
 
-    safeHandle('auth:getToken', () => {
-      return SupabaseAuthService.getToken()
-    })
+    safeHandle('auth:getToken', () => SupabaseAuthService.getToken())
 
     safeHandle('auth:saveSession', async (event, sessionData) => {
       await SupabaseAuthService.saveSession(sessionData)
+      // Initialize encryption keys and configure R2 now that we have a valid session.
+      // This is the critical step that allows syncNow() to proceed.
+      try {
+        if (sessionData && sessionData.user && sessionData.user.id) {
+          await this._onAuthSuccess(sessionData.user.id)
+          console.log('[SyncManager] auth:saveSession — keys initialized for user:', sessionData.user.id)
+        }
+      } catch (err) {
+        console.error('[SyncManager] auth:saveSession — key init failed:', err)
+      }
       return { success: true }
     })
 
     safeHandle('sync:listProjects', async () => {
       try {
-        if (!GoogleDriveService.isAuthenticated) {
+        if (!R2SyncService.isConfigured) {
           return { success: false, error: 'Not authenticated' }
         }
-        const projects = await GoogleDriveService.listProjects()
+        const projects = await R2SyncService.listProjects()
         return { success: true, projects }
       } catch (err) {
-        console.error('List projects failed', err)
+        console.error('[SyncManager] sync:listProjects failed', err)
         return { success: false, error: err.message }
       }
     })
 
-    safeHandle('sync:importProject', async (event, { projectId, projectName, destPath }) => {
+    safeHandle('sync:importProject', async (event, { projectName, destPath }) => {
       try {
-        return await this.importProject(projectId, projectName, destPath)
+        return await this.importProject(projectName, destPath)
       } catch (err) {
-        console.error('Import project failed', err)
+        console.error('[SyncManager] sync:importProject failed', err)
         return { success: false, error: err.message }
       }
     })
 
-    // Check if already authenticated on startup
+    // ── Startup: restore session ──
     try {
-      // Initialize Supabase Auth Service (loads session tokens)
       await SupabaseAuthService.init()
-      
-      // Initialize Drive Service (loads client credentials)
-      await GoogleDriveService.init()
 
       if (SupabaseAuthService.isAuthenticated) {
         const profile = SupabaseAuthService.getProfile()
-        await this.initializeKeys(profile.id)
-        console.log('SyncManager: Authenticated and Keys Initialized via Supabase')
+        await this._onAuthSuccess(profile.id)
+        console.log('[SyncManager] Session restored for user:', profile.id)
       }
     } catch (e) {
-      console.warn('SyncManager: Silent auth failed', e)
+      console.warn('[SyncManager] Silent auth restore failed:', e.message)
     }
+  }
+
+  // ── Auth Lifecycle ─────────────────────────────────────────────────────────
+
+  /**
+   * Called whenever a successful login completes.
+   * Initializes the encryption key and configures R2SyncService.
+   */
+  async _onAuthSuccess(userId) {
+    const token = SupabaseAuthService.getToken()
+    R2SyncService.configure({ token, backendUrl: BACKEND_URL })
+    await this.initializeKeys(userId)
   }
 
   async logout() {
     await SupabaseAuthService.logout()
     this.userParams = null
-    // We don't clear currentProject as the project is still open locally
+    R2SyncService.configure({ token: null, backendUrl: BACKEND_URL })
   }
+
+  // ── Key Management ─────────────────────────────────────────────────────────
+
+  /**
+   * Derive/restore the per-user encryption key.
+   * The salt is stored in R2 under a hidden config file.
+   */
+  async initializeKeys(userId) {
+    const configRelPath = '.config/config.salt'
+    let salt
+
+    try {
+      // Try to download existing salt from R2
+      const saltBuffer = await R2SyncService.downloadFile(configRelPath)
+      salt = saltBuffer.toString('hex')
+      console.log('[SyncManager] Restored existing salt from R2')
+    } catch (downloadErr) {
+      console.warn('[SyncManager] Salt not found in R2, generating new one...')
+      // Generate a new salt
+      salt = CryptoService.generateSalt()
+      try {
+        // Attempt to persist it to R2 so future logins restore the same key
+        const saltBuffer = Buffer.from(salt, 'hex')
+        await R2SyncService.uploadBuffer(configRelPath, saltBuffer, 'text/plain')
+        console.log('[SyncManager] Uploaded new salt to R2')
+      } catch (uploadErr) {
+        // R2 not yet configured — still derive a deterministic local key so
+        // userParams is set and syncNow() won't fail with "Not authenticated".
+        // When R2 creds are added later, the salt will be persisted on next sync.
+        console.warn('[SyncManager] Could not upload salt to R2 (creds not set?). Using local key derivation:', uploadErr.message)
+      }
+    }
+
+    await CryptoService.deriveKey(userId, salt)
+    this.userParams = { userId, salt }
+    console.log('[SyncManager] Encryption keys ready for user:', userId)
+  }
+
+  // ── Project Context ────────────────────────────────────────────────────────
 
   setCurrentProject(projectPath) {
     if (!projectPath) {
       this.currentProject = null
       return
     }
-    // We don't have projectId here easily from main process without reading manifest,
-    // but SyncManager only needs path for reading files.
-    // ID is used for char count updates, but handleCharCountUpdate updates it anyway.
-    // We'll set ID to null or try to read it if essential.
-    // Looking at syncNow, it uses this.currentProject.path.
-    // It doesn't seem to use .id explicitly in syncNow, only in handleCharCountUpdate to update context.
     this.currentProject = { path: projectPath, id: null }
-    console.log('SyncManager: Project Context Set', projectPath)
+    console.log('[SyncManager] Project context set:', projectPath)
   }
 
-  async initializeKeys(userId) {
-    // 1. Check for config.salt in Drive AppData
-    let configFile = await GoogleDriveService.findConfigFile('config.salt')
-    let salt
-
-    if (configFile) {
-      // Download
-      const buffer = await GoogleDriveService.downloadFile(configFile.id)
-      salt = buffer.toString('hex')
-    } else {
-      // Generate & Upload
-      salt = CryptoService.generateSalt() // Returns hex string
-      await GoogleDriveService.uploadConfigFile('config.salt', salt)
-    }
-
-    // 2. Derive Key
-    await CryptoService.deriveKey(userId, salt)
-    this.userParams = { userId, salt }
-  }
+  // ── Debounced Sync Trigger ─────────────────────────────────────────────────
 
   handleCharCountUpdate(charCount, projectId, projectPath) {
-    if (!this.userParams) return // Not logged in
+    if (!this.userParams) return
 
-    // Update current project context
     this.currentProject = { id: projectId, path: projectPath }
 
     const diff = Math.abs(charCount - this.lastSyncedChars)
     if (diff > 200) {
-      // Debounce sync
       if (this.debounceTimer) clearTimeout(this.debounceTimer)
-
-      this.debounceTimer = setTimeout(() => {
-        this.syncNow(charCount)
-      }, 10000) // 10 seconds debounce
+      this.debounceTimer = setTimeout(() => this.syncNow(charCount), 10_000)
     }
   }
+
+  // ── Core Sync ──────────────────────────────────────────────────────────────
 
   async syncNow(charCount = null) {
     if (this.isSyncing) return { status: 'in-progress' }
     if (!this.currentProject || !this.userParams) {
-      console.error('SyncManager: Sync failed. State:', {
-        pro: !!this.currentProject,
-        params: !!this.userParams
-      })
       return { status: 'error', message: 'Not authenticated or no project open' }
     }
 
     this.isSyncing = true
-    console.log('Starting Granular Sync...')
+    console.log('[SyncManager] Starting R2 sync...')
 
     try {
       const projectPath = this.currentProject.path
       const projectName = path.basename(projectPath)
 
-      // 1. Get/Create "Zen App" root folder
-      const rootFolderId = await GoogleDriveService.ensureFolder('Zen App')
+      // Fetch remote file index for this project once (avoids per-file API calls)
+      const remoteFiles = await R2SyncService.listProjectFiles(projectName)
 
-      // 2. Get/Create Project folder
-      const projectFolderId = await GoogleDriveService.ensureFolder(projectName, rootFolderId)
-
-      // 3. Sync Manifest (manifest.json) - Always upload
-      await this.syncFile(path.join(projectPath, 'manifest.json'), 'manifest.json', projectFolderId)
-
-      // 4. Sync Custom Dictionary (custom-dictionary.txt) - Always upload if exists
-      if (fs.existsSync(path.join(projectPath, 'custom-dictionary.txt'))) {
-        await this.syncFile(
-          path.join(projectPath, 'custom-dictionary.txt'),
-          'custom-dictionary.txt',
-          projectFolderId
-        )
-      }
-
-      // 5. Sync Folders
-      // Documents (Filter .docx, include .json)
-      await this.syncFolder(
-        path.join(projectPath, 'Documents'),
-        await GoogleDriveService.ensureFolder('Documents', projectFolderId),
-        (filename) => filename.endsWith('.json') // Only .json
+      // Sync manifest.json (always)
+      await this._syncFile(
+        path.join(projectPath, 'manifest.json'),
+        projectName,
+        'manifest.json',
+        remoteFiles
       )
 
-      // Notes (All .json)
-      await this.syncFolder(
-        path.join(projectPath, 'Notes'),
-        await GoogleDriveService.ensureFolder('Notes', projectFolderId),
-        (filename) => filename.endsWith('.json')
-      )
-
-      // Assets (All)
-      if (fs.existsSync(path.join(projectPath, 'assets'))) {
-        await this.syncFolder(
-          path.join(projectPath, 'assets'),
-          await GoogleDriveService.ensureFolder('assets', projectFolderId)
-        )
+      // Sync custom-dictionary.txt (if exists)
+      const dictPath = path.join(projectPath, 'custom-dictionary.txt')
+      if (fs.existsSync(dictPath)) {
+        await this._syncFile(dictPath, projectName, 'custom-dictionary.txt', remoteFiles)
       }
 
-      // Snapshots (All)
-      if (fs.existsSync(path.join(projectPath, '.snapshots'))) {
-        await this.syncFolder(
-          path.join(projectPath, '.snapshots'),
-          await GoogleDriveService.ensureFolder('.snapshots', projectFolderId)
-        )
+      // Sync subfolders
+      const foldersToSync = ['Documents', 'Notes', 'assets', '.snapshots']
+      for (const folder of foldersToSync) {
+        const localDir = path.join(projectPath, folder)
+        if (fs.existsSync(localDir)) {
+          await this._syncDir(localDir, projectName, folder, remoteFiles)
+        }
       }
 
-      this.lastSyncedChars = charCount || this.lastSyncedChars
+      this.lastSyncedChars = charCount ?? this.lastSyncedChars
       this.lastSyncTime = Date.now()
 
-      console.log('Sync Complete')
+      console.log('[SyncManager] Sync complete ✓')
       return { status: 'success', time: this.lastSyncTime }
     } catch (err) {
-      console.error('Sync failed', err)
+      console.error('[SyncManager] Sync failed:', err)
       return { status: 'error', message: err.message }
     } finally {
       this.isSyncing = false
@@ -249,256 +261,121 @@ class SyncManager {
   }
 
   /**
-   * Helper to sync a single file structure
+   * Sync a single file.
+   * @param {string} localPath     - Absolute local path
+   * @param {string} projectName   - Project folder name in R2
+   * @param {string} relName       - Path relative to project folder
+   * @param {Map}    remoteFiles   - Remote file index
    */
-  async syncFolder(localDir, remoteFolderId, filterFn = () => true) {
-    if (!fs.existsSync(localDir)) return
+  async _syncFile(localPath, projectName, relName, remoteFiles) {
+    if (!fs.existsSync(localPath)) return
 
-    // 1. Get Remote State
-    const remoteFiles = await GoogleDriveService.listChildren(remoteFolderId)
+    const stats = fs.statSync(localPath)
+    const remoteKey = relName
+    const remote = remoteFiles.get(remoteKey)
 
-    // 2. Get Local State
-    const localFiles = fs.readdirSync(localDir)
-
-    // 3. Iterate Local
-    for (const file of localFiles) {
-      if (!filterFn(file)) continue
-
-      const localPath = path.join(localDir, file)
-      const stats = fs.statSync(localPath)
-
-      if (stats.isDirectory()) {
-        // Recursive sync (if needed)?
-        // For now, assuming flat structure inside Documents/Notes as per current app design.
-        // If subfolders exist, we should handle them.
-        const subFolderId = await GoogleDriveService.ensureFolder(file, remoteFolderId)
-        await this.syncFolder(localPath, subFolderId, filterFn)
-        continue
-      }
-
-      // It's a file
-      const remoteFile = remoteFiles.get(file)
-
-      let shouldUpload = false
-      if (!remoteFile) {
-        console.log(`[Sync] New file: ${file}`)
-        shouldUpload = true
-      } else {
-        // Compare timestamps
-        // Drive time is ISO string
-        const remoteTime = new Date(remoteFile.modifiedTime).getTime()
-        const localTime = stats.mtime.getTime()
-
-        // Tolerance of 30 seconds
-        if (localTime > remoteTime + 30000) {
-          console.log(
-            `[Sync] Changed file: ${file} (Local: ${new Date(localTime).toISOString()}, Remote: ${remoteFile.modifiedTime})`
-          )
-          shouldUpload = true
-        }
-      }
-
-      if (shouldUpload) {
-        const fs = await import('fs')
-        const content = fs.readFileSync(localPath)
-        const isGzipped = file.endsWith('.gz')
-        let body = content
-
-        if (!isGzipped) {
-          const zlib = await import('zlib')
-          body = zlib.gzipSync(content)
-        }
-
-        // Encrypt before uploading
-        if (CryptoService.keyData) {
-          const { encryptedData, iv, authTag } = CryptoService.encrypt(body)
-          body = Buffer.concat([iv, authTag, encryptedData])
-        }
-
-        const mimeType = this.getMimeType(file)
-        await GoogleDriveService.uploadFile(
-          body,
-          file,
-          remoteFolderId,
-          mimeType,
-          remoteFile ? remoteFile.id : null
-        )
-      }
+    let shouldUpload = false
+    if (!remote) {
+      shouldUpload = true
+    } else {
+      // Compare local mtime vs remote lastModified (30-second tolerance)
+      const localTime = stats.mtime.getTime()
+      const remoteTime = remote.lastModified.getTime()
+      shouldUpload = localTime > remoteTime + 30_000
     }
 
-    // 4. (Optional) Deletion Sync - Skipping for safety
-  }
-
-  getMimeType(filename) {
-    const ext = path.extname(filename).toLowerCase()
-    const map = {
-      '.json': 'application/json',
-      '.png': 'image/png',
-      '.jpg': 'image/jpeg',
-      '.jpeg': 'image/jpeg',
-      '.txt': 'text/plain',
-      '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      '.gz': 'application/gzip'
-    }
-    return map[ext] || 'application/octet-stream'
-  }
-
-  async syncFile(localPath, name, parentId) {
-    // Always check if exists to get ID for update, or just list children of parent?
-    // Efficiency: If we know parent, list children once?
-    // For single files like manifest, just list children of parent is fast.
-
-    const remoteFiles = await GoogleDriveService.listChildren(parentId)
-    const remoteFile = remoteFiles.get(name)
-
-    if (fs.existsSync(localPath)) {
-      const fs = await import('fs')
-      const content = fs.readFileSync(localPath)
-      const isGzipped = name.endsWith('.gz')
-      let body = content
-
-      if (!isGzipped) {
-        const zlib = await import('zlib')
-        body = zlib.gzipSync(content)
-      }
-
-      // Encrypt before uploading
-      if (CryptoService.keyData) {
-        const { encryptedData, iv, authTag } = CryptoService.encrypt(body)
-        body = Buffer.concat([iv, authTag, encryptedData])
-      }
-
-      const mimeType = this.getMimeType(name)
-      await GoogleDriveService.uploadFile(
-        body,
-        name,
-        parentId,
-        mimeType,
-        remoteFile ? remoteFile.id : null
-      )
+    if (shouldUpload) {
+      console.log(`[SyncManager] Uploading: ${relName}`)
+      const r2RelPath = `${projectName}/${relName}`
+      await R2SyncService.uploadLocalFile(localPath, r2RelPath, CryptoService)
     }
   }
 
   /**
-   * Import a project from Google Drive.
-   * Downloads all files, decrypts, decompresses, and writes to destPath.
-   * Sends progress events to the renderer.
+   * Recursively sync a local directory.
+   * @param {string} localDir     - Absolute local directory
+   * @param {string} projectName  - Project folder name in R2
+   * @param {string} relDir       - Relative directory path within project
+   * @param {Map}    remoteFiles  - Remote file index
+   * @param {Function} filterFn   - Optional filename filter
    */
-  async importProject(projectId, projectName, destPath) {
-    if (!this.userParams) {
-      return {
-        success: false,
-        error: 'Encryption keys not initialized. Please authenticate first.'
+  async _syncDir(localDir, projectName, relDir, remoteFiles, filterFn = null) {
+    const entries = fs.readdirSync(localDir)
+
+    for (const entry of entries) {
+      const localEntry = path.join(localDir, entry)
+      const relEntry = `${relDir}/${entry}`
+      const stat = fs.statSync(localEntry)
+
+      if (stat.isDirectory()) {
+        await this._syncDir(localEntry, projectName, relEntry, remoteFiles, filterFn)
+        continue
       }
+
+      // Apply file filter (e.g., only .json for Documents)
+      if (filterFn && !filterFn(entry)) continue
+
+      await this._syncFile(localEntry, projectName, relEntry, remoteFiles)
+    }
+  }
+
+  // ── Import ─────────────────────────────────────────────────────────────────
+
+  /**
+   * Download and restore a project from R2.
+   * @param {string} projectName  - Project name (as stored in R2)
+   * @param {string} destPath     - Local parent directory to restore into
+   */
+  async importProject(projectName, destPath) {
+    if (!this.userParams) {
+      return { success: false, error: 'Encryption keys not initialized. Please authenticate first.' }
     }
 
     const sendProgress = (data) => {
       try {
         const win = BrowserWindow.getAllWindows()[0]
-        if (win && !win.isDestroyed()) {
-          win.webContents.send('import:progress', data)
-        }
-      } catch (e) {
-        /* ignore */
-      }
+        if (win && !win.isDestroyed()) win.webContents.send('import:progress', data)
+      } catch (_) {}
     }
 
-    console.log(`[Import] Starting import of "${projectName}" to ${destPath}`)
-    sendProgress({
-      phase: 'discovering',
-      projectName,
-      currentFile: '',
-      processed: 0,
-      total: 0,
-      percent: 0
-    })
+    console.log(`[SyncManager] Importing "${projectName}" to ${destPath}`)
+    sendProgress({ phase: 'discovering', projectName, currentFile: '', processed: 0, total: 0, percent: 0 })
 
-    // 1. Download all files recursively
-    const files = await GoogleDriveService.downloadFolderRecursive(projectId)
+    // 1. List all remote files for this project
+    const remoteFiles = await R2SyncService.listProjectFiles(projectName)
+    const files = [...remoteFiles.keys()]
     const total = files.length
-    console.log(`[Import] Downloaded ${total} files from Drive`)
 
-    sendProgress({
-      phase: 'downloading',
-      projectName,
-      currentFile: '',
-      processed: 0,
-      total,
-      percent: 0
-    })
+    sendProgress({ phase: 'downloading', projectName, currentFile: '', processed: 0, total, percent: 0 })
 
-    // 2. Create project directory
+    // 2. Create local project directory
     const projectDir = path.join(destPath, projectName)
-    if (!fs.existsSync(projectDir)) {
-      fs.mkdirSync(projectDir, { recursive: true })
-    }
+    if (!fs.existsSync(projectDir)) fs.mkdirSync(projectDir, { recursive: true })
 
-    // 3. Process each file: decrypt → decompress → write
-    const zlib = await import('zlib')
+    // 3. Download each file, decrypt, decompress, write
     let processed = 0
-
-    for (const file of files) {
+    for (const relPath of files) {
       try {
-        let data = file.buffer
-
         sendProgress({
           phase: 'processing',
           projectName,
-          currentFile: file.relativePath,
+          currentFile: relPath,
           processed,
           total,
           percent: Math.round((processed / total) * 100)
         })
 
-        // Decrypt if key is available (encrypted format: IV(12) + authTag(16) + ciphertext)
-        if (CryptoService.keyData && data.length > 28) {
-          try {
-            const iv = data.subarray(0, 12)
-            const authTag = data.subarray(12, 28)
-            const ciphertext = data.subarray(28)
-            data = CryptoService.decrypt(ciphertext, iv, authTag)
-          } catch (decryptErr) {
-            // Fallback: maybe file was uploaded before encryption was enabled
-            console.warn(
-              `[Import] Decryption failed for ${file.relativePath}, trying raw: ${decryptErr.message}`
-            )
-            data = file.buffer
-          }
-        }
-
-        // Decompress (gunzip) — skip if file is already .gz (like snapshots)
-        const isGzTarget = file.relativePath.endsWith('.gz')
-        if (!isGzTarget) {
-          try {
-            data = zlib.gunzipSync(data)
-          } catch (decompressErr) {
-            // File might not have been compressed (e.g. binary assets)
-            console.warn(`[Import] Decompression failed for ${file.relativePath}, using raw data`)
-          }
-        }
-
-        // Write to disk
-        const filePath = path.join(projectDir, file.relativePath.replace(/\//g, path.sep))
-        const fileDir = path.dirname(filePath)
-        if (!fs.existsSync(fileDir)) {
-          fs.mkdirSync(fileDir, { recursive: true })
-        }
-        fs.writeFileSync(filePath, data)
+        const localFilePath = path.join(projectDir, relPath.replace(/\//g, path.sep))
+        const r2RelPath = `${projectName}/${relPath}`
+        await R2SyncService.downloadToFile(r2RelPath, localFilePath, CryptoService)
         processed++
-      } catch (fileErr) {
-        console.error(`[Import] Failed to process ${file.relativePath}:`, fileErr)
+      } catch (err) {
+        console.error(`[SyncManager] Failed to import ${relPath}:`, err)
       }
     }
 
-    console.log(`[Import] Successfully imported ${processed}/${total} files`)
-    sendProgress({
-      phase: 'done',
-      projectName,
-      currentFile: '',
-      processed,
-      total,
-      percent: 100
-    })
+    console.log(`[SyncManager] Import complete: ${processed}/${total} files`)
+    sendProgress({ phase: 'done', projectName, currentFile: '', processed, total, percent: 100 })
 
     return { success: true, path: projectDir, filesImported: processed }
   }

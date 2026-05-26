@@ -3,7 +3,7 @@ import { BrowserWindow, safeStorage } from 'electron'
 class SupabaseAuthService {
   constructor() {
     this.store = null
-    this.session = null // { access_token, refresh_token, provider_token, provider_refresh_token, user }
+    this.session = null // { access_token, refresh_token, user }
     this.apiUrl = process.env.VITE_API_URL || 'http://localhost:3001/api'
   }
 
@@ -32,10 +32,6 @@ class SupabaseAuthService {
 
   getToken() {
     return this.session ? this.session.access_token : null
-  }
-
-  getGoogleToken() {
-    return this.session ? this.session.provider_token : null
   }
 
   getProfile() {
@@ -214,44 +210,6 @@ class SupabaseAuthService {
     })
   }
 
-  /**
-   * Refreshes the Google OAuth token via the backend securely.
-   */
-  async refreshGoogleToken() {
-    if (!this.session || !this.session.provider_refresh_token) {
-      throw new Error('No refresh token available to refresh Google Drive session')
-    }
-
-    try {
-      console.log('[SupabaseAuthService] Refreshing Google Drive token via backend...')
-      const response = await fetch(`${this.apiUrl}/auth/refresh-google`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          refresh_token: this.session.provider_refresh_token
-        })
-      })
-
-      const data = await response.json()
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to refresh Google token')
-      }
-
-      // Update cached session
-      const updatedSession = {
-        ...this.session,
-        provider_token: data.access_token,
-        provider_refresh_token: data.refresh_token || this.session.provider_refresh_token
-      }
-
-      await this.saveSession(updatedSession)
-      console.log('[SupabaseAuthService] Google Drive token successfully refreshed')
-      return data.access_token
-    } catch (err) {
-      console.error('[SupabaseAuthService] Google token refresh failed:', err)
-      throw err
-    }
-  }
 }
 
 export default new SupabaseAuthService()
