@@ -110,7 +110,7 @@ const ImportProjectModal = () => {
     // Init progress immediately
     setImportProgress({
       phase: 'starting',
-      projectName: selectedProject.name,
+      projectName: selectedProject,
       currentFile: '',
       processed: 0,
       total: 0,
@@ -119,12 +119,11 @@ const ImportProjectModal = () => {
 
     try {
       const result = await window.api.sync.importProject(
-        selectedProject.id,
-        selectedProject.name,
+        selectedProject,
         destPath
       )
       if (result.success) {
-        addNotification('success', `Project "${selectedProject.name}" imported successfully!`)
+        addNotification('success', `Project "${selectedProject}" imported successfully!`)
       } else {
         setImportError(result.error || 'Import failed')
         setImportProgress(null)
@@ -137,18 +136,6 @@ const ImportProjectModal = () => {
     }
   }
 
-  const formatDate = (dateStr) => {
-    if (!dateStr) return ''
-    const d = new Date(dateStr)
-    return d.toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    })
-  }
-
   const isImporting = importProgress && importProgress.phase !== 'done'
   const isDone = importProgress?.phase === 'done'
 
@@ -158,9 +145,9 @@ const ImportProjectModal = () => {
       case 'starting':
         return 'Starting import...'
       case 'discovering':
-        return 'Discovering files on Drive...'
+        return 'Discovering files on cloud backup...'
       case 'downloading':
-        return 'Downloading files from Drive...'
+        return 'Downloading files from cloud backup...'
       case 'processing':
         return 'Decrypting & writing files...'
       case 'done':
@@ -196,9 +183,9 @@ const ImportProjectModal = () => {
               <Download size={20} className="text-white" />
             </div>
             <div>
-              <h2 className="text-lg font-bold">Import from Drive</h2>
+              <h2 className="text-lg font-bold">Import from Cloud Backup</h2>
               <p className="text-xs" style={{ color: 'var(--modal-text-dim)' }}>
-                Download and decrypt a project from Google Drive
+                Download and decrypt a project from Cloudflare R2 backup
               </p>
             </div>
           </div>
@@ -305,26 +292,26 @@ const ImportProjectModal = () => {
             /* Not Connected State */
             <div className="flex flex-col items-center justify-center h-full gap-4 py-12">
               <CloudOff size={48} className="text-gray-600" />
-              <p className="text-gray-400 text-sm">Connect to Google Drive to import projects</p>
+              <p className="text-gray-400 text-sm">Connect to Cloud Backup to import projects</p>
               <button
                 onClick={handleConnect}
                 className="px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold transition-colors flex items-center gap-2"
               >
                 <Cloud size={16} />
-                Connect Google Drive
+                Connect Cloud Backup
               </button>
             </div>
           ) : isLoading ? (
             /* Loading State */
             <div className="flex flex-col items-center justify-center h-full gap-3 py-12">
               <Loader2 size={36} className="text-blue-400 animate-spin" />
-              <p className="text-gray-400 text-sm">Loading projects from Drive...</p>
+              <p className="text-gray-400 text-sm">Loading projects from cloud backup...</p>
             </div>
           ) : projects.length === 0 && !isImporting && !isDone ? (
             /* No Projects State */
             <div className="flex flex-col items-center justify-center h-full gap-3 py-12">
               <Cloud size={48} className="text-gray-600" />
-              <p className="text-gray-400 text-sm">No projects found on Google Drive</p>
+              <p className="text-gray-400 text-sm">No projects found in cloud backup</p>
               <p className="text-gray-500 text-xs">
                 Sync a project first using the Cloud Sync button
               </p>
@@ -342,17 +329,17 @@ const ImportProjectModal = () => {
                     Select a Project
                   </h3>
                   <div className="space-y-1.5 max-h-[200px] overflow-y-auto pr-1">
-                    {projects.map((project) => (
+                    {projects.map((projectName) => (
                       <button
-                        key={project.id}
-                        onClick={() => setSelectedProject(project)}
+                        key={projectName}
+                        onClick={() => setSelectedProject(projectName)}
                         className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left transition-all duration-150 ${
-                          selectedProject?.id === project.id
+                          selectedProject === projectName
                             ? 'bg-blue-600/20 border border-blue-500'
                             : ''
                         }`}
                         style={
-                          selectedProject?.id !== project.id
+                          selectedProject !== projectName
                             ? {
                                 background: 'var(--modal-surface)',
                                 borderColor: 'var(--modal-border)'
@@ -363,7 +350,7 @@ const ImportProjectModal = () => {
                         <FolderOpen
                           size={18}
                           className={
-                            selectedProject?.id === project.id ? 'text-blue-400' : 'text-gray-500'
+                            selectedProject === projectName ? 'text-blue-400' : 'text-gray-500'
                           }
                         />
                         <div className="flex-1 min-w-0">
@@ -371,13 +358,10 @@ const ImportProjectModal = () => {
                             className="text-sm font-medium truncate"
                             style={{ color: 'var(--modal-text)' }}
                           >
-                            {project.name}
-                          </div>
-                          <div className="text-xs text-gray-500">
-                            Last modified: {formatDate(project.modifiedTime)}
+                            {projectName}
                           </div>
                         </div>
-                        {selectedProject?.id === project.id && (
+                        {selectedProject === projectName && (
                           <CheckCircle2 size={16} className="text-blue-400 flex-shrink-0" />
                         )}
                       </button>
@@ -427,7 +411,7 @@ const ImportProjectModal = () => {
                 : isDone
                   ? `Import complete!`
                   : selectedProject
-                    ? `Import "${selectedProject.name}"`
+                    ? `Import "${selectedProject}"`
                     : 'Select a project to import'}
             </span>
           </div>

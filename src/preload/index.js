@@ -119,8 +119,8 @@ const api = {
   sync: {
     now: () => ipcRenderer.invoke('sync:now'),
     listProjects: () => ipcRenderer.invoke('sync:listProjects'),
-    importProject: (projectId, projectName, destPath) =>
-      ipcRenderer.invoke('sync:importProject', { projectId, projectName, destPath }),
+    importProject: (projectName, destPath) =>
+      ipcRenderer.invoke('sync:importProject', { projectName, destPath }),
     onImportProgress: (callback) => {
       const handler = (_event, data) => callback(data)
       ipcRenderer.on('import:progress', handler)
