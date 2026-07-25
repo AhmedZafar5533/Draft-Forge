@@ -123,17 +123,17 @@ export const createFileSystemSlice = (set, get) => ({
 
   // Update item content (with IPC persistence)
   updateItemContent: async (id, content) => {
-    // Update local state immediately
+    // Update decoupled document content store without mutating global items map
     set((state) => ({
-      items: {
-        ...state.items,
-        [id]: { ...state.items[id], content }
+      documentContents: {
+        ...state.documentContents,
+        [id]: content
       }
     }))
 
-    // Persist to file system via IPC
+    // Persist to file system via IPC (pass jsonOnly: true for fast auto-save without heavy DOCX compilation)
     try {
-      const result = await window.api.file.write(id, content)
+      const result = await window.api.file.write(id, content, { jsonOnly: true })
       if (!result.success) {
         console.error('Failed to save content:', result.error)
         get().addNotification(

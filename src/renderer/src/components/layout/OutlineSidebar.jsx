@@ -63,18 +63,25 @@ const OutlineSidebar = ({ editor }) => {
   }, [])
 
   useEffect(() => {
-    if (!editor) return
+    if (!editor || !isOutlineSidebarOpen) return
 
+    let timer = null
     const updateHeadings = () => {
-      setHeadings(extractHeadings(editor))
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(() => {
+        if (!editor.isDestroyed) {
+          setHeadings(extractHeadings(editor))
+        }
+      }, 500)
     }
 
-    updateHeadings()
+    setHeadings(extractHeadings(editor))
     editor.on('update', updateHeadings)
     return () => {
+      if (timer) clearTimeout(timer)
       editor.off('update', updateHeadings)
     }
-  }, [editor, extractHeadings])
+  }, [editor, extractHeadings, isOutlineSidebarOpen])
 
   const scrollToHeading = (pos) => {
     if (!editor) return

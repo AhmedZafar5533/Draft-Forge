@@ -42,6 +42,29 @@ class SupabaseAuthService {
    * Save session securely using safeStorage.
    */
   async saveSession(sessionData) {
+    if (sessionData && sessionData.access_token) {
+      if (!sessionData.user) {
+        sessionData.user = {}
+      }
+      if (!sessionData.user.id) {
+        try {
+          const parts = sessionData.access_token.split('.')
+          if (parts.length >= 2) {
+            const base64Url = parts[1]
+            const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/')
+            const padded = base64.padEnd(base64.length + (4 - base64.length % 4) % 4, '=')
+            const payload = JSON.parse(Buffer.from(padded, 'base64').toString('utf8'))
+            sessionData.user.id = payload.sub || payload.id
+            sessionData.user.email = sessionData.user.email || payload.email
+            sessionData.user.name = sessionData.user.name || payload.user_metadata?.full_name || payload.user_metadata?.name || sessionData.user.email?.split('@')[0] || 'User'
+            console.log('[SupabaseAuthService] saveSession — populated missing user profile from JWT:', sessionData.user)
+          }
+        } catch (err) {
+          console.error('[SupabaseAuthService] saveSession — failed to parse JWT payload:', err)
+        }
+      }
+    }
+
     this.session = sessionData
     if (!this.store) return
 
@@ -153,9 +176,28 @@ class SupabaseAuthService {
               const provider_token = parsedUrl.searchParams.get('provider_token')
               const provider_refresh_token = parsedUrl.searchParams.get('provider_refresh_token')
               
-              const id = parsedUrl.searchParams.get('id')
-              const email = parsedUrl.searchParams.get('email')
-              const name = parsedUrl.searchParams.get('name')
+              let id = parsedUrl.searchParams.get('id')
+              let email = parsedUrl.searchParams.get('email')
+              let name = parsedUrl.searchParams.get('name')
+
+              // Fallback: If id is missing, decode the JWT payload directly
+              if (!id && access_token) {
+                try {
+                  const parts = access_token.split('.')
+                  if (parts.length >= 2) {
+                    const base64Url = parts[1]
+                    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/')
+                    const padded = base64.padEnd(base64.length + (4 - base64.length % 4) % 4, '=')
+                    const payload = JSON.parse(Buffer.from(padded, 'base64').toString('utf8'))
+                    id = payload.sub || payload.id
+                    email = email || payload.email
+                    name = name || payload.user_metadata?.full_name || payload.user_metadata?.name || email?.split('@')[0] || 'User'
+                    console.log('[SupabaseAuthService] Reconstructed profile from JWT payload:', { id, email, name })
+                  }
+                } catch (decodeErr) {
+                  console.error('[SupabaseAuthService] Failed to decode JWT payload:', decodeErr)
+                }
+              }
 
               if (access_token) {
                 const sessionData = {

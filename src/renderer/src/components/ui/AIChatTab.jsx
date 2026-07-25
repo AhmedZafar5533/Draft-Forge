@@ -305,6 +305,14 @@ const AIChatTab = () => {
       if (!finalValue.trim()) return
       if (isGenerating) return
 
+      // Verify authentication before sending messages to the LLM backend
+      const { isAuth, addNotification, openAuthModal } = useStore.getState()
+      if (!isAuth) {
+        addNotification('error', 'Please connect your account to use the AI Assistant.')
+        openAuthModal()
+        return
+      }
+
       let content = finalValue
       if (attachedFileId) {
         const fileName = items[attachedFileId]?.name || 'Unknown File'
@@ -490,7 +498,10 @@ const AIChatTab = () => {
           const localState = await window.api.consistency.readState(projectId)
 
           const token = useStore.getState().token
-          const headers = { 'Content-Type': 'application/json' }
+          const headers = { 
+            'Content-Type': 'application/json',
+            'X-Client-Secret': import.meta.env.VITE_APP_SECRET || ''
+          }
           if (token) {
             headers['Authorization'] = `Bearer ${token}`
           }

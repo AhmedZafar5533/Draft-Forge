@@ -40,17 +40,27 @@ export const GrammarHighlight = Extension.create({
             const meta = tr.getMeta(grammarPluginKey)
             let { decos, rawIssues, ignoredIssues, ignoredIssuesAll } = prevState
 
+            let ignoredChanged = false
             if (meta && meta.ignoredIssues !== undefined) {
               ignoredIssues = meta.ignoredIssues
+              ignoredChanged = true
             }
             if (meta && meta.ignoredIssuesAll !== undefined) {
               ignoredIssuesAll = meta.ignoredIssuesAll
+              ignoredChanged = true
             }
 
-            if (tr.docChanged || (meta && meta.forceRefresh)) {
+            if (meta && meta.type === 'refresh') {
+              decos = meta.decos
+              rawIssues = meta.rawIssues
+            } else if (meta && (meta.forceRefresh || ignoredChanged)) {
+              // Synchronous refresh for explicit user actions (like clicking Ignore)
               const result = buildDecorationSet(tr.doc, ignoredIssues, ignoredIssuesAll)
               decos = result.decos
               rawIssues = result.rawIssues
+            } else if (tr.docChanged) {
+              // Map decorations immediately so they don't break/flicker during typing
+              decos = decos.map(tr.mapping, tr.doc)
             }
 
             return { decos, rawIssues, ignoredIssues, ignoredIssuesAll }
@@ -60,6 +70,43 @@ export const GrammarHighlight = Extension.create({
           decorations(state) {
             const pluginState = grammarPluginKey.getState(state)
             return pluginState ? pluginState.decos : DecorationSet.empty
+          }
+        },
+        view(editorView) {
+          let debounceTimer = null
+
+          const scheduleRefresh = () => {
+            if (debounceTimer) clearTimeout(debounceTimer)
+            debounceTimer = setTimeout(() => {
+              if (editorView.isDestroyed) return
+              const state = editorView.state
+              const pluginState = grammarPluginKey.getState(state)
+              if (!pluginState) return
+
+              const { ignoredIssues, ignoredIssuesAll } = pluginState
+              const result = buildDecorationSet(state.doc, ignoredIssues, ignoredIssuesAll)
+
+              // Dispatch transaction asynchronously to apply newly computed squiggles
+              editorView.dispatch(
+                state.tr.setMeta(grammarPluginKey, {
+                  type: 'refresh',
+                  decos: result.decos,
+                  rawIssues: result.rawIssues
+                })
+              )
+            }, 300) // 300ms typing pause debounce
+          }
+
+          return {
+            update(view, prevState) {
+              // Only schedule check if document has structurally changed
+              if (view.state.doc !== prevState.doc) {
+                scheduleRefresh()
+              }
+            },
+            destroy() {
+              if (debounceTimer) clearTimeout(debounceTimer)
+            }
           }
         }
       })

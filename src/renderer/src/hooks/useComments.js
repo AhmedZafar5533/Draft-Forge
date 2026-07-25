@@ -50,16 +50,21 @@ export const useComments = (editor) => {
 
     extractComments()
 
-    // Re-extract comments whenever the document changes.
-    // ProseMirror transaction event handles both text and mark changes.
+    let timer = null
     const handleUpdate = () => {
-      extractComments()
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(() => {
+        if (!editor.isDestroyed) {
+          extractComments()
+        }
+      }, 300)
     }
 
-    editor.on('transaction', handleUpdate)
+    editor.on('update', handleUpdate)
 
     return () => {
-      editor.off('transaction', handleUpdate)
+      if (timer) clearTimeout(timer)
+      editor.off('update', handleUpdate)
     }
   }, [editor])
 

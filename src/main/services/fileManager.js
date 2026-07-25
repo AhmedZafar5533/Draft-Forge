@@ -646,6 +646,19 @@ export const writeFile = async (projectPath, item, content, options = {}) => {
         jsonString = JSON.stringify(content)
       }
 
+      // Fast path for auto-saves: save JSON cache directly without compiling DOCX binary
+      const { jsonOnly } = options
+      if (jsonOnly) {
+        try {
+          const processedObject = extractImages(jsonObject, projectPath)
+          jsonString = JSON.stringify(processedObject)
+        } catch (e) {
+          // If image processing fails, proceed with original string
+        }
+        writeFileSync(jsonPath, jsonString, 'utf-8')
+        return { success: true }
+      }
+
       // --- SNAPSHOT CHECK REMOVED ---
       // We rely on the frontend/renderer to explicitly call createSnapshot() based on its own
       // logic (char count, time elapsed, idle).

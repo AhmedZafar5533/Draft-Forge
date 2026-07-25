@@ -1,3 +1,4 @@
+const path = require('path')
 const {
   isConfigured,
   getPresignedUploadUrl,
@@ -44,6 +45,19 @@ function userPrefix(userId) {
 }
 
 /**
+ * Security helper: prevents path traversal attacks (e.g. relativePath = '../../../other-user')
+ */
+function isSafePath(relativePath) {
+  if (!relativePath || typeof relativePath !== 'string') return false
+  
+  // Normalize resolves '..' and '.' references
+  const normalized = path.normalize(relativePath)
+  
+  // Enforce relative paths that do not climb above the base directory
+  return !normalized.startsWith('..') && !path.isAbsolute(normalized)
+}
+
+/**
  * POST /api/sync/url
  * Body: { operation: 'upload'|'download', relativePath: string, contentType?: string }
  * relativePath is relative to the user's namespace (e.g. "my-book/Documents/ch1.json.gz")
@@ -58,6 +72,9 @@ async function handleGetUrl(req, res) {
   }
   if (!['upload', 'download'].includes(operation)) {
     return res.status(400).json({ error: 'operation must be "upload" or "download"' })
+  }
+  if (!isSafePath(relativePath)) {
+    return res.status(400).json({ error: 'Invalid or unsafe relativePath provided' })
   }
 
   try {
@@ -87,6 +104,10 @@ async function handleListFiles(req, res) {
   if (!requireAuth(req, res)) return
 
   const { projectName } = req.body || {}
+  if (projectName && !isSafePath(projectName)) {
+    return res.status(400).json({ error: 'Invalid or unsafe projectName provided' })
+  }
+
   const prefix = projectName
     ? `${userPrefix(req.user.id)}${projectName}/`
     : userPrefix(req.user.id)
@@ -119,6 +140,9 @@ async function handleDeleteFile(req, res) {
   const { relativePath } = req.body
   if (!relativePath) {
     return res.status(400).json({ error: 'Missing required field: relativePath' })
+  }
+  if (!isSafePath(relativePath)) {
+    return res.status(400).json({ error: 'Invalid or unsafe relativePath provided' })
   }
 
   try {

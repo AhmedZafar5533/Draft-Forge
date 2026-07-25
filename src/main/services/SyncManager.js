@@ -151,6 +151,36 @@ class SyncManager {
    * The salt is stored in R2 under a hidden config file.
    */
   async initializeKeys(userId) {
+    let activeUserId = userId
+    if (!activeUserId) {
+      const profile = SupabaseAuthService.getProfile()
+      activeUserId = profile?.id
+    }
+
+    if (!activeUserId) {
+      const token = SupabaseAuthService.getToken()
+      if (token) {
+        try {
+          const parts = token.split('.')
+          if (parts.length >= 2) {
+            const base64Url = parts[1]
+            const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/')
+            const padded = base64.padEnd(base64.length + (4 - base64.length % 4) % 4, '=')
+            const payload = JSON.parse(Buffer.from(padded, 'base64').toString('utf8'))
+            activeUserId = payload.sub || payload.id
+            console.log('[SyncManager] Recovered activeUserId from JWT token:', activeUserId)
+          }
+        } catch (e) {
+          console.error('[SyncManager] Failed to recover activeUserId from JWT token:', e)
+        }
+      }
+    }
+
+    if (!activeUserId) {
+      console.error('[SyncManager] initializeKeys error: userId is empty and could not be resolved.')
+      throw new Error('Missing User ID or Salt for key derivation: user profile ID could not be resolved.')
+    }
+
     const configRelPath = '.config/config.salt'
     let salt
 
@@ -176,9 +206,9 @@ class SyncManager {
       }
     }
 
-    await CryptoService.deriveKey(userId, salt)
-    this.userParams = { userId, salt }
-    console.log('[SyncManager] Encryption keys ready for user:', userId)
+    await CryptoService.deriveKey(activeUserId, salt)
+    this.userParams = { userId: activeUserId, salt }
+    console.log('[SyncManager] Encryption keys ready for user:', activeUserId)
   }
 
   // ── Project Context ────────────────────────────────────────────────────────

@@ -25,7 +25,10 @@ class CryptoService {
    * @param {string|Buffer} salt - Random 32-byte salt from config.salt.
    */
   async deriveKey(userId, salt) {
-    if (!userId || !salt) throw new Error('Missing User ID or Salt for key derivation.')
+    if (!userId || !salt) {
+      console.error('[CryptoService] deriveKey error: userId =', userId, ', salt =', salt)
+      throw new Error(`Missing User ID or Salt for key derivation. (userId: ${userId ? 'present' : 'missing'}, salt: ${salt ? 'present' : 'missing'})`)
+    }
 
     // Ensure salt is a Buffer
     const saltBuffer = Buffer.isBuffer(salt) ? salt : Buffer.from(salt, 'hex')

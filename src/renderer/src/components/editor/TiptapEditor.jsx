@@ -61,7 +61,9 @@ function getDocumentMetrics(doc) {
     if (node.isText) {
       const text = node.text
       if (isEmpty && text.trim().length > 0) isEmpty = false
-      charCount += text.replace(/\s/g, '').length
+      for (let i = 0; i < text.length; i++) {
+        if (text.charCodeAt(i) > 32) charCount++
+      }
     }
   })
   return { charCount, isEmpty }
@@ -83,9 +85,6 @@ const TiptapEditor = ({
   const fontSize = useStore((state) => state.fontSize)
   const isTypewriterMode = useStore((state) => state.isTypewriterMode)
   const isFocusMode = useStore((state) => state.isFocusMode)
-
-  const itemContent = useStore(useCallback((state) => state.items[fileId]?.content, [fileId]))
-  const itemExists = useStore(useCallback((state) => !!state.items[fileId], [fileId]))
 
   const setScrollPosition = useStore((state) => state.setScrollPosition)
 
@@ -313,25 +312,6 @@ const TiptapEditor = ({
     return () => window.removeEventListener('beforeunload', handleBeforeUnload)
   }, [editor, fileId])
 
-  // Helper to compare content ignoring title field
-  const contentEquals = (a, b) => {
-    if (a === b) return true
-    if (!a || !b) return false
-    // Fast path: check type and content array length first
-    if (a.type !== b.type) return false
-    const ac = a.content,
-      bc = b.content
-    if (!ac && !bc) return true
-    if (!ac || !bc) return false
-    if (ac.length !== bc.length) return false
-    // Only use JSON.stringify as last resort, ignoring title
-    const aClone = { ...a }
-    const bClone = { ...b }
-    delete aClone.title
-    delete bClone.title
-    return JSON.stringify(aClone) === JSON.stringify(bClone)
-  }
-
   const saveContent = useCallback(() => {
     if (!fileId || !editor) return
     if (saveTimeoutRef.current) {
@@ -372,10 +352,16 @@ const TiptapEditor = ({
       let words = 0
       editor.state.doc.descendants((node) => {
         if (node.isText) {
-          const text = node.text.trim()
-          if (text) {
-            const match = text.match(/\S+/g)
-            if (match) words += match.length
+          const text = node.text
+          let inWord = false
+          for (let i = 0; i < text.length; i++) {
+            const isSpace = text.charCodeAt(i) <= 32
+            if (!isSpace && !inWord) {
+              words++
+              inWord = true
+            } else if (isSpace) {
+              inWord = false
+            }
           }
         }
       })
@@ -578,26 +564,6 @@ const TiptapEditor = ({
   const idleTimeoutRef = useRef(null)
   const diffSaveTimeoutRef = useRef(null)
 
-  useEffect(() => {
-    if (!editor || !fileId || !itemExists) return
-    if (contentEquals(itemContent, lastSavedContent.current)) return
-
-    // Only update editor if actual content changed (ignoring title)
-    if (itemContent && !contentEquals(itemContent, lastSavedContent.current)) {
-      // Defer update to avoid "flushSync was called from inside a lifecycle method" warning
-      // This can happen if setContent triggers React Node View updates synchronously
-      setTimeout(() => {
-        if (editor.isDestroyed) return
-        editor.commands.setContentBypass(itemContent)
-        lastSavedContent.current = itemContent
-
-        // Manually trigger updates ensuring UI (word count/spellcheck) is fresh
-        updateWordCount({ skipStats: true })
-        debouncedSpellCheck()
-      }, 0)
-    }
-  }, [itemContent, fileId, editor, itemExists, updateWordCount, debouncedSpellCheck])
-
   const [isSwitching, setIsSwitching] = React.useState(false)
 
   useLayoutEffect(() => {
@@ -612,7 +578,9 @@ const TiptapEditor = ({
     const loadContent = async (retryCount = 0) => {
       // Show persisted store content immediately (avoids blank editor on startup)
       if (retryCount === 0) {
-        const storeContent = useStore.getState().items[fileId]?.content
+        const storeContent =
+          useStore.getState().documentContents?.[fileId] ||
+          useStore.getState().items[fileId]?.content
         if (storeContent && typeof storeContent === 'object' && storeContent.content) {
           lastWordCountRef.current = null // Reset for new file
           editor.commands.setContentBypass(storeContent)
@@ -649,7 +617,7 @@ const TiptapEditor = ({
             content = { ...content, title: currentTitle }
           }
 
-          const isDifferent = !contentEquals(lastSavedContent.current, content)
+          const isDifferent = lastSavedContent.current !== content
 
           if (isDifferent) {
             lastWordCountRef.current = null // Reset for new file
@@ -664,7 +632,7 @@ const TiptapEditor = ({
 
             lastSnapshotRef.current = {
               time: Date.now(),
-              charCount: editor.getText().replace(/\s/g, '').length
+              charCount: getDocumentMetrics(editor.state.doc).charCount
             }
 
             if (shouldAutoFocusRef.current) {
@@ -683,8 +651,11 @@ const TiptapEditor = ({
             })
           } else {
             // Content is the same (e.g. re-opening same file)
-            const fallback = itemContent || ''
-            if (!contentEquals(lastSavedContent.current, fallback)) {
+            const fallback =
+              useStore.getState().documentContents?.[fileId] ||
+              useStore.getState().items[fileId]?.content ||
+              ''
+            if (lastSavedContent.current !== fallback && fallback) {
               editor.commands.setContentBypass(fallback)
               lastSavedContent.current = fallback
             }
@@ -709,8 +680,11 @@ const TiptapEditor = ({
         if (cancelled) return
         console.error('[Editor] Failed to load file content:', error)
         useStore.getState().addNotification('error', `Failed to load: ${error.message}`)
-        const fallback = itemContent || ''
-        if (!contentEquals(lastSavedContent.current, fallback)) {
+        const fallback =
+          useStore.getState().documentContents?.[fileId] ||
+          useStore.getState().items[fileId]?.content ||
+          ''
+        if (lastSavedContent.current !== fallback && fallback) {
           editor.commands.setContentBypass(fallback)
           lastSavedContent.current = fallback
         }
@@ -744,12 +718,6 @@ const TiptapEditor = ({
       // debouncedUpdateWordCount() - Moved after undo/redo detection
       incrementalSpellCheck(transaction)
 
-      if (diffSaveTimeoutRef.current) clearTimeout(diffSaveTimeoutRef.current)
-      diffSaveTimeoutRef.current = setTimeout(() => {
-        const content = editor.getJSON()
-        saveDiff(content)
-      }, 10000)
-
       const currentSize = transaction.doc.content.size
 
       if (!lastSnapshotRef.current.docSize) {
@@ -778,7 +746,8 @@ const TiptapEditor = ({
       const timeSinceSnap = now - lastSnapshotRef.current.time
       const sizeDiff = Math.abs(currentSize - lastSnapshotRef.current.docSize)
 
-      if (sizeDiff > 500) {
+      // Only trigger auto-snapshot on major document changes (>5000 tokens) or time elapsed (>5 mins)
+      if (sizeDiff > 5000) {
         const metrics = getDocumentMetrics(editor.state.doc)
         createSnapshotWrapper(null, metrics)
         return

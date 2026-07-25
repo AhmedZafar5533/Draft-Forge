@@ -1,4 +1,5 @@
 const { supabase } = require('../services/supabaseService')
+const { syncUserToMongo } = require('../services/mongoSyncService')
 
 class AuthController {
   /**
@@ -474,10 +475,16 @@ class AuthController {
 
       // Check if user was immediately logged in (email confirmation disabled in Supabase)
       if (data.session) {
+        if (data.session.user) {
+          await syncUserToMongo(data.session.user).catch((e) => console.error('[MongoSync] Signup sync failed:', e.message))
+        }
         const successUrl = this.buildSuccessUrl(backendUrl, data.session)
         return res.json({ redirectUrl: successUrl.toString() })
       } else {
-        // Confirmation email sent
+        // Confirmation email sent (user is still created in Supabase Auth table)
+        if (data.user) {
+          await syncUserToMongo(data.user).catch((e) => console.error('[MongoSync] Signup sync failed:', e.message))
+        }
         return res.json({ confirmationRequired: true })
       }
     } catch (err) {
@@ -503,6 +510,9 @@ class AuthController {
       }
 
       const backendUrl = process.env.BACKEND_URL || `${req.protocol}://${req.get('host')}`
+      if (data.session && data.session.user) {
+        await syncUserToMongo(data.session.user).catch((e) => console.error('[MongoSync] Login sync failed:', e.message))
+      }
       const successUrl = this.buildSuccessUrl(backendUrl, data.session)
       
       return res.json({ redirectUrl: successUrl.toString() })
@@ -557,6 +567,9 @@ class AuthController {
           return res.status(400).send(`Authentication failed: ${error.message}`)
         }
 
+        if (data.session && data.session.user) {
+          await syncUserToMongo(data.session.user).catch((e) => console.error('[MongoSync] Callback sync failed:', e.message))
+        }
         const successUrl = this.buildSuccessUrl(backendUrl, data.session)
         return res.redirect(successUrl.toString())
       }

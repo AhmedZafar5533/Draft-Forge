@@ -1,6 +1,7 @@
 const express = require('express')
 const router = express.Router()
 const authController = require('../controllers/authController')
+const { requireClientSecret } = require('../middleware/authMiddleware')
 
 // UI Renders
 router.get('/login', authController.renderLogin.bind(authController))
@@ -10,11 +11,11 @@ router.get('/success', authController.renderSuccess.bind(authController))
 router.get('/login-url-redirect', authController.redirectGoogleLogin.bind(authController))
 
 // API Integrations
-router.get('/login-url', authController.getLoginUrl.bind(authController))
+router.get('/login-url', requireClientSecret, authController.getLoginUrl.bind(authController))
 router.get('/callback', authController.handleCallback.bind(authController))
 
 // Email Credentials Auth
-router.post('/email-login', authController.handleEmailLogin.bind(authController))
-router.post('/email-signup', authController.handleEmailSignup.bind(authController))
+router.post('/email-login', requireClientSecret, authController.handleEmailLogin.bind(authController))
+router.post('/email-signup', requireClientSecret, authController.handleEmailSignup.bind(authController))
 
 module.exports = router

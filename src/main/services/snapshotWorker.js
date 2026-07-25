@@ -154,22 +154,19 @@ const handlers = {
 
   createSnapshot: ({ projectPath, fileId, content, label, isManual }) => {
     try {
+      const contentObj = typeof content === 'string' ? tryParse(content) : content
+      const newJsonStr = typeof content === 'string' ? content : JSON.stringify(contentObj)
+      const currentHash = createHash('sha256').update(newJsonStr).digest('hex')
+
+      if (memoryStore[fileId]?.lastHash === currentHash) {
+        return { success: true, skipped: true }
+      }
+
       const snapshotDir = getSnapshotDir(projectPath, fileId)
       if (!existsSync(snapshotDir)) mkdirSync(snapshotDir, { recursive: true })
 
-      // Init/Sync memory store
-      if (!memoryStore[fileId]) {
-        memoryStore[fileId] = { content: {}, lastVersionId: 0 }
-      }
-
-      const contentObj = typeof content === 'string' ? tryParse(content) : content
-
-      // Deduplication
-      const newJsonStr = JSON.stringify(contentObj)
-      const currentHash = createHash('sha256').update(newJsonStr).digest('hex')
-
       const index = getIndex(snapshotDir)
-      if (index.length > 0) {
+      if (index.length > 0 && !memoryStore[fileId]?.lastHash) {
         const lastEntry = index[index.length - 1]
         try {
           const p = join(snapshotDir, `${lastEntry.id}.json.gz`)
@@ -178,6 +175,7 @@ const handlers = {
             const lastJson = gunzipSync(compressed).toString()
             const lastHash = createHash('sha256').update(lastJson).digest('hex')
             if (lastHash === currentHash) {
+              memoryStore[fileId] = { lastHash, lastVersionId: lastEntry.versionId }
               return { success: true, skipped: true, snapshotId: lastEntry.id }
             }
           }
@@ -201,7 +199,7 @@ const handlers = {
         compressed: true
       })
 
-      memoryStore[fileId] = { content: contentObj, lastVersionId: versionId }
+      memoryStore[fileId] = { lastHash: currentHash, lastVersionId: versionId }
 
       // Prune logic
       if (index.length >= MAX_SNAPSHOTS) {

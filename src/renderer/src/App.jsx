@@ -215,7 +215,15 @@ const App = () => {
   // Check Auth Status on Mount
   useEffect(() => {
     window.api.auth.status().then((status) => {
-      useStore.getState().setIsAuth(status)
+      if (status && status.isAuthenticated) {
+        useStore.getState().setIsAuth(true)
+        useStore.getState().setToken(status.token)
+        useStore.getState().setUserProfile(status.profile)
+      } else {
+        useStore.getState().setIsAuth(false)
+        useStore.getState().setToken(null)
+        useStore.getState().setUserProfile(null)
+      }
     })
   }, [])
 

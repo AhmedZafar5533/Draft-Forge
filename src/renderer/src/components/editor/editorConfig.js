@@ -22,7 +22,12 @@ import { CommentExtension } from '../../extensions/CommentExtension'
 import WordLimit from '../../extensions/WordLimit'
 
 export const getEditorExtensions = () => [
-  StarterKit,
+  StarterKit.configure({
+    history: {
+      depth: 10,
+      newGroupDelay: 500
+    }
+  }),
   AutoCapitalize,
   CommentExtension,
   Typography,

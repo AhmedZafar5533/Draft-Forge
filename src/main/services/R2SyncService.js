@@ -38,7 +38,8 @@ class R2SyncService {
     const url = `${this._backendUrl}${endpoint}`
     const headers = {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${this._token}`
+      Authorization: `Bearer ${this._token}`,
+      'X-Client-Secret': process.env.VITE_APP_SECRET || ''
     }
 
     return new Promise((resolve, reject) => {

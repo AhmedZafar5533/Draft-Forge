@@ -5,7 +5,7 @@
 import initSqlJs from 'sql.js'
 import { app } from 'electron'
 import { join } from 'path'
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs'
+import { readFileSync, writeFileSync, existsSync, mkdirSync, promises as fsPromises } from 'fs'
 
 let db = null
 
@@ -164,17 +164,50 @@ export const initDatabase = async () => {
   }
 }
 
-// Save database to file
-const saveDatabase = () => {
-  if (!db) return
+let saveTimeout = null
+let isSaving = false
+let needsSaveAgain = false
 
+const saveDatabaseSync = () => {
+  if (!db) return
   try {
     const data = db.export()
     const buffer = Buffer.from(data)
     writeFileSync(getDbPath(), buffer)
   } catch (error) {
-    console.error('[Database] Save error:', error)
+    console.error('[Database] Sync Save error:', error)
   }
+}
+
+const saveDatabaseAsync = async () => {
+  if (!db) return
+  if (isSaving) {
+    needsSaveAgain = true
+    return
+  }
+  isSaving = true
+  needsSaveAgain = false
+  try {
+    const data = db.export()
+    const buffer = Buffer.from(data)
+    await fsPromises.writeFile(getDbPath(), buffer)
+  } catch (error) {
+    console.error('[Database] Async Save error:', error)
+  } finally {
+    isSaving = false
+    if (needsSaveAgain) {
+      saveDatabaseAsync()
+    }
+  }
+}
+
+// Save database to file (Debounced & Async)
+const saveDatabase = () => {
+  if (saveTimeout) clearTimeout(saveTimeout)
+  saveTimeout = setTimeout(() => {
+    saveTimeout = null
+    saveDatabaseAsync()
+  }, 500) // 500ms debounce
 }
 
 // Get all recent projects (sorted by last opened)
@@ -368,6 +401,11 @@ export const getCharactersWithMentions = (projectId) => {
 
 // Close database connection
 export const closeDatabase = () => {
+  if (saveTimeout) {
+    clearTimeout(saveTimeout)
+    saveTimeout = null
+  }
+  saveDatabaseSync() // Ensure final state is written synchronously on close
   if (db) {
     db.close()
     db = null

@@ -75,7 +75,10 @@ const AuthModal = () => {
       const endpoint = activeTab === 'signin' ? '/auth/email-login' : '/auth/email-signup'
       const response = await fetch(`${API_URL}${endpoint}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 
+          'Content-Type': 'application/json',
+          'X-Client-Secret': import.meta.env.VITE_APP_SECRET || ''
+        },
         body: JSON.stringify({ email, password })
       })
 
@@ -93,9 +96,30 @@ const AuthModal = () => {
         const urlObj = new URL(data.redirectUrl)
         const access_token = urlObj.searchParams.get('access_token')
         const refresh_token = urlObj.searchParams.get('refresh_token')
-        const emailVal = urlObj.searchParams.get('email')
-        const nameVal = urlObj.searchParams.get('name')
-        const idVal = urlObj.searchParams.get('id')
+        let emailVal = urlObj.searchParams.get('email')
+        let nameVal = urlObj.searchParams.get('name')
+        let idVal = urlObj.searchParams.get('id')
+
+        // Fallback: If id is missing, decode the JWT payload directly
+        if (!idVal && access_token) {
+          try {
+            const base64Url = access_token.split('.')[1]
+            const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/')
+            const jsonPayload = decodeURIComponent(
+              window.atob(base64)
+                .split('')
+                .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+                .join('')
+            )
+            const payload = JSON.parse(jsonPayload)
+            idVal = payload.sub
+            emailVal = emailVal || payload.email
+            nameVal = nameVal || payload.user_metadata?.full_name || payload.user_metadata?.name || emailVal?.split('@')[0] || 'User'
+            console.log('[AuthModal] Reconstructed profile from JWT payload:', { idVal, emailVal, nameVal })
+          } catch (decodeErr) {
+            console.error('[AuthModal] Failed to decode JWT payload:', decodeErr)
+          }
+        }
 
         const session = {
           access_token,

@@ -41,6 +41,16 @@ export const useStore = create(
         ...createFileSystemSlice(set, get),
         ...createSnapshotSlice(set, get),
 
+        // Decoupled Heavy Document Content (Not persisted in localStorage to avoid quota issues and re-renders)
+        documentContents: {},
+        setDocumentContent: (id, content) =>
+          set((state) => ({
+            documentContents: {
+              ...state.documentContents,
+              [id]: content
+            }
+          })),
+
         // UI States
         isBibleOpen: true,
         isBinderOpen: true,

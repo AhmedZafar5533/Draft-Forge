@@ -6,7 +6,10 @@ const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api'
 
 const getAuthHeaders = (extraHeaders = {}) => {
   const token = useStore.getState().token
-  const headers = { ...extraHeaders }
+  const headers = { 
+    ...extraHeaders,
+    'X-Client-Secret': import.meta.env.VITE_APP_SECRET || ''
+  }
   if (token) {
     headers['Authorization'] = `Bearer ${token}`
   }

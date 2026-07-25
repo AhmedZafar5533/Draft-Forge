@@ -1,25 +1,63 @@
 const { verifyToken } = require('../services/supabaseService')
+const { syncUserToMongo } = require('../services/mongoSyncService')
+
+const CLIENT_APP_SECRET = (process.env.CLIENT_APP_SECRET || '').trim()
 
 /**
- * Express middleware to authenticate Supabase JWT tokens.
- * Attaches the user object to req.user.
+ * Soft token verification: tries to decode the Supabase JWT but doesn't throw 401 if missing.
  */
 async function authMiddleware(req, res, next) {
   try {
     const authHeader = req.headers.authorization
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      // Soft validation: let request pass without req.user if header is missing
-      return next()
-    }
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const token = authHeader.split(' ')[1]
+      const user = await verifyToken(token)
+      req.user = user
 
-    const token = authHeader.split(' ')[1]
-    const user = await verifyToken(token)
-    req.user = user
+      // Self-healing: Sync user to MongoDB in background
+      if (user && user.id) {
+        syncUserToMongo(user).catch((syncErr) => {
+          console.error('[AuthMiddleware] MongoDB user sync failed:', syncErr.message)
+        })
+      }
+    }
     next()
   } catch (err) {
     console.error('[AuthMiddleware] Token verification failed:', err.message)
+    // If a token is provided but is invalid, we return 401 immediately
     return res.status(401).json({ error: 'Unauthorized: ' + err.message })
   }
 }
 
-module.exports = authMiddleware
+/**
+ * Strict client-secret middleware: ensures the request carries the correct app-level header.
+ */
+function requireClientSecret(req, res, next) {
+  const clientSecret = req.headers['x-client-secret']
+  
+  if (!CLIENT_APP_SECRET) {
+    return next()
+  }
+
+  if (!clientSecret || clientSecret.trim() !== CLIENT_APP_SECRET) {
+    return res.status(403).json({ error: 'Forbidden: invalid or unauthorized client application' })
+  }
+  
+  next()
+}
+
+/**
+ * Strict authentication middleware: ensures the request is fully authenticated with a user token.
+ */
+function requireAuth(req, res, next) {
+  if (!req.user || !req.user.id) {
+    return res.status(401).json({ error: 'Unauthorized: authentication required' })
+  }
+  next()
+}
+
+module.exports = {
+  authMiddleware,
+  requireClientSecret,
+  requireAuth
+}
