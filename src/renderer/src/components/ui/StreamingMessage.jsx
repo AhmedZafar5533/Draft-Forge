@@ -18,6 +18,7 @@ import {
   Check,
   User,
   Sparkles,
+  Wand2,
   BookOpen,
   ChevronDown,
   Lock,
@@ -29,12 +30,34 @@ import BibleUpdateSummary from './BibleUpdateSummary'
 
 /* ─── Parsing Helpers ──────────────────────────────────────────────────────── */
 
+function stripRoboticHeaders(text) {
+  if (!text) return ''
+
+  let cleaned = text
+  const patterns = [
+    /^(?:\s*|#+\s*)*(?:\d+\.?\s*)?ACKNOWLEDGMENT(?:\s*[:\-]*\s*)*\n+/gi,
+    /^(?:\s*|#+\s*)*(?:\d+\.?\s*)?YOUR\s+RESPONSE(?:\s*[:\-]*\s*)*\n+/gi,
+    /\n+(?:\s*|#+\s*)*(?:\d+\.?\s*)?YOUR\s+RESPONSE(?:\s*[:\-]*\s*)*\n+/gi,
+    /\n+(?:\s*|#+\s*)*(?:\d+\.?\s*)?CONSEQUENCE(?:\s*FLAGS)?(?:\s*[:\-]*\s*)*\n+/gi,
+    /\n+(?:\s*|#+\s*)*(?:\d+\.?\s*)?STATUS\s+SNAPSHOT(?:\s*[:\-]*\s*)*\n*/gi
+  ]
+
+  for (const pattern of patterns) {
+    cleaned = cleaned.replace(pattern, (match) => {
+      return match.startsWith('\n') ? '\n\n' : ''
+    })
+  }
+
+  cleaned = cleaned.replace(/\n{3,}/g, '\n\n')
+  return cleaned.trim()
+}
+
 function cleanMessageContent(content) {
   if (!content) return { text: '', snapshot: null }
 
   const startIdx = content.indexOf('┌')
   if (startIdx === -1) {
-    return { text: content, snapshot: null }
+    return { text: stripRoboticHeaders(content), snapshot: null }
   }
 
   const textBefore = content.substring(0, startIdx).trim()
@@ -43,7 +66,7 @@ function cleanMessageContent(content) {
   const endIdx = boxText.indexOf('┘')
   if (endIdx === -1) {
     // Box is currently streaming/incomplete, just return the text before it
-    return { text: textBefore, snapshot: null }
+    return { text: stripRoboticHeaders(textBefore), snapshot: null }
   }
 
   const completeBox = boxText.substring(0, endIdx + 1)
@@ -92,7 +115,7 @@ function cleanMessageContent(content) {
     sections.locked.length > 0 || sections.exploring.length > 0 || sections.setAside.length > 0
 
   return {
-    text: cleanText,
+    text: stripRoboticHeaders(cleanText),
     snapshot: hasData ? sections : null
   }
 }
@@ -528,8 +551,8 @@ export const StreamingBubble = memo(({ msg, isGenerating }) => {
   return (
     <div className="flex gap-3 msg-enter flex-row">
       {/* Avatar */}
-      <div className="shrink-0 w-6 h-6 rounded-md border border-[var(--border)] bg-[var(--surface-2)] flex items-center justify-center mt-0.5">
-        <Sparkles size={11} className="text-[var(--muted)]" />
+      <div className="shrink-0 w-6 h-6 rounded-md bg-purple-50 dark:bg-purple-950/40 border border-purple-200/50 dark:border-purple-800/50 flex items-center justify-center mt-0.5">
+        <Wand2 size={11} className="text-purple-600 dark:text-purple-400" />
       </div>
 
       {/* Content: full width, no box */}

@@ -6,7 +6,7 @@ const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api'
 
 const getAuthHeaders = (extraHeaders = {}) => {
   const token = useStore.getState().token
-  const headers = { 
+  const headers = {
     ...extraHeaders,
     'X-Client-Secret': import.meta.env.VITE_APP_SECRET || ''
   }
@@ -268,6 +268,10 @@ export const useAIStore = create((set, get) => ({
       if (response.ok) {
         const { bible, changeLog } = await response.json()
         set({ storyBible: bible, storyBibleChangeLog: changeLog || [] })
+      } else if (response.status === 401) {
+        if (window.api?.auth?.logout) {
+          window.api.auth.logout()
+        }
       }
     } catch (err) {
       console.error('[aiStore] fetchStoryBible error:', err)
@@ -292,6 +296,11 @@ export const useAIStore = create((set, get) => ({
         set({ storyBible: bible })
         useStore.getState().addNotification('success', 'Story Bible saved successfully')
         return true
+      } else if (response.status === 401) {
+        if (window.api?.auth?.logout) {
+          window.api.auth.logout()
+        }
+        return false
       }
     } catch (err) {
       console.error('[aiStore] updateStoryBible error:', err)
@@ -321,6 +330,13 @@ export const useAIStore = create((set, get) => ({
           extractedIdea: pendingBibleDiff.extractedIdea
         })
       })
+
+      if (response.status === 401) {
+        if (window.api?.auth?.logout) {
+          window.api.auth.logout()
+        }
+        return
+      }
 
       if (!response.ok) throw new Error('Bible patch request failed')
 
@@ -427,7 +443,27 @@ export const useAIStore = create((set, get) => ({
         })
       })
 
-      if (!response.ok) throw new Error('Failed to connect to AI server')
+      if (!response.ok) {
+        if (response.status === 401) {
+          if (window.api?.auth?.logout) {
+            window.api.auth.logout()
+          }
+          throw new Error(
+            'Authentication required. Please connect your account or sign in to use the AI Assistant.'
+          )
+        } else {
+          let errText = 'Failed to connect to AI server'
+          try {
+            const errJson = await response.json()
+            if (errJson && errJson.error) {
+              errText = errJson.error
+            }
+          } catch {
+            // Not a JSON response
+          }
+          throw new Error(errText)
+        }
+      }
 
       const reader = response.body.getReader()
       const decoder = new TextDecoder()
@@ -609,9 +645,14 @@ export const useAIStore = create((set, get) => ({
       return fullContent
     } catch (err) {
       console.error('[aiStore] sendMessage error:', err)
-      const errorMessage =
-        'Sorry, I encountered an error connecting to the AI server. ' +
-        'Please make sure the backend is running.'
+      const isAuthError =
+        err.message &&
+        (err.message.includes('Authentication required') ||
+          err.message.includes('Unauthorized') ||
+          err.message.includes('auth'))
+      const errorMessage = isAuthError
+        ? 'Please connect your account or sign in to use the AI Assistant. Your session may have expired.'
+        : `Sorry, I encountered an error connecting to the AI server. ${err.message || 'Please make sure the backend is running.'}`
 
       window.dispatchEvent(
         new CustomEvent('ai-stream-end', {
@@ -692,6 +733,11 @@ export const useAIStore = create((set, get) => ({
       })
 
       if (!response.ok) {
+        if (response.status === 401) {
+          if (window.api?.auth?.logout) {
+            window.api.auth.logout()
+          }
+        }
         throw new Error(`Failed to generate snapshot: ${response.statusText}`)
       }
 
@@ -704,7 +750,9 @@ export const useAIStore = create((set, get) => ({
           snapshot
         )
         if (ok) {
-          console.log(`[aiStore] Saved snapshot chunk ${chunkIndex} (turns ${startTurn}-${endTurn}) to DB`)
+          console.log(
+            `[aiStore] Saved snapshot chunk ${chunkIndex} (turns ${startTurn}-${endTurn}) to DB`
+          )
         } else {
           console.error(`[aiStore] Failed to save snapshot chunk ${chunkIndex} to DB`)
         }

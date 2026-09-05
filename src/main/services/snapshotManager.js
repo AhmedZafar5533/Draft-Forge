@@ -27,7 +27,7 @@ const { createHash } = require('crypto')
 
 // Constants
 const SNAPSHOT_DIR_NAME = '.snapshots'
-const MAX_SNAPSHOTS = 40
+const MAX_SNAPSHOTS = 10
 
 // In-memory buffer (Worker Side)
 const memoryStore = {}

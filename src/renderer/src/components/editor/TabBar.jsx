@@ -3,19 +3,17 @@ import { useStore } from '../../store/store'
 import React from 'react'
 
 const TabBar = React.memo(({ pane = null }) => {
-  const {
-    items,
-    openTabs,
-    activeTabId,
-    closeTab,
-    setActiveTab,
-    isSplitView,
-    splitTabs,
-    setSplitTab,
-    activeSplitPane,
-    setActiveSplitPane,
-    toggleSplitView
-  } = useStore()
+  const items = useStore((s) => s.items)
+  const openTabs = useStore((s) => s.openTabs)
+  const activeTabId = useStore((s) => s.activeTabId)
+  const closeTab = useStore((s) => s.closeTab)
+  const setActiveTab = useStore((s) => s.setActiveTab)
+  const isSplitView = useStore((s) => s.isSplitView)
+  const splitTabs = useStore((s) => s.splitTabs)
+  const setSplitTab = useStore((s) => s.setSplitTab)
+  const activeSplitPane = useStore((s) => s.activeSplitPane)
+  const setActiveSplitPane = useStore((s) => s.setActiveSplitPane)
+  const toggleSplitView = useStore((s) => s.toggleSplitView)
 
   const displayedTabId = pane ? splitTabs[pane] : activeTabId
   const isActivePane = pane ? activeSplitPane === pane : true

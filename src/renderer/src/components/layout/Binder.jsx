@@ -737,7 +737,9 @@ const DragPreview = ({ id }) => {
 
 /* ─── Binder Footer ────────────────────────────────────────────── */
 const BinderFooter = React.memo(() => {
-  const { sessionDeletedWords, syncStatus, isAuth } = useStore()
+  const sessionDeletedWords = useStore((state) => state.sessionDeletedWords)
+  const syncStatus = useStore((state) => state.syncStatus)
+  const isAuth = useStore((state) => state.isAuth)
   const selectedItemId = useStore((state) => state.selectedItemId)
   const items = useStore((state) => state.items || {})
   const activeTabId = useStore((state) => state.activeTabId)
@@ -879,6 +881,8 @@ const Binder = () => {
   const loadItemsFromManifest = useStore((state) => state.loadItemsFromManifest)
   const setItemToDelete = useStore((state) => state.setItemToDelete)
   const selectedItemId = useStore((state) => state.selectedItemId)
+  const activeTabId = useStore((state) => state.activeTabId)
+  const isChatActive = activeTabId === 'ai-chat'
 
   const hasRoot = useStore((state) => !!state.items['root'])
 
@@ -1014,13 +1018,15 @@ const Binder = () => {
         }
         addOpenNote(id)
         selectItem(id)
+        if (isChatActive && isBinderOpen) toggleBinder()
       } else if (item?.type === 'file') {
         openTab(id)
+        if (isChatActive && isBinderOpen) toggleBinder()
       } else {
         selectItem(id)
       }
     },
-    [addOpenNote, openTab, selectItem]
+    [addOpenNote, openTab, selectItem, isChatActive, isBinderOpen, toggleBinder]
   )
 
   const handleContextMenu = (e, itemId) => {
@@ -1161,10 +1167,10 @@ const Binder = () => {
       )}
 
       {/* ── Overlay backdrop ── */}
-      {isBinderOpen && isOverlayMode && isCompactView && (
+      {isBinderOpen && ((isOverlayMode && isCompactView) || isChatActive) && (
         <div
           onClick={toggleBinder}
-          className="fixed inset-0 z-30 bg-black/20 dark:bg-black/40 backdrop-blur-[2px] transition-opacity duration-300"
+          className="fixed inset-0 z-40 bg-black/20 dark:bg-black/40 backdrop-blur-[2px] transition-opacity duration-300"
         />
       )}
 
@@ -1173,8 +1179,8 @@ const Binder = () => {
         ref={sidebarRef}
         style={{
           width: isBinderOpen ? (isCompactView ? 280 : binderWidth) : 0,
-          ...(isOverlayMode
-            ? { position: 'fixed', zIndex: 40, top: '32px', height: 'calc(100vh - 32px)', left: 0 }
+          ...(isOverlayMode || isChatActive
+            ? { position: 'fixed', zIndex: 50, top: '32px', height: 'calc(100vh - 32px)', left: 0 }
             : {}),
           background: 'var(--color-notion-sidebar)',
           borderRightColor: 'var(--color-notion-border)'
@@ -1183,7 +1189,7 @@ const Binder = () => {
           flex-shrink-0 flex flex-col relative border-r
           transition-all duration-300 ease-[cubic-bezier(0.25,0.46,0.45,0.94)]
           ${!isBinderOpen ? 'opacity-0 overflow-hidden' : ''}
-          ${isOverlayMode ? 'shadow-2xl' : ''}
+          ${isOverlayMode || isChatActive ? 'shadow-2xl' : ''}
           select-none
         `}
       >

@@ -7,8 +7,9 @@ import { getEditorExtensions } from './editorConfig'
 import { useStore } from '../../store/store'
 
 const SnapshotDiffView = ({ snapshotContent, currentContent, onClose, onRestore }) => {
-  const [showDiff, setShowDiff] = useState(true)
-  const { fontFamily, fontSize } = useStore()
+  const [showDiff, setShowDiff] = useState(false)
+  const fontFamily = useStore((state) => state.fontFamily)
+  const fontSize = useStore((state) => state.fontSize)
 
   // 1. Read-only Editor for "Clean" Visual View
   const snapshotEditor = useEditor({
@@ -46,41 +47,34 @@ const SnapshotDiffView = ({ snapshotContent, currentContent, onClose, onRestore 
     }
   }, [snapshotEditor, fontFamily, fontSize])
 
-  // 2. Block-Level Diff Logic (HTML Generation)
+  // 2. Block-Level Diff Logic (HTML Generation) - Computed ONLY when Diff view is requested
   const diffElements = useMemo(() => {
+    if (!showDiff) return null
+
     const snapshotBlocks = snapshotContent?.content || []
     const currentBlocks = currentContent?.content || []
 
-    // Compare blocks by stringifying JSON (deep equality equivalent)
+    // Compare blocks by stringifying JSON
     const snapshotJson = snapshotBlocks.map((b) => JSON.stringify(b))
     const currentJson = currentBlocks.map((b) => JSON.stringify(b))
 
-    // Diff Arrays: (Current, Snapshot) -> removed=New(Green), added=Old(Red)
     const d = Diff.diffArrays(currentJson, snapshotJson)
     const extensions = getEditorExtensions()
 
     return d.map((part, i) => {
-      // Parse JSON back to blocks
       const blocks = part.value.map((jsonStr) => JSON.parse(jsonStr))
 
-      // Generate HTML for these blocks
-      // We wrap them in a 'doc' so Tiptap generates correct block HTML
       let html = ''
       try {
         html = generateHTML({ type: 'doc', content: blocks }, extensions)
       } catch {
-        // console.error('Diff HTML Gen Error')
-        useStore.getState().addNotification('error', 'Error rendering diff')
         html = '<p class="text-red-500">[Error rendering diff block]</p>'
       }
 
-      // Determine Style
       let wrapperClass = 'mb-1'
       let badge = null
 
       if (part.added) {
-        // Exists in Snapshot, removed in Current (Old) -> Red
-        // pt-8 prevents overlapping badge
         wrapperClass =
           'bg-red-50 dark:bg-red-900/20 border-l-4 border-red-500 pl-4 py-2 pt-8 relative group'
         badge = (
@@ -89,7 +83,6 @@ const SnapshotDiffView = ({ snapshotContent, currentContent, onClose, onRestore 
           </span>
         )
       } else if (part.removed) {
-        // Exists in Current, not in Snapshot (New) -> Green
         wrapperClass =
           'bg-green-50 dark:bg-green-900/20 border-l-4 border-green-500 pl-4 py-2 pt-8 relative group'
         badge = (
@@ -98,7 +91,6 @@ const SnapshotDiffView = ({ snapshotContent, currentContent, onClose, onRestore 
           </span>
         )
       } else {
-        // Unchanged
         wrapperClass =
           'opacity-50 hover:opacity-100 transition-opacity pl-4 border-l-4 border-transparent'
       }
@@ -106,7 +98,6 @@ const SnapshotDiffView = ({ snapshotContent, currentContent, onClose, onRestore 
       return (
         <div key={i} className={wrapperClass}>
           {badge}
-          {/* Render HTML. Since we trust local Tiptap gen, it's relatively safe. */}
           <div
             dangerouslySetInnerHTML={{ __html: html }}
             className="[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 relative z-0"
@@ -114,7 +105,7 @@ const SnapshotDiffView = ({ snapshotContent, currentContent, onClose, onRestore 
         </div>
       )
     })
-  }, [snapshotContent, currentContent])
+  }, [showDiff, snapshotContent, currentContent])
 
   return (
     <div className="flex-1 flex flex-col h-full bg-gray-100 dark:bg-black/90 font-sans z-30 absolute inset-0 overflow-hidden animate-in fade-in slide-in-from-right-4 duration-300">

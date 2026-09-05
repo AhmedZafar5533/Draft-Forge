@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 
-const Tooltip = ({ children, content, title, description, position = 'bottom' }) => {
+const Tooltip = ({ children, content, title, description, text, position = 'bottom' }) => {
   const [isVisible, setIsVisible] = useState(false)
   const [coords, setCoords] = useState({ top: 0, left: 0 })
   const triggerRef = useRef(null)
@@ -24,7 +24,7 @@ const Tooltip = ({ children, content, title, description, position = 'bottom' })
     timeoutRef.current = setTimeout(() => {
       updateCoords()
       setIsVisible(true)
-    }, 400)
+    }, 250)
   }
 
   const hideTooltip = () => {
@@ -46,11 +46,12 @@ const Tooltip = ({ children, content, title, description, position = 'bottom' })
 
   const renderContent = () => {
     if (content) return content
+    const displayTitle = title || text
     return (
       <div className="text-center">
-        {title && <div className="font-bold">{title}</div>}
+        {displayTitle && <div className="font-semibold text-[11px] leading-tight">{displayTitle}</div>}
         {description && (
-          <div className="font-normal opacity-70 text-[10px] mt-0.5">{description}</div>
+          <div className="font-normal opacity-75 text-[10px] mt-0.5">{description}</div>
         )}
       </div>
     )

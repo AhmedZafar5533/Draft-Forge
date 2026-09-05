@@ -112,13 +112,11 @@ export const CommentTooltip = ({
    COMMENTS SIDEBAR
 ───────────────────────────────────────────────────────────────── */
 const CommentsSidebar = () => {
-  const {
-    isCommentsSidebarOpen,
-    closeCommentsSidebar,
-    rightSidebarWidth,
-    setRightSidebarWidth,
-    windowWidth
-  } = useStore()
+  const isCommentsSidebarOpen = useStore((s) => s.isCommentsSidebarOpen)
+  const closeCommentsSidebar = useStore((s) => s.closeCommentsSidebar)
+  const rightSidebarWidth = useStore((s) => s.rightSidebarWidth)
+  const setRightSidebarWidth = useStore((s) => s.setRightSidebarWidth)
+  const windowWidth = useStore((s) => s.windowWidth)
 
   const isOverlayMode = windowWidth < 900
   const sidebarRef = useRef(null)

@@ -66,7 +66,9 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
 
     if (titleTimeoutRef.current) clearTimeout(titleTimeoutRef.current)
     titleTimeoutRef.current = setTimeout(() => {
-      const currentContent = useStore.getState().items[fileId]?.content
+      const currentContent =
+        useStore.getState().documentContents?.[fileId] ||
+        useStore.getState().items[fileId]?.content
       if (typeof currentContent === 'string') return
 
       const safeContent = currentContent || { type: 'doc', content: [] }
@@ -80,7 +82,9 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
       finalTitle = itemName || 'Untitled'
       setTitle(finalTitle)
     }
-    const currentContent = useStore.getState().items[fileId]?.content
+    const currentContent =
+      useStore.getState().documentContents?.[fileId] ||
+      useStore.getState().items[fileId]?.content
     if (typeof currentContent === 'string') return
 
     const safeContent = currentContent || { type: 'doc', content: [] }

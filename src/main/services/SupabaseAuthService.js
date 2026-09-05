@@ -52,12 +52,20 @@ class SupabaseAuthService {
           if (parts.length >= 2) {
             const base64Url = parts[1]
             const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/')
-            const padded = base64.padEnd(base64.length + (4 - base64.length % 4) % 4, '=')
+            const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=')
             const payload = JSON.parse(Buffer.from(padded, 'base64').toString('utf8'))
             sessionData.user.id = payload.sub || payload.id
             sessionData.user.email = sessionData.user.email || payload.email
-            sessionData.user.name = sessionData.user.name || payload.user_metadata?.full_name || payload.user_metadata?.name || sessionData.user.email?.split('@')[0] || 'User'
-            console.log('[SupabaseAuthService] saveSession — populated missing user profile from JWT:', sessionData.user)
+            sessionData.user.name =
+              sessionData.user.name ||
+              payload.user_metadata?.full_name ||
+              payload.user_metadata?.name ||
+              sessionData.user.email?.split('@')[0] ||
+              'User'
+            console.log(
+              '[SupabaseAuthService] saveSession — populated missing user profile from JWT:',
+              sessionData.user
+            )
           }
         } catch (err) {
           console.error('[SupabaseAuthService] saveSession — failed to parse JWT payload:', err)
@@ -66,6 +74,14 @@ class SupabaseAuthService {
     }
 
     this.session = sessionData
+
+    // Broadcast success to frontend
+    if (sessionData && sessionData.user) {
+      BrowserWindow.getAllWindows().forEach((win) => {
+        win.webContents.send('auth:success', sessionData.user)
+      })
+    }
+
     if (!this.store) return
 
     try {
@@ -119,7 +135,7 @@ class SupabaseAuthService {
     if (this.store) {
       this.store.clear()
     }
-    
+
     // Notify all open windows
     BrowserWindow.getAllWindows().forEach((win) => {
       win.webContents.send('auth:logout')
@@ -168,14 +184,17 @@ class SupabaseAuthService {
         const handleNavigation = (urlStr) => {
           try {
             const parsedUrl = new URL(urlStr)
-            
+
             // Look for redirection to backend success page
-            if (parsedUrl.pathname === '/api/auth/success' || parsedUrl.pathname.endsWith('/auth/success')) {
+            if (
+              parsedUrl.pathname === '/api/auth/success' ||
+              parsedUrl.pathname.endsWith('/auth/success')
+            ) {
               const access_token = parsedUrl.searchParams.get('access_token')
               const refresh_token = parsedUrl.searchParams.get('refresh_token')
               const provider_token = parsedUrl.searchParams.get('provider_token')
               const provider_refresh_token = parsedUrl.searchParams.get('provider_refresh_token')
-              
+
               let id = parsedUrl.searchParams.get('id')
               let email = parsedUrl.searchParams.get('email')
               let name = parsedUrl.searchParams.get('name')
@@ -187,12 +206,24 @@ class SupabaseAuthService {
                   if (parts.length >= 2) {
                     const base64Url = parts[1]
                     const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/')
-                    const padded = base64.padEnd(base64.length + (4 - base64.length % 4) % 4, '=')
+                    const padded = base64.padEnd(
+                      base64.length + ((4 - (base64.length % 4)) % 4),
+                      '='
+                    )
                     const payload = JSON.parse(Buffer.from(padded, 'base64').toString('utf8'))
                     id = payload.sub || payload.id
                     email = email || payload.email
-                    name = name || payload.user_metadata?.full_name || payload.user_metadata?.name || email?.split('@')[0] || 'User'
-                    console.log('[SupabaseAuthService] Reconstructed profile from JWT payload:', { id, email, name })
+                    name =
+                      name ||
+                      payload.user_metadata?.full_name ||
+                      payload.user_metadata?.name ||
+                      email?.split('@')[0] ||
+                      'User'
+                    console.log('[SupabaseAuthService] Reconstructed profile from JWT payload:', {
+                      id,
+                      email,
+                      name
+                    })
                   }
                 } catch (decodeErr) {
                   console.error('[SupabaseAuthService] Failed to decode JWT payload:', decodeErr)
@@ -211,12 +242,6 @@ class SupabaseAuthService {
                 this.saveSession(sessionData).then(() => {
                   isResolved = true
                   cleanup()
-
-                  // Broadcast success to frontend
-                  BrowserWindow.getAllWindows().forEach((win) => {
-                    win.webContents.send('auth:success', sessionData.user)
-                  })
-
                   resolve({ success: true, profile: sessionData.user, token: access_token })
                 })
               } else {
@@ -251,7 +276,6 @@ class SupabaseAuthService {
       }
     })
   }
-
 }
 
 export default new SupabaseAuthService()

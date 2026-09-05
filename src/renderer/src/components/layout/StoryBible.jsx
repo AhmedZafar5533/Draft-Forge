@@ -658,19 +658,17 @@ NoteCard.propTypes = {
 
 /* ─── Story Bible Sidebar ──────────────────────────────────────── */
 const StoryBible = () => {
-  const {
-    isBibleOpen,
-    toggleBible,
-    rightSidebarWidth,
-    setRightSidebarWidth,
-    windowWidth,
-    isSplitView,
-    openNotes,
-    items,
-    activeTabId,
-    openTabs,
-    openTab
-  } = useStore()
+  const isBibleOpen = useStore((s) => s.isBibleOpen)
+  const toggleBible = useStore((s) => s.toggleBible)
+  const rightSidebarWidth = useStore((s) => s.rightSidebarWidth)
+  const setRightSidebarWidth = useStore((s) => s.setRightSidebarWidth)
+  const windowWidth = useStore((s) => s.windowWidth)
+  const isSplitView = useStore((s) => s.isSplitView)
+  const openNotes = useStore((s) => s.openNotes)
+  const items = useStore((s) => s.items)
+  const activeTabId = useStore((s) => s.activeTabId)
+  const openTabs = useStore((s) => s.openTabs)
+  const openTab = useStore((s) => s.openTab)
 
   const isCompactView = windowWidth < 900
   const isOverlayMode = isCompactView || isSplitView

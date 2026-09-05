@@ -123,12 +123,18 @@ export const createFileSystemSlice = (set, get) => ({
 
   // Update item content (with IPC persistence)
   updateItemContent: async (id, content) => {
-    // Update decoupled document content store without mutating global items map
+    // Update decoupled document content store and global items map
     set((state) => ({
       documentContents: {
         ...state.documentContents,
         [id]: content
-      }
+      },
+      items: state.items[id]
+        ? {
+            ...state.items,
+            [id]: { ...state.items[id], content }
+          }
+        : state.items
     }))
 
     // Persist to file system via IPC (pass jsonOnly: true for fast auto-save without heavy DOCX compilation)

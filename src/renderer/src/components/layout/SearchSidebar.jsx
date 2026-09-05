@@ -174,18 +174,16 @@ const FileResult = React.memo(({ result, query, onResultClick }) => {
 
 /* ─── Search Sidebar ───────────────────────────────────────────── */
 const SearchSidebar = () => {
-  const {
-    isSearchSidebarOpen,
-    closeSearchSidebar,
-    setProjectSearchResults,
-    projectSearchResults,
-    isSearching,
-    setSearching,
-    setSearchTarget,
-    rightSidebarWidth,
-    setRightSidebarWidth,
-    windowWidth
-  } = useStore()
+  const isSearchSidebarOpen = useStore((s) => s.isSearchSidebarOpen)
+  const closeSearchSidebar = useStore((s) => s.closeSearchSidebar)
+  const setProjectSearchResults = useStore((s) => s.setProjectSearchResults)
+  const projectSearchResults = useStore((s) => s.projectSearchResults)
+  const isSearching = useStore((s) => s.isSearching)
+  const setSearching = useStore((s) => s.setSearching)
+  const setSearchTarget = useStore((s) => s.setSearchTarget)
+  const rightSidebarWidth = useStore((s) => s.rightSidebarWidth)
+  const setRightSidebarWidth = useStore((s) => s.setRightSidebarWidth)
+  const windowWidth = useStore((s) => s.windowWidth)
 
   const [query, setQuery] = useState('')
   const [isFocused, setIsFocused] = useState(false)

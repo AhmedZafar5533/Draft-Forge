@@ -16,6 +16,8 @@ const WritingAssistantSidebar = lazy(() => import('./components/layout/WritingAs
 const CommentsSidebar = lazy(() => import('./components/layout/CommentsSidebar'))
 const SearchSidebar = lazy(() => import('./components/layout/SearchSidebar'))
 const OutlineSidebar = lazy(() => import('./components/layout/OutlineSidebar'))
+const AISidebar = lazy(() => import('./components/layout/AISidebar'))
+const FloatingAIButton = lazy(() => import('./components/ui/FloatingAIButton'))
 
 // Lazy Load Editor Components
 const UnifiedToolbar = lazy(() => import('./components/editor/UnifiedToolbar'))
@@ -37,40 +39,38 @@ const App = () => {
   const isResizingApp = useRef(false) // Ref for resizing splitter
   const [isDbExplorerOpen, setIsDbExplorerOpen] = useState(false)
 
-  // Store selectors
-  const {
-    theme,
-    isBinderOpen,
-    isBibleOpen,
-    windowWidth,
-    setWindowWidth,
-    closeAllSidebars,
-    activeTabId,
-    isSplitView,
-    splitTabs,
-    openTabs,
-    activeSplitPane,
-    setActiveSplitPane,
-    splitPaneRatio,
-    setSplitPaneRatio,
-    loadItemsFromManifest,
-    isSnapshotSidebarOpen,
-    isWritingAssistantOpen,
-    isCommentsSidebarOpen,
-    isSearchSidebarOpen,
-    isOutlineSidebarOpen,
-    toggleOutlineSidebar,
-
-    toggleFileSearch,
-    closeFileSearch,
-    toggleSearchSidebar,
-    toggleFocusMode,
-    toggleTypewriterMode,
-    toggleBinder,
-    openCreateProjectModal,
-    closeCreateProjectModal,
-    isCreateProjectModalOpen
-  } = useStore()
+  // Store selectors (atomic to avoid top-level re-renders on word count or document updates)
+  const theme = useStore((s) => s.theme)
+  const isBinderOpen = useStore((s) => s.isBinderOpen)
+  const isBibleOpen = useStore((s) => s.isBibleOpen)
+  const windowWidth = useStore((s) => s.windowWidth)
+  const setWindowWidth = useStore((s) => s.setWindowWidth)
+  const closeAllSidebars = useStore((s) => s.closeAllSidebars)
+  const activeTabId = useStore((s) => s.activeTabId)
+  const isSplitView = useStore((s) => s.isSplitView)
+  const splitTabs = useStore((s) => s.splitTabs)
+  const openTabs = useStore((s) => s.openTabs)
+  const activeSplitPane = useStore((s) => s.activeSplitPane)
+  const setActiveSplitPane = useStore((s) => s.setActiveSplitPane)
+  const splitPaneRatio = useStore((s) => s.splitPaneRatio)
+  const setSplitPaneRatio = useStore((s) => s.setSplitPaneRatio)
+  const loadItemsFromManifest = useStore((s) => s.loadItemsFromManifest)
+  const isSnapshotSidebarOpen = useStore((s) => s.isSnapshotSidebarOpen)
+  const isWritingAssistantOpen = useStore((s) => s.isWritingAssistantOpen)
+  const isCommentsSidebarOpen = useStore((s) => s.isCommentsSidebarOpen)
+  const isSearchSidebarOpen = useStore((s) => s.isSearchSidebarOpen)
+  const isOutlineSidebarOpen = useStore((s) => s.isOutlineSidebarOpen)
+  const isAISidebarOpen = useStore((s) => s.isAISidebarOpen)
+  const toggleOutlineSidebar = useStore((s) => s.toggleOutlineSidebar)
+  const toggleFileSearch = useStore((s) => s.toggleFileSearch)
+  const closeFileSearch = useStore((s) => s.closeFileSearch)
+  const toggleSearchSidebar = useStore((s) => s.toggleSearchSidebar)
+  const toggleFocusMode = useStore((s) => s.toggleFocusMode)
+  const toggleTypewriterMode = useStore((s) => s.toggleTypewriterMode)
+  const toggleBinder = useStore((s) => s.toggleBinder)
+  const openCreateProjectModal = useStore((s) => s.openCreateProjectModal)
+  const closeCreateProjectModal = useStore((s) => s.closeCreateProjectModal)
+  const isCreateProjectModalOpen = useStore((s) => s.isCreateProjectModalOpen)
 
   const { toggleChat, loadChatSessions } = useAIStore()
 
@@ -225,6 +225,28 @@ const App = () => {
         useStore.getState().setUserProfile(null)
       }
     })
+
+    const removeSuccess = window.electron.ipcRenderer.on('auth:success', (event, profile) => {
+      useStore.getState().setIsAuth(true)
+      useStore.getState().setUserProfile(profile)
+      window.api.auth.getToken().then((token) => {
+        useStore.getState().setToken(token)
+      })
+      useStore.getState().addNotification('success', `Authenticated as ${profile.email || 'User'}`)
+    })
+
+    const removeLogout = window.electron.ipcRenderer.on('auth:logout', () => {
+      useStore.getState().setIsAuth(false)
+      useStore.getState().setToken(null)
+      useStore.getState().setUserProfile(null)
+      useStore.getState().setSyncStatus('idle')
+      useStore.getState().addNotification('info', 'Logged out of account')
+    })
+
+    return () => {
+      removeSuccess()
+      removeLogout()
+    }
   }, [])
 
   // Listen for custom database explorer toggle event
@@ -307,11 +329,11 @@ const App = () => {
           />
         )}
 
-        {!isChatActive || isSplitView ? <Binder /> : null}
+        <Binder />
 
         {/* Main Content Area */}
         <main
-          className={`flex-1 flex flex-col relative min-w-0 bg-[var(--color-notion-bg)] dark:bg-[var(--color-notion-dark-bg)] shadow-xl shadow-gray-200/50 dark:shadow-black/30 z-10 ${!isChatActive || isSplitView ? 'border-x' : ''} border-[var(--color-notion-border)] dark:border-[var(--color-notion-dark-border)] transition-all duration-300 ease-out`}
+          className={`flex-1 flex flex-col relative min-w-0 bg-[var(--color-notion-bg)] dark:bg-[var(--color-notion-dark-bg)] shadow-xl shadow-gray-200/50 dark:shadow-black/30 z-10 ${isBinderOpen || !isChatActive || isSplitView ? 'border-x' : ''} border-[var(--color-notion-border)] dark:border-[var(--color-notion-dark-border)] transition-all duration-300 ease-out`}
         >
           <Suspense fallback={<LoadingSkeleton />}>
             <UnifiedToolbar editor={activeEditor} />
@@ -423,7 +445,9 @@ const App = () => {
         </main>
 
         <Suspense fallback={null}>
-          {isChatActive ? null : isCommentsSidebarOpen ? (
+          {isChatActive ? null : isAISidebarOpen ? (
+            <AISidebar />
+          ) : isCommentsSidebarOpen ? (
             <CommentsSidebar />
           ) : isWritingAssistantOpen ? (
             <WritingAssistantSidebar />
@@ -438,6 +462,7 @@ const App = () => {
           )}
         </Suspense>
         <Suspense fallback={null}>
+          <FloatingAIButton />
           <FileSearchModal />
           <KeyboardShortcutsModal />
           <DatabaseExplorerModal

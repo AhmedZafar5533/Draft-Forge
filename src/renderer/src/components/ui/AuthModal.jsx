@@ -5,14 +5,8 @@ import { useStore } from '../../store/store'
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api'
 
 const AuthModal = () => {
-  const {
-    isAuthModalOpen,
-    closeAuthModal,
-    setIsAuth,
-    setToken,
-    setUserProfile,
-    addNotification
-  } = useStore()
+  const { isAuthModalOpen, closeAuthModal, setIsAuth, setToken, setUserProfile, addNotification } =
+    useStore()
 
   const [activeTab, setActiveTab] = useState('signin') // 'signin' | 'signup'
   const [email, setEmail] = useState('')
@@ -44,10 +38,6 @@ const AuthModal = () => {
     try {
       const result = await window.api.auth.google()
       if (result.success) {
-        setIsAuth(true)
-        setToken(result.token)
-        setUserProfile(result.profile)
-        addNotification('success', `Welcome back, ${result.profile.email}`)
         closeAuthModal()
       } else {
         setErrorMsg(result.error || 'Authentication failed')
@@ -75,7 +65,7 @@ const AuthModal = () => {
       const endpoint = activeTab === 'signin' ? '/auth/email-login' : '/auth/email-signup'
       const response = await fetch(`${API_URL}${endpoint}`, {
         method: 'POST',
-        headers: { 
+        headers: {
           'Content-Type': 'application/json',
           'X-Client-Secret': import.meta.env.VITE_APP_SECRET || ''
         },
@@ -106,7 +96,8 @@ const AuthModal = () => {
             const base64Url = access_token.split('.')[1]
             const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/')
             const jsonPayload = decodeURIComponent(
-              window.atob(base64)
+              window
+                .atob(base64)
                 .split('')
                 .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
                 .join('')
@@ -114,8 +105,17 @@ const AuthModal = () => {
             const payload = JSON.parse(jsonPayload)
             idVal = payload.sub
             emailVal = emailVal || payload.email
-            nameVal = nameVal || payload.user_metadata?.full_name || payload.user_metadata?.name || emailVal?.split('@')[0] || 'User'
-            console.log('[AuthModal] Reconstructed profile from JWT payload:', { idVal, emailVal, nameVal })
+            nameVal =
+              nameVal ||
+              payload.user_metadata?.full_name ||
+              payload.user_metadata?.name ||
+              emailVal?.split('@')[0] ||
+              'User'
+            console.log('[AuthModal] Reconstructed profile from JWT payload:', {
+              idVal,
+              emailVal,
+              nameVal
+            })
           } catch (decodeErr) {
             console.error('[AuthModal] Failed to decode JWT payload:', decodeErr)
           }
@@ -131,13 +131,6 @@ const AuthModal = () => {
 
         // Save securely to local client safeStorage
         await window.api.auth.saveSession(session)
-
-        // Populate React client session store
-        setIsAuth(true)
-        setToken(access_token)
-        setUserProfile(session.user)
-
-        addNotification('success', `Authenticated as ${emailVal}`)
         closeAuthModal()
       } else {
         throw new Error('Server redirect data was corrupted')
@@ -165,7 +158,10 @@ const AuthModal = () => {
           className="flex items-center justify-between px-5 py-4 border-b"
           style={{ borderColor: 'var(--modal-border)' }}
         >
-          <h3 className="text-sm font-semibold flex items-center gap-2" style={{ color: 'var(--modal-text)' }}>
+          <h3
+            className="text-sm font-semibold flex items-center gap-2"
+            style={{ color: 'var(--modal-text)' }}
+          >
             <Sparkles size={16} className="text-purple-500 animate-pulse" />
             Connect Account
           </h3>
@@ -236,7 +232,7 @@ const AuthModal = () => {
           )}
 
           <div className="flex flex-col gap-1.5">
-            <label 
+            <label
               className="text-[11px] font-semibold uppercase tracking-wider flex items-center gap-1.5"
               style={{ color: 'var(--modal-text-dim)' }}
             >
@@ -260,7 +256,7 @@ const AuthModal = () => {
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <label 
+            <label
               className="text-[11px] font-semibold uppercase tracking-wider flex items-center gap-1.5"
               style={{ color: 'var(--modal-text-dim)' }}
             >
@@ -285,7 +281,7 @@ const AuthModal = () => {
 
           {activeTab === 'signup' && (
             <div className="flex flex-col gap-1.5 animate-slide-down">
-              <label 
+              <label
                 className="text-[11px] font-semibold uppercase tracking-wider flex items-center gap-1.5"
                 style={{ color: 'var(--modal-text-dim)' }}
               >
@@ -321,7 +317,7 @@ const AuthModal = () => {
 
           <div className="flex items-center gap-2 py-1.5">
             <div className="flex-1 h-px" style={{ background: 'var(--modal-border)' }} />
-            <span 
+            <span
               className="text-[10px] uppercase font-bold tracking-widest"
               style={{ color: 'var(--modal-text-dim)' }}
             >

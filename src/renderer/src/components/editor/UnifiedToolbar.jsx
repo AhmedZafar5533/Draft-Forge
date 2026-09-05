@@ -311,35 +311,33 @@ const UnifiedToolbar = ({ editor }) => {
   const [showLinkModal, setShowLinkModal] = useState(false)
   const [isStatsModalOpen, setIsStatsModalOpen] = useState(false)
 
-  const {
-    isFocusMode,
-    toggleFocusMode,
-    isTypewriterMode,
-    toggleTypewriterMode,
-    setCreationState,
-    addItem,
-    fontSize: globalFontSize,
-    fontFamily: globalFontFamily,
-    selectedItemId,
-    items,
-    toggleSnapshotSidebar,
-    isSnapshotSidebarOpen,
-    activeSnapshot,
-    closeSnapshotView,
-    toggleSpellCheckSidebar,
-    toggleGrammarSidebar,
-    isWritingAssistantOpen,
-    writingAssistantTab,
-    toggleWritingAssistant,
-    toggleSearchSidebar,
-    isSearchSidebarOpen,
-    openFileSearch,
-    toggleShortcutsModal,
-    openThemeModal,
-    openImportModal,
-    openExportModal,
-    activeTabId
-  } = useStore()
+  const isFocusMode = useStore((s) => s.isFocusMode)
+  const toggleFocusMode = useStore((s) => s.toggleFocusMode)
+  const isTypewriterMode = useStore((s) => s.isTypewriterMode)
+  const toggleTypewriterMode = useStore((s) => s.toggleTypewriterMode)
+  const setCreationState = useStore((s) => s.setCreationState)
+  const addItem = useStore((s) => s.addItem)
+  const globalFontSize = useStore((s) => s.fontSize)
+  const globalFontFamily = useStore((s) => s.fontFamily)
+  const selectedItemId = useStore((s) => s.selectedItemId)
+  const items = useStore((s) => s.items)
+  const toggleSnapshotSidebar = useStore((s) => s.toggleSnapshotSidebar)
+  const isSnapshotSidebarOpen = useStore((s) => s.isSnapshotSidebarOpen)
+  const activeSnapshot = useStore((s) => s.activeSnapshot)
+  const closeSnapshotView = useStore((s) => s.closeSnapshotView)
+  const toggleSpellCheckSidebar = useStore((s) => s.toggleSpellCheckSidebar)
+  const toggleGrammarSidebar = useStore((s) => s.toggleGrammarSidebar)
+  const isWritingAssistantOpen = useStore((s) => s.isWritingAssistantOpen)
+  const writingAssistantTab = useStore((s) => s.writingAssistantTab)
+  const toggleWritingAssistant = useStore((s) => s.toggleWritingAssistant)
+  const toggleSearchSidebar = useStore((s) => s.toggleSearchSidebar)
+  const isSearchSidebarOpen = useStore((s) => s.isSearchSidebarOpen)
+  const openFileSearch = useStore((s) => s.openFileSearch)
+  const toggleShortcutsModal = useStore((s) => s.toggleShortcutsModal)
+  const openThemeModal = useStore((s) => s.openThemeModal)
+  const openImportModal = useStore((s) => s.openImportModal)
+  const openExportModal = useStore((s) => s.openExportModal)
+  const activeTabId = useStore((s) => s.activeTabId)
 
   const { isChatOpen, toggleChat } = useAIStore()
 
@@ -451,26 +449,15 @@ const UnifiedToolbar = ({ editor }) => {
   )
 
   /* Cloud Sync */
-  const { syncStatus, isAuth, setSyncStatus, setIsAuth, addNotification, setToken, setUserProfile, userProfile, openAuthModal } = useStore()
-
-  useEffect(() => {
-    window.api.auth.status().then((statusRes) => {
-      if (statusRes && statusRes.isAuthenticated) {
-        setIsAuth(true)
-        setToken(statusRes.token)
-        setUserProfile(statusRes.profile)
-      }
-    })
-    const removeListener = window.electron.ipcRenderer.on('auth:success', (event, profile) => {
-      setIsAuth(true)
-      setUserProfile(profile)
-      window.api.auth.getToken().then((token) => {
-        setToken(token)
-      })
-      addNotification('success', `Authenticated as ${profile.email || 'User'}`)
-    })
-    return () => removeListener()
-  }, [])
+  const syncStatus = useStore((s) => s.syncStatus)
+  const isAuth = useStore((s) => s.isAuth)
+  const setSyncStatus = useStore((s) => s.setSyncStatus)
+  const setIsAuth = useStore((s) => s.setIsAuth)
+  const addNotification = useStore((s) => s.addNotification)
+  const setToken = useStore((s) => s.setToken)
+  const setUserProfile = useStore((s) => s.setUserProfile)
+  const userProfile = useStore((s) => s.userProfile)
+  const openAuthModal = useStore((s) => s.openAuthModal)
 
   const handleCloudSync = async () => {
     if (!navigator.onLine) {

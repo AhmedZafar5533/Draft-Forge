@@ -290,43 +290,31 @@ const TiptapEditor = ({
     return () => window.removeEventListener('comments:action', handleCommentAction)
   }, [editor])
 
-  useEffect(() => {
-    // Save on beforeunload
-    const handleBeforeUnload = () => {
-      if (editor && fileId) {
-        try {
-          const blockNode = editor.state.selection.$from.parent
-          window.api.session.save({
-            docId: fileId,
-            cursorPos: editor.state.selection.from,
-            lastParagraphText: blockNode.isTextblock ? blockNode.textContent : '',
-            timestamp: new Date().toISOString(),
-            sessionWordCount: useStore.getState().sessionWordCount
-          })
-        } catch (e) {
-          // Ignore unload error
-        }
-      }
-    }
-    window.addEventListener('beforeunload', handleBeforeUnload)
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
-  }, [editor, fileId])
-
-  const saveContent = useCallback(() => {
-    if (!fileId || !editor) return
+  const flushSave = useCallback(() => {
     if (saveTimeoutRef.current) {
       clearTimeout(saveTimeoutRef.current)
+      saveTimeoutRef.current = null
     }
-    saveTimeoutRef.current = setTimeout(() => {
+    if (!fileId || !editor || editor.isDestroyed) return
+    try {
       const content = editor.getJSON()
       if (content) {
         // Preserve title from store
         const currentItem = useStore.getState().items[fileId]
-        const currentTitle = currentItem?.content?.title
+        const currentTitle =
+          useStore.getState().documentContents?.[fileId]?.title || currentItem?.content?.title
         const newContent = { ...content, title: currentTitle }
 
-        updateItemContent(fileId, newContent)
-        lastSavedContent.current = newContent
+        const strNewContent = JSON.stringify(newContent)
+        const strLastSaved =
+          typeof lastSavedContent.current === 'string'
+            ? lastSavedContent.current
+            : JSON.stringify(lastSavedContent.current || '')
+
+        if (strLastSaved !== strNewContent) {
+          updateItemContent(fileId, newContent)
+          lastSavedContent.current = newContent
+        }
 
         // Save session state
         try {
@@ -339,11 +327,39 @@ const TiptapEditor = ({
             sessionWordCount: useStore.getState().sessionWordCount
           })
         } catch (err) {
-          // console.error('Session save failed:', err)
+          // ignore session save error
         }
       }
-    }, 2500)
+    } catch (e) {
+      console.error('[Editor] flushSave error:', e)
+    }
   }, [fileId, editor, updateItemContent])
+
+  useEffect(() => {
+    // Flush save on beforeunload
+    const handleBeforeUnload = () => {
+      flushSave()
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+  }, [flushSave])
+
+  useEffect(() => {
+    // Flush save when tab becomes inactive
+    if (!isActive) {
+      flushSave()
+    }
+  }, [isActive, flushSave])
+
+  const saveContent = useCallback(() => {
+    if (!fileId || !editor) return
+    if (saveTimeoutRef.current) {
+      clearTimeout(saveTimeoutRef.current)
+    }
+    saveTimeoutRef.current = setTimeout(() => {
+      flushSave()
+    }, 1000)
+  }, [fileId, editor, flushSave])
 
   const updateWordCount = useCallback(
     ({ skipStats = false } = {}) => {
@@ -612,12 +628,21 @@ const TiptapEditor = ({
           let content = result.content || ''
 
           // Preserve Title from Store if present
-          const currentTitle = useStore.getState().items[fileId]?.content?.title
+          const currentTitle =
+            useStore.getState().documentContents?.[fileId]?.title ||
+            useStore.getState().items[fileId]?.content?.title
           if (currentTitle && typeof content === 'object') {
             content = { ...content, title: currentTitle }
           }
 
-          const isDifferent = lastSavedContent.current !== content
+          const strLastSaved =
+            typeof lastSavedContent.current === 'string'
+              ? lastSavedContent.current
+              : JSON.stringify(lastSavedContent.current || '')
+          const strDiskContent =
+            typeof content === 'string' ? content : JSON.stringify(content || '')
+
+          const isDifferent = strLastSaved !== strDiskContent
 
           if (isDifferent) {
             lastWordCountRef.current = null // Reset for new file
@@ -815,14 +840,14 @@ const TiptapEditor = ({
     editor.on('update', handleUpdate)
     return () => {
       editor.off('update', handleUpdate)
+      flushSave()
       if (diffSaveTimeoutRef.current) clearTimeout(diffSaveTimeoutRef.current)
       if (idleTimeoutRef.current) clearTimeout(idleTimeoutRef.current)
-      if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current)
       if (spellCheckTimeoutRef.current) clearTimeout(spellCheckTimeoutRef.current)
       if (incrementalSpellCheckRef.current) clearTimeout(incrementalSpellCheckRef.current)
       if (wordCountTimeoutRef.current) clearTimeout(wordCountTimeoutRef.current)
     }
-  }, [editor, handleContentChange])
+  }, [editor, handleContentChange, flushSave])
 
   useEffect(() => {
     if (!editor || !isTypewriterMode || !effectiveScrollRef.current) return

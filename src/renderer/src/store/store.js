@@ -58,6 +58,7 @@ export const useStore = create(
         isSpellCheckSidebarOpen: false, // Spell check sidebar (kept for compat — delegates to writing assistant)
         isGrammarSidebarOpen: false, // Grammar & style sidebar (kept for compat — delegates to writing assistant)
         isOutlineSidebarOpen: false, // Document outline sidebar
+        isAISidebarOpen: false, // Dedicated right AI sidebar
 
         // ── Unified Writing Assistant sidebar ──────────────────────
         isWritingAssistantOpen: false,
@@ -198,6 +199,30 @@ export const useStore = create(
             isSearchSidebarOpen: !state.isSnapshotSidebarOpen ? false : state.isSearchSidebarOpen,
             isOutlineSidebarOpen: !state.isSnapshotSidebarOpen ? false : state.isOutlineSidebarOpen
           })),
+
+        // Dedicated AI Sidebar Actions
+        toggleAISidebar: () =>
+          set((state) => {
+            const opening = !state.isAISidebarOpen
+            return {
+              isAISidebarOpen: opening,
+              isWritingAssistantOpen: opening ? false : state.isWritingAssistantOpen,
+              isSnapshotSidebarOpen: opening ? false : state.isSnapshotSidebarOpen,
+              isSearchSidebarOpen: opening ? false : state.isSearchSidebarOpen,
+              isOutlineSidebarOpen: opening ? false : state.isOutlineSidebarOpen,
+              isCommentsSidebarOpen: opening ? false : state.isCommentsSidebarOpen
+            }
+          }),
+        openAISidebar: () =>
+          set({
+            isAISidebarOpen: true,
+            isWritingAssistantOpen: false,
+            isSnapshotSidebarOpen: false,
+            isSearchSidebarOpen: false,
+            isOutlineSidebarOpen: false,
+            isCommentsSidebarOpen: false
+          }),
+        closeAISidebar: () => set({ isAISidebarOpen: false }),
 
         // Outline Sidebar Actions
         toggleOutlineSidebar: () =>
@@ -496,7 +521,8 @@ export const useStore = create(
                 activeTabId: id,
                 selectedItemId: id,
                 ...(id === 'ai-chat' && {
-                  activeChatId: isAlreadyOpen ? state.activeChatId : 'new'
+                  activeChatId: isAlreadyOpen ? state.activeChatId : 'new',
+                  isBinderOpen: false
                 }),
                 // If in split view, update the active pane
                 splitTabs: state.isSplitView
@@ -622,6 +648,7 @@ export const useStore = create(
               return {
                 activeTabId: id,
                 selectedItemId: id,
+                isBinderOpen: false,
                 splitTabs: state.isSplitView
                   ? { ...state.splitTabs, [state.activeSplitPane]: id }
                   : state.splitTabs

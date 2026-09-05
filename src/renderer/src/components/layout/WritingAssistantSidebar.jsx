@@ -503,20 +503,18 @@ const SpellRow = memo(
    MAIN SIDEBAR
 ───────────────────────────────────────────────────────────────── */
 const WritingAssistantSidebar = () => {
-  const {
-    isWritingAssistantOpen,
-    writingAssistantTab,
-    setWritingAssistantTab,
-    closeWritingAssistant,
-    activeTabId,
-    rightSidebarWidth,
-    setRightSidebarWidth,
-    windowWidth,
-    ignoreGrammarIssueOnce,
-    ignoreGrammarIssueAll,
-    ignoreSpellIssueOnce,
-    ignoreSpellIssueAll
-  } = useStore()
+  const isWritingAssistantOpen = useStore((s) => s.isWritingAssistantOpen)
+  const writingAssistantTab = useStore((s) => s.writingAssistantTab)
+  const setWritingAssistantTab = useStore((s) => s.setWritingAssistantTab)
+  const closeWritingAssistant = useStore((s) => s.closeWritingAssistant)
+  const activeTabId = useStore((s) => s.activeTabId)
+  const rightSidebarWidth = useStore((s) => s.rightSidebarWidth)
+  const setRightSidebarWidth = useStore((s) => s.setRightSidebarWidth)
+  const windowWidth = useStore((s) => s.windowWidth)
+  const ignoreGrammarIssueOnce = useStore((s) => s.ignoreGrammarIssueOnce)
+  const ignoreGrammarIssueAll = useStore((s) => s.ignoreGrammarIssueAll)
+  const ignoreSpellIssueOnce = useStore((s) => s.ignoreSpellIssueOnce)
+  const ignoreSpellIssueAll = useStore((s) => s.ignoreSpellIssueAll)
 
   const isOverlayMode = windowWidth < 900
 
