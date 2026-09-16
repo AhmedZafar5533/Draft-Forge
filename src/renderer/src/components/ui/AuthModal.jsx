@@ -1,12 +1,21 @@
-import React, { useState, useEffect, useRef } from 'react'
-import { X, Lock, Mail, Sparkles } from 'lucide-react'
+import { useState, useEffect, useRef } from 'react'
+import {
+  X,
+  Lock,
+  Mail,
+  Sparkles,
+  Eye,
+  EyeOff,
+  AlertCircle,
+  CheckCircle2,
+  Loader2
+} from 'lucide-react'
 import { useStore } from '../../store/store'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api'
 
 const AuthModal = () => {
-  const { isAuthModalOpen, closeAuthModal, setIsAuth, setToken, setUserProfile, addNotification } =
-    useStore()
+  const { isAuthModalOpen, closeAuthModal } = useStore()
 
   const [activeTab, setActiveTab] = useState('signin') // 'signin' | 'signup'
   const [email, setEmail] = useState('')
@@ -15,6 +24,8 @@ const AuthModal = () => {
   const [isLoading, setIsLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
   const [infoMsg, setInfoMsg] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false)
 
   const emailInputRef = useRef(null)
 
@@ -25,6 +36,8 @@ const AuthModal = () => {
       setConfirmPassword('')
       setErrorMsg('')
       setInfoMsg('')
+      setShowPassword(false)
+      setShowConfirmPassword(false)
       setTimeout(() => emailInputRef.current?.focus(), 50)
     }
   }, [isAuthModalOpen])
@@ -36,7 +49,7 @@ const AuthModal = () => {
     setErrorMsg('')
     setInfoMsg('')
     try {
-      const result = await window.api.auth.google()
+      const result = await window.api.auth.google()h.google()
       if (result.success) {
         closeAuthModal()
       } else {
@@ -143,60 +156,61 @@ const AuthModal = () => {
     }
   }
 
+  const inputClass =
+    'w-full px-3.5 py-2.5 rounded-xl text-sm bg-neutral-50 dark:bg-neutral-900/60 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-neutral-100 placeholder-neutral-400 dark:placeholder-neutral-600 outline-none transition-all focus:border-purple-500 focus:ring-4 focus:ring-purple-500/10'
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in">
-      <div
-        className="rounded-2xl shadow-2xl border w-[400px] overflow-hidden transform transition-all scale-100 flex flex-col"
-        style={{
-          background: 'var(--modal-bg)',
-          borderColor: 'var(--modal-border)',
-          color: 'var(--modal-text)'
-        }}
-      >
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in p-4">
+      <div className="relative w-full max-w-[420px] rounded-3xl overflow-hidden bg-white/95 dark:bg-neutral-900/95 backdrop-blur-xl border border-neutral-200/70 dark:border-neutral-800 shadow-2xl shadow-black/40">
+        {/* Ambient glow */}
+        <div className="pointer-events-none absolute -top-24 -right-24 h-48 w-48 rounded-full bg-purple-500/20 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 -left-24 h-48 w-48 rounded-full bg-indigo-500/10 blur-3xl" />
+
         {/* Header */}
-        <div
-          className="flex items-center justify-between px-5 py-4 border-b"
-          style={{ borderColor: 'var(--modal-border)' }}
-        >
-          <h3
-            className="text-sm font-semibold flex items-center gap-2"
-            style={{ color: 'var(--modal-text)' }}
-          >
-            <Sparkles size={16} className="text-purple-500 animate-pulse" />
-            Connect Account
-          </h3>
+        <div className="relative flex items-start justify-between px-6 pt-6 pb-4">
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-2">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-purple-600/10 dark:bg-purple-500/15">
+                <Sparkles size={16} className="text-purple-500" />
+              </div>
+              <h3 className="text-base font-semibold text-neutral-900 dark:text-neutral-100">
+                {activeTab === 'signin' ? 'Welcome back' : 'Create your account'}
+              </h3>
+            </div>
+            <p className="text-xs text-neutral-500 dark:text-neutral-400 pl-10">
+              {activeTab === 'signin'
+                ? 'Sign in to sync your projects and Muse AI.'
+                : 'Start writing with a free Zen account.'}
+            </p>
+          </div>
           <button
             onClick={closeAuthModal}
-            className="transition-colors cursor-pointer"
-            style={{ color: 'var(--modal-text-dim)' }}
-            onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--modal-text)')}
-            onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--modal-text-dim)')}
+            aria-label="Close"
+            className="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
           >
             <X size={16} />
           </button>
         </div>
 
         {/* Tabs */}
-        <div className="px-5 pt-4">
-          <div
-            className="flex p-0.5 rounded-lg border text-xs font-medium"
-            style={{
-              background: 'var(--modal-surface)',
-              borderColor: 'var(--modal-border)'
-            }}
-          >
+        <div className="px-6">
+          <div className="relative flex p-1 rounded-xl bg-neutral-100 dark:bg-neutral-800/60 text-xs font-medium">
+            <span
+              className={`absolute top-1 bottom-1 w-[calc(50%-4px)] rounded-lg bg-white dark:bg-neutral-700 shadow-sm transition-transform duration-300 ease-out ${
+                activeTab === 'signup' ? 'translate-x-[calc(100%+8px)]' : 'translate-x-0'
+              }`}
+            />
             <button
               onClick={() => {
                 setActiveTab('signin')
                 setErrorMsg('')
                 setInfoMsg('')
               }}
-              className={`flex-1 py-1.5 rounded-md cursor-pointer text-center transition-all ${
+              className={`relative z-10 flex-1 py-1.5 rounded-lg text-center transition-colors cursor-pointer ${
                 activeTab === 'signin'
-                  ? 'bg-purple-600/90 text-white shadow-sm font-semibold'
-                  : 'hover:opacity-80'
+                  ? 'text-neutral-900 dark:text-neutral-100 font-semibold'
+                  : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200'
               }`}
-              style={activeTab !== 'signin' ? { color: 'var(--modal-text-dim)' } : {}}
             >
               Sign In
             </button>
@@ -206,12 +220,11 @@ const AuthModal = () => {
                 setErrorMsg('')
                 setInfoMsg('')
               }}
-              className={`flex-1 py-1.5 rounded-md cursor-pointer text-center transition-all ${
+              className={`relative z-10 flex-1 py-1.5 rounded-lg text-center transition-colors cursor-pointer ${
                 activeTab === 'signup'
-                  ? 'bg-purple-600/90 text-white shadow-sm font-semibold'
-                  : 'hover:opacity-80'
+                  ? 'text-neutral-900 dark:text-neutral-100 font-semibold'
+                  : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200'
               }`}
-              style={activeTab !== 'signup' ? { color: 'var(--modal-text-dim)' } : {}}
             >
               Sign Up
             </button>
@@ -219,23 +232,22 @@ const AuthModal = () => {
         </div>
 
         {/* Content */}
-        <form onSubmit={handleSubmit} className="p-5 flex flex-col gap-4">
+        <form onSubmit={handleSubmit} className="relative p-6 flex flex-col gap-4">
           {errorMsg && (
-            <div className="px-3.5 py-2.5 rounded-lg border text-xs bg-red-50 dark:bg-red-950/20 border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-400">
-              {errorMsg}
+            <div className="flex items-start gap-2.5 px-3.5 py-3 rounded-xl text-xs bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-400">
+              <AlertCircle size={14} className="shrink-0 mt-0.5" />
+              <span className="leading-relaxed">{errorMsg}</span>
             </div>
           )}
           {infoMsg && (
-            <div className="px-3.5 py-2.5 rounded-lg border text-xs bg-emerald-50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-500/30 text-emerald-600 dark:text-emerald-400">
-              {infoMsg}
+            <div className="flex items-start gap-2.5 px-3.5 py-3 rounded-xl text-xs bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-500/30 text-emerald-600 dark:text-emerald-400">
+              <CheckCircle2 size={14} className="shrink-0 mt-0.5" />
+              <span className="leading-relaxed">{infoMsg}</span>
             </div>
           )}
 
           <div className="flex flex-col gap-1.5">
-            <label
-              className="text-[11px] font-semibold uppercase tracking-wider flex items-center gap-1.5"
-              style={{ color: 'var(--modal-text-dim)' }}
-            >
+            <label className="text-[11px] font-semibold uppercase tracking-wider flex items-center gap-1.5 text-neutral-500 dark:text-neutral-400">
               <Mail size={12} />
               Email Address
             </label>
@@ -246,102 +258,85 @@ const AuthModal = () => {
               onChange={(e) => setEmail(e.target.value)}
               placeholder="writer@zen.app"
               required
-              className="w-full px-3 py-2 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-purple-500 focus:border-purple-500 transition-all"
-              style={{
-                background: 'var(--modal-surface)',
-                borderColor: 'var(--modal-border)',
-                color: 'var(--modal-text)'
-              }}
+              className={inputClass}
             />
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <label
-              className="text-[11px] font-semibold uppercase tracking-wider flex items-center gap-1.5"
-              style={{ color: 'var(--modal-text-dim)' }}
-            >
+            <label className="text-[11px] font-semibold uppercase tracking-wider flex items-center gap-1.5 text-neutral-500 dark:text-neutral-400">
               <Lock size={12} />
               Password
             </label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              required
-              minLength={6}
-              className="w-full px-3 py-2 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-purple-500 focus:border-purple-500 transition-all"
-              style={{
-                background: 'var(--modal-surface)',
-                borderColor: 'var(--modal-border)',
-                color: 'var(--modal-text)'
-              }}
-            />
+            <div className="relative">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                required
+                minLength={6}
+                className={`${inputClass} pr-10`}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 transition-colors cursor-pointer"
+              >
+                {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+              </button>
+            </div>
           </div>
 
           {activeTab === 'signup' && (
             <div className="flex flex-col gap-1.5 animate-slide-down">
-              <label
-                className="text-[11px] font-semibold uppercase tracking-wider flex items-center gap-1.5"
-                style={{ color: 'var(--modal-text-dim)' }}
-              >
+              <label className="text-[11px] font-semibold uppercase tracking-wider flex items-center gap-1.5 text-neutral-500 dark:text-neutral-400">
                 <Lock size={12} />
                 Confirm Password
               </label>
-              <input
-                type="password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="••••••••"
-                required
-                className="w-full px-3 py-2 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-purple-500 focus:border-purple-500 transition-all"
-                style={{
-                  background: 'var(--modal-surface)',
-                  borderColor: 'var(--modal-border)',
-                  color: 'var(--modal-text)'
-                }}
-              />
+              <div className="relative">
+                <input
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="••••••••"
+                  required
+                  className={`${inputClass} pr-10`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword((v) => !v)}
+                  aria-label={showConfirmPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 transition-colors cursor-pointer"
+                >
+                  {showConfirmPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                </button>
+              </div>
             </div>
           )}
 
           <button
             type="submit"
             disabled={isLoading || !email.trim() || !password.trim()}
-            className="w-full py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-semibold shadow-md transition-all hover:-translate-y-[1px] disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none cursor-pointer flex items-center justify-center gap-2"
+            className="w-full py-2.5 rounded-xl text-sm font-semibold text-white bg-purple-600 hover:bg-purple-700 shadow-lg shadow-purple-600/25 hover:shadow-purple-600/35 transition-all active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none cursor-pointer flex items-center justify-center gap-2"
           >
-            {isLoading && (
-              <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-            )}
+            {isLoading && <Loader2 size={15} className="animate-spin" />}
             {activeTab === 'signin' ? 'Sign In with Email' : 'Create Account'}
           </button>
 
-          <div className="flex items-center gap-2 py-1.5">
-            <div className="flex-1 h-px" style={{ background: 'var(--modal-border)' }} />
-            <span
-              className="text-[10px] uppercase font-bold tracking-widest"
-              style={{ color: 'var(--modal-text-dim)' }}
-            >
+          <div className="flex items-center gap-2 py-0.5">
+            <div className="flex-1 h-px bg-neutral-200 dark:bg-neutral-800" />
+            <span className="text-[10px] uppercase font-bold tracking-widest text-neutral-400 dark:text-neutral-600">
               or
             </span>
-            <div className="flex-1 h-px" style={{ background: 'var(--modal-border)' }} />
+            <div className="flex-1 h-px bg-neutral-200 dark:bg-neutral-800" />
           </div>
 
           <button
             type="button"
             onClick={handleGoogleLogin}
             disabled={isLoading}
-            className="w-full py-2 rounded-lg text-xs font-semibold shadow-sm border transition-all hover:-translate-y-[1px] disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none cursor-pointer flex items-center justify-center gap-2.5"
-            style={{
-              background: 'var(--modal-surface)',
-              borderColor: 'var(--modal-border)',
-              color: 'var(--modal-text)'
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.backgroundColor = 'var(--modal-hover)'
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.backgroundColor = 'var(--modal-surface)'
-            }}
+            className="w-full py-2.5 rounded-xl text-sm font-semibold bg-white dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 text-neutral-800 dark:text-neutral-100 hover:bg-neutral-50 dark:hover:bg-neutral-800 hover:border-neutral-300 dark:hover:border-neutral-600 transition-all active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-2.5"
           >
             <svg viewBox="0 0 24 24" className="w-4 h-4">
               <path
@@ -363,6 +358,10 @@ const AuthModal = () => {
             </svg>
             Continue with Google
           </button>
+
+          <p className="text-[10px] text-center text-neutral-400 dark:text-neutral-600 leading-relaxed pt-1">
+            By continuing you agree to the Terms of Service and Privacy Policy.
+          </p>
         </form>
       </div>
     </div>
