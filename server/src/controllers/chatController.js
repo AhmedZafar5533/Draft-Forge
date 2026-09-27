@@ -18,11 +18,13 @@
  * 12. Emit [DONE]
  */
 
+const fs = require('fs')
+const path = require('path')
 const aiService = require('../services/aiService')
 const contextBuilder = require('../services/contextBuilder')
 const { classifyIntent, buildClarificationMessage } = require('../services/routerAgent')
 const { generateBibleDiff } = require('../services/bibleDiffAgent')
-const { extractTopic, checkContradictions } = require('../services/postProcessor')
+const { extractTopic, checkContradictions, hasBibleContent } = require('../services/postProcessor')
 const { getStoryBible } = require('../services/bibleStore')
 
 // ── SSE Helpers ───────────────────────────────────────────────────────────────
@@ -53,6 +55,7 @@ class ChatController {
         latestSnapshot = null,
         pinnedContext = '',
         sessionMemory = {},
+        includeProjectMemory = true,
         stream = true
       } = req.body
 
@@ -63,17 +66,45 @@ class ChatController {
       // ── 1. Fetch bible (server-side) ────────────────────────────────────────
       const bible = getStoryBible(project_id)
 
-      // ── 2. Run Pass 1 (Router/Reasoning Agent) ─────────────────────────────────
+      // ── 1b. Load Story Brain from Master File (Read-Only) ────────────────────
+      // Master file is exclusively updated via chapter consistency analysis.
+      // Injected into chat context ONLY when the user enables the project memory switch.
+      let storyBrainText = ''
+      if (includeProjectMemory && project_id) {
+        try {
+          const masterFilePath = path.join(project_id, '.consistency', 'master_file.json')
+          if (fs.existsSync(masterFilePath)) {
+            const raw = fs.readFileSync(masterFilePath, 'utf-8')
+            const masterFile = JSON.parse(raw)
+            storyBrainText = contextBuilder.formatStoryBrainForPrompt(masterFile)
+          }
+        } catch (err) {
+          console.warn('[Chat] Failed to load story brain from master_file.json:', err.message)
+        }
+      }
+
+      // ── 2. Run Router / Commit Detection ───────────────────────────────────
+      // Fast-path: Explicit non-brainstormer modes (critique, editor, character-drafting)
+      // bypass the router LLM completely. Commit detection only applies to brainstormer mode.
       let routerResult
-      try {
-        routerResult = await classifyIntent(userMessage, mode, messageHistory, latestSnapshot)
-      } catch (err) {
-        console.error('[Chat] classifyIntent failed:', err)
+      if (mode !== 'brainstormer') {
         routerResult = {
           resolvedMode: mode,
-          intent: 'general',
+          intent: mode,
           entities: [],
           commitDetection: { isCommit: false, confidence: 0, extractedIdea: null, action: 'none' }
+        }
+      } else {
+        try {
+          routerResult = await classifyIntent(userMessage, mode, messageHistory, latestSnapshot)
+        } catch (err) {
+          console.error('[Chat] classifyIntent failed:', err)
+          routerResult = {
+            resolvedMode: mode,
+            intent: 'brainstorming',
+            entities: [],
+            commitDetection: { isCommit: false, confidence: 0, extractedIdea: null, action: 'none' }
+          }
         }
       }
 
@@ -82,22 +113,18 @@ class ChatController {
         `[Chat] mode=${resolvedMode} | intent=${routerResult.intent} | commit=${commitDetection.action}`
       )
 
-      // Run contradiction check as part of Pass 1 output
-      let contradictions = []
-      try {
-        const checkResult = await checkContradictions(bible, userMessage)
-        contradictions = checkResult.contradictions || []
-      } catch (err) {
-        console.error('[Chat] Pass 1 contradiction check failed:', err)
+      // ── 3. Contradiction Check (Non-blocking / Parallel) ────────────────────
+      // Only runs if the story bible actually has established entries.
+      // Runs in parallel so it never delays the main creative generation.
+      let contradictionPromise = null
+      if (hasBibleContent(bible)) {
+        contradictionPromise = checkContradictions(bible, userMessage).catch((err) => {
+          console.error('[Chat] Contradiction check failed:', err.message)
+          return { contradictions: [], warnings: [] }
+        })
       }
 
-      const pass1Output = {
-        userIntent: routerResult.intent,
-        contradictions,
-        delta: routerResult.commitDetection
-      }
-
-      // ── 3. Start Bible Diff (non-blocking, fired early) ─────────────────────
+      // ── 4. Start Bible Diff (non-blocking, fired early) ─────────────────────
       let diffPromise = null
       if (commitDetection.action === 'show_modal' && commitDetection.extractedIdea) {
         const recentTurnsForDiff = messageHistory
@@ -116,7 +143,7 @@ class ChatController {
         })
       }
 
-      // ── 4. Non-streaming path ───────────────────────────────────────────────
+      // ── 5. Non-streaming path ───────────────────────────────────────────────
       if (!stream) {
         const { messages, finalUserContent } = contextBuilder.buildCreativePrompt({
           mode: resolvedMode,
@@ -125,10 +152,10 @@ class ChatController {
           snapshots,
           bible,
           userMessage,
-          pass1Output,
           pinnedContext,
           sessionMemory,
-          entities: routerResult.entities
+          entities: routerResult.entities,
+          storyBrainText
         })
 
         if (commitDetection.action === 'show_modal') {
@@ -137,7 +164,12 @@ class ChatController {
         }
 
         const result = await aiService.getChatCompletion(messages, resolvedMode)
-        const topic = turnCount === 0 ? await extractTopic(result.content).catch(() => null) : null
+        let contradictions = []
+        if (contradictionPromise) {
+          const checkResult = await contradictionPromise
+          contradictions = checkResult?.contradictions || []
+        }
+        const topic = turnCount === 0 ? extractTopic(result.content, userMessage) : null
         return res.json({
           content: result.content,
           topic,
@@ -147,14 +179,14 @@ class ChatController {
           resumeContext: isReturningSession
             ? contextBuilder.buildResumeContext(bible, snapshots, sessionMemory, pinnedContext)
             : null,
-          contradictions: pass1Output.contradictions,
+          contradictions,
           warnings: []
         })
       }
 
       setupSSE(res)
 
-      // ── 5. Handle clarification action (skip main LLM) ──────────────────────
+      // ── 6. Handle clarification action (skip main LLM) ──────────────────────
       if (commitDetection.action === 'ask_clarification') {
         const clarification = buildClarificationMessage(commitDetection.extractedIdea)
         sseWrite(res, { status: 'streaming' })
@@ -163,13 +195,13 @@ class ChatController {
           sseWrite(res, { content: word + ' ' })
           await new Promise((r) => setTimeout(r, 20))
         }
-        const topic = turnCount === 0 ? await extractTopic(clarification).catch(() => null) : null
+        const topic = turnCount === 0 ? extractTopic(clarification, userMessage) : null
         sseWrite(res, {
           type: 'metadata',
           topic,
           turnCount: turnCount + 1,
           lastActiveAt: Date.now(),
-          contradictions: pass1Output.contradictions,
+          contradictions: [],
           warnings: []
         })
         sseWrite(res, { status: 'done' })
@@ -178,7 +210,7 @@ class ChatController {
         return
       }
 
-      // ── 6. Build Pass 2 Message Array ──────────────────────────────────────
+      // ── 7. Build Message Array (Optimized for DeepSeek Prompt Caching) ──────
       sseWrite(res, { status: 'building_context' })
       if (isReturningSession) {
         const resumeContext = contextBuilder.buildResumeContext(bible, snapshots, sessionMemory, pinnedContext)
@@ -191,10 +223,10 @@ class ChatController {
         snapshots,
         bible,
         userMessage,
-        pass1Output,
         pinnedContext,
         sessionMemory,
-        entities: routerResult.entities
+        entities: routerResult.entities,
+        storyBrainText
       })
 
       if (commitDetection.action === 'show_modal') {
@@ -202,7 +234,7 @@ class ChatController {
           `\n\n[SYSTEM NOTICE: The user has chosen to commit details to the Story Bible. The system is opening the Story Bible Diff modal automatically right now. Acknowledge the commit, briefly list the facts you've extracted from their confirmation (e.g., Leo, age 18, shipwreck survivor), and tell them they can review and approve them in the window below. Do NOT tell them that you cannot edit the bible or that a formal commit step is needed, because the system is opening the modal right now.]`
       }
 
-      // ── 7. Run Pass 2 (Streaming Creative Response) ──────────────────────────
+      // ── 8. Run Streaming Creative Response (Pass 2) ─────────────────────────
       sseWrite(res, { status: 'reasoning' })
       const streamResponse = await aiService.getChatStream(messages)
       let fullContent = ''
@@ -240,13 +272,19 @@ class ChatController {
 
       console.log(`\n─── Response (${resolvedMode}) ───\n${fullContent.slice(0, 300)}...\n`)
 
-      // ── 8. Await Bible Diff ──────────────────────────────────────────────────
+      // ── 9. Await Bible Diff & Contradictions (parallel promises) ─────────────
       let diff = null
       if (diffPromise) {
         diff = await diffPromise
       }
 
-      // ── 9. Emit commit_detected ─────────────────────────────────────────────
+      let contradictions = []
+      if (contradictionPromise) {
+        const checkResult = await contradictionPromise
+        contradictions = checkResult?.contradictions || []
+      }
+
+      // ── 10. Emit commit_detected if applicable ──────────────────────────────
       if (diff && commitDetection.action === 'show_modal') {
         sseWrite(res, {
           type: 'commit_detected',
@@ -255,10 +293,10 @@ class ChatController {
         })
       }
 
-      // ── 10. Topic extraction ─────────────────────────────────────────────────
-      const topic = turnCount === 0 ? await extractTopic(fullContent).catch(() => null) : null
+      // ── 11. Instant Non-LLM Topic Extraction (0 extra API calls) ─────────────
+      const topic = turnCount === 0 ? extractTopic(fullContent, userMessage) : null
 
-      // ── 11. Send SSE metadata packet to frontend ─────────────────────────────
+      // ── 12. Send SSE metadata packet to frontend ────────────────────────────
       sseWrite(res, {
         type: 'metadata',
         topic,
@@ -266,11 +304,11 @@ class ChatController {
         finalUserContent,
         turnCount: turnCount + 1,
         lastActiveAt: Date.now(),
-        contradictions: pass1Output.contradictions,
+        contradictions,
         warnings: []
       })
 
-      // ── 12. Done ─────────────────────────────────────────────────────────────
+      // ── 13. Done ────────────────────────────────────────────────────────────
       res.write('data: [DONE]\n\n')
       res.end()
     } catch (error) {

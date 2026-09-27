@@ -114,7 +114,8 @@ const api = {
     status: () => ipcRenderer.invoke('auth:status'),
     logout: () => ipcRenderer.invoke('auth:logout'),
     getToken: () => ipcRenderer.invoke('auth:getToken'),
-    saveSession: (sessionData) => ipcRenderer.invoke('auth:saveSession', sessionData)
+    saveSession: (sessionData) => ipcRenderer.invoke('auth:saveSession', sessionData),
+    refreshSession: () => ipcRenderer.invoke('auth:refreshSession')
   },
   sync: {
     now: () => ipcRenderer.invoke('sync:now'),

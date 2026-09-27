@@ -8,7 +8,6 @@ import {
   Loader2,
   ChevronRight,
   ArrowRight,
-  Sparkles,
   SpellCheck,
   PanelRightClose
 } from 'lucide-react'
@@ -17,30 +16,21 @@ import { useStore } from '../../store/store'
 const getIssueKey = (issue, index) => `${issue.source}-${issue.start}-${index}`
 
 /* ─── Issue type config ────────────────────────────────────────── */
+/* Only two things differ per type: an icon and a color. No boxes, no pills. */
 const ISSUE_TYPES = {
   grammar: {
     icon: AlertCircle,
     label: 'Grammar',
-    accent: 'bg-amber-400/70 dark:bg-amber-500/60',
-    iconBg: 'bg-amber-50 dark:bg-amber-900/20',
-    iconColor: 'text-amber-500 dark:text-amber-400',
-    markBg: 'bg-amber-100/60 dark:bg-amber-900/20',
-    markText: 'text-amber-700 dark:text-amber-300',
-    badgeBg: 'bg-amber-50 dark:bg-amber-900/15',
-    badgeText: 'text-amber-600 dark:text-amber-400',
-    dot: 'bg-amber-400 dark:bg-amber-500'
+    text: 'text-amber-600 dark:text-amber-400',
+    border: 'border-amber-500/70 dark:border-amber-400/60',
+    mark: 'bg-amber-100/70 dark:bg-amber-900/25 text-amber-800 dark:text-amber-200'
   },
   style: {
     icon: Info,
     label: 'Style',
-    accent: 'bg-blue-400/70 dark:bg-blue-500/60',
-    iconBg: 'bg-blue-50 dark:bg-blue-900/20',
-    iconColor: 'text-blue-500 dark:text-blue-400',
-    markBg: 'bg-blue-100/60 dark:bg-blue-900/20',
-    markText: 'text-blue-700 dark:text-blue-300',
-    badgeBg: 'bg-blue-50 dark:bg-blue-900/15',
-    badgeText: 'text-blue-600 dark:text-blue-400',
-    dot: 'bg-blue-400 dark:bg-blue-500'
+    text: 'text-blue-600 dark:text-blue-400',
+    border: 'border-blue-500/70 dark:border-blue-400/60',
+    mark: 'bg-blue-100/70 dark:bg-blue-900/25 text-blue-800 dark:text-blue-200'
   }
 }
 
@@ -55,14 +45,14 @@ const GrammarRow = memo(
         <div style={style}>
           <div className="px-3 py-[3px] h-full">
             <div
-              className="h-full flex items-center gap-2 px-3.5 text-[12px] italic rounded-lg border border-dashed"
+              className="h-full flex items-center gap-2 px-3.5 text-[11.5px] italic rounded-md border border-dashed"
               style={{
                 color: 'var(--color-notion-text-dim)',
                 borderColor: 'var(--color-notion-border)',
                 opacity: 0.5
               }}
             >
-              <Info size={12} className="flex-shrink-0 opacity-50" />
+              <Info size={11} className="flex-shrink-0 opacity-60" />
               Issue outdated — text has changed
             </div>
           </div>
@@ -80,70 +70,52 @@ const GrammarRow = memo(
         <div className="px-3 py-[3px] h-full">
           <div
             className={`
-            relative h-full rounded-lg overflow-hidden cursor-pointer
-            transition-all duration-200 ease-out
-            group/card
-            ${isSelected ? 'ring-[1.5px] ring-stone-200/80 dark:ring-stone-700/60' : ''}
-          `}
+              relative h-full rounded-md overflow-hidden cursor-pointer
+              transition-colors duration-150
+              border-l-2
+              ${isSelected ? config.border : 'border-transparent'}
+            `}
             style={{
-              background: isSelected ? 'var(--color-notion-bg)' : 'var(--color-notion-surface)',
-              border: '1px solid color-mix(in srgb, var(--color-notion-border) 60%, transparent)'
+              background: isSelected ? 'var(--color-notion-bg)' : 'transparent'
             }}
             onMouseEnter={(e) => {
               if (!isSelected) e.currentTarget.style.background = 'var(--color-notion-hover)'
             }}
             onMouseLeave={(e) => {
-              if (!isSelected) e.currentTarget.style.background = 'var(--color-notion-surface)'
+              if (!isSelected) e.currentTarget.style.background = 'transparent'
             }}
             onClick={() => onItemClick(issue, index)}
           >
-            {/* Left accent strip */}
-            <div
-              className={`
-              absolute top-0 left-0 w-[3px] h-full
-              ${config.accent}
-              transition-opacity duration-200
-              ${isSelected ? 'opacity-100' : 'opacity-40 group-hover/card:opacity-70'}
-            `}
-            />
-
-            {/* Main content */}
-            <div className="pl-4 pr-3.5 pt-2.5 pb-2.5">
+            <div className="pl-3 pr-3.5 pt-2.5 pb-2.5">
               <div className="flex items-start gap-2.5">
-                {/* Icon */}
-                <div
-                  className={`
-                shrink-0 mt-[1px] flex items-center justify-center
-                w-[22px] h-[22px] rounded-md
-                ${config.iconBg} ${config.iconColor}
-                transition-transform duration-200
-                ${isSelected ? 'scale-110' : 'scale-100'}
-              `}
-                >
-                  <Icon size={12} strokeWidth={2.5} />
+                {/* Icon — glyph only, no box */}
+                <div className="shrink-0 mt-[2px] flex items-center justify-center w-[20px] h-[20px]">
+                  <Icon
+                    size={13}
+                    strokeWidth={2}
+                    className={`${config.text} ${isSelected ? 'opacity-100' : 'opacity-70'}`}
+                  />
                 </div>
 
                 <div className="min-w-0 flex-1">
-                  {/* Message */}
+                  {/* Message + expand affordance */}
                   <div className="flex items-start justify-between gap-1.5">
                     <p
-                      className="text-[13px] font-semibold leading-snug pr-1"
+                      className="text-[13px] font-medium leading-snug pr-1"
                       style={{ color: 'var(--color-notion-text)' }}
                     >
                       {issue.message}
                     </p>
                     <ChevronRight
                       size={12}
-                      strokeWidth={2.5}
+                      strokeWidth={2.2}
                       className={`
-                      shrink-0 mt-[3px]
-                      transition-all duration-200 ease-out
-                      ${
-                        isSelected
-                          ? 'rotate-90 text-stone-400 dark:text-stone-500'
-                          : 'text-stone-300 dark:text-stone-700 group-hover/card:text-stone-400'
-                      }
-                    `}
+                        shrink-0 mt-[3px] transition-all duration-200
+                        ${isSelected
+                          ? 'rotate-90 opacity-70 text-stone-500 dark:text-stone-400'
+                          : 'opacity-0 group-hover/row:opacity-40 text-stone-400 dark:text-stone-500'
+                        }
+                      `}
                     />
                   </div>
 
@@ -156,10 +128,10 @@ const GrammarRow = memo(
                     <span className="opacity-50">{issue.context?.before}</span>
                     <mark
                       className={`
-                    mx-0.5 inline-block rounded-[4px] px-1 py-[1px]
-                    no-underline font-semibold font-sans
-                    ${config.markBg} ${config.markText}
-                  `}
+                        mx-0.5 inline-block rounded-[3px] px-1 py-[1px]
+                        no-underline font-semibold font-sans
+                        ${config.mark}
+                      `}
                     >
                       {issue.actual}
                     </mark>
@@ -172,7 +144,7 @@ const GrammarRow = memo(
 
             {/* Expanded panel */}
             {isSelected && (
-              <div className="pl-4 pr-3.5 pb-3">
+              <div className="pl-3 pr-3.5 pb-3">
                 <div
                   className="border-t pt-2.5 ml-[30px]"
                   style={{ borderColor: 'var(--color-notion-border)' }}
@@ -181,13 +153,12 @@ const GrammarRow = memo(
                   {issue.expected && issue.expected.length > 0 && (
                     <div className="mb-2.5">
                       <div
-                        className="text-[10px] uppercase tracking-[0.08em] font-bold mb-1.5 flex items-center gap-1.5"
-                        style={{ color: 'var(--color-notion-text-dim)', opacity: 0.6 }}
+                        className="text-[9.5px] uppercase tracking-[0.14em] font-semibold mb-1.5"
+                        style={{ color: 'var(--color-notion-text-dim)', opacity: 0.55 }}
                       >
-                        <Sparkles size={9} />
                         Suggestions
                       </div>
-                      <div className="space-y-1">
+                      <div className="space-y-[3px]">
                         {issue.expected.map((suggestion, i) => (
                           <button
                             key={i}
@@ -196,46 +167,18 @@ const GrammarRow = memo(
                               if (onApplySuggestion) onApplySuggestion(issue, suggestion)
                             }}
                             className="
-                            flex items-center gap-2 w-full text-left
-                            px-2.5 py-[7px] text-[12.5px] font-medium
-                            rounded-md cursor-pointer
-                            transition-all duration-150
-                            border
-                            group/sug
-                          "
-                            style={{
-                              color: 'var(--color-notion-text)',
-                              background:
-                                'color-mix(in srgb, var(--color-notion-bg) 50%, transparent)',
-                              borderColor:
-                                'color-mix(in srgb, var(--color-notion-border) 60%, transparent)'
-                            }}
-                            onMouseEnter={(e) => {
-                              e.currentTarget.style.background = 'var(--color-notion-hover)'
-                              e.currentTarget.style.borderColor = 'var(--color-notion-border)'
-                            }}
-                            onMouseLeave={(e) => {
-                              e.currentTarget.style.background =
-                                'color-mix(in srgb, var(--color-notion-bg) 50%, transparent)'
-                              e.currentTarget.style.borderColor =
-                                'color-mix(in srgb, var(--color-notion-border) 60%, transparent)'
-                            }}
+                              flex items-center gap-2 w-full text-left
+                              px-2 py-[6px] text-[12.5px]
+                              rounded transition-colors duration-150
+                              hover:bg-[var(--color-notion-hover)]
+                            "
+                            style={{ color: 'var(--color-notion-text)' }}
                           >
-                            <span
-                              className="
-                            shrink-0 flex items-center justify-center
-                            w-[18px] h-[18px] rounded-md
-                            bg-emerald-50 dark:bg-emerald-900/20
-                            group-hover/sug:bg-emerald-100 dark:group-hover/sug:bg-emerald-900/30
-                            transition-colors duration-150
-                          "
-                            >
-                              <ArrowRight
-                                size={10}
-                                strokeWidth={2.5}
-                                className="text-emerald-500 dark:text-emerald-400"
-                              />
-                            </span>
+                            <ArrowRight
+                              size={11}
+                              strokeWidth={2.2}
+                              className="shrink-0 text-emerald-500 dark:text-emerald-400 opacity-80"
+                            />
                             <span className="truncate">{suggestion}</span>
                           </button>
                         ))}
@@ -243,25 +186,14 @@ const GrammarRow = memo(
                     </div>
                   )}
 
-                  {/* Meta */}
-                  <div className="flex items-center gap-2 text-[10.5px]">
-                    <span
-                      className={`
-                    inline-flex items-center gap-1
-                    px-1.5 py-[2px] rounded-md
-                    text-[10px] font-bold uppercase tracking-wider
-                    ${config.badgeBg} ${config.badgeText}
-                  `}
-                    >
-                      <span className={`w-[4px] h-[4px] rounded-full ${config.dot}`} />
-                      {issue.type}
-                    </span>
-                    <span
-                      className="truncate"
-                      style={{ color: 'var(--color-notion-text-dim)', opacity: 0.5 }}
-                    >
-                      {issue.source}
-                    </span>
+                  {/* Meta — small mono line, no pills */}
+                  <div
+                    className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-wider"
+                    style={{ color: 'var(--color-notion-text-dim)', opacity: 0.55 }}
+                  >
+                    <span className={config.text}>{config.label}</span>
+                    <span className="opacity-40">·</span>
+                    <span className="truncate normal-case tracking-normal">{issue.source}</span>
                   </div>
                 </div>
               </div>
@@ -272,6 +204,8 @@ const GrammarRow = memo(
     )
   }
 )
+
+GrammarRow.displayName = 'GrammarRow'
 
 /* ─── Grammar Sidebar ──────────────────────────────────────────── */
 const GrammarSidebar = () => {
@@ -327,17 +261,11 @@ const GrammarSidebar = () => {
     const handleResults = (e) => {
       const { issues: newIssues, isLoading: loading, fullText: text } = e.detail || {}
 
-      // Only update the issues list if we are NOT loading (meaning the scan is fresh)
-      // or if we currently have no issues (initial state). This prevents old results
-      // from being re-applied while the rescan is happening.
       setIssues((prev) => {
-        // ONLY update from the external event if the scan is finished (!loading).
-        // This protects our optimistic local state (including removals) while a
-        // new scan is processing in the background.
         if (!loading) {
           return newIssues || []
         }
-        return prev // Keep the current list while loading
+        return prev
       })
 
       setIsLoading(!!loading)
@@ -372,7 +300,6 @@ const GrammarSidebar = () => {
   )
 
   const handleApplySuggestion = useCallback((issue, suggestion) => {
-    // Optimistically remove the issue from the list to improve perceived speed
     setIssues((prev) => prev.filter((i) => i !== issue))
 
     window.dispatchEvent(
@@ -444,6 +371,8 @@ const GrammarSidebar = () => {
 
   if (!isGrammarSidebarOpen) return null
 
+  const hasIssues = issueCount > 0 && !isLoading
+
   return (
     <div
       ref={sidebarRef}
@@ -462,154 +391,135 @@ const GrammarSidebar = () => {
         <div
           onMouseDown={startResizing}
           className={`
-                        absolute top-0 left-0 w-[5px] h-full cursor-col-resize z-10
-                        flex items-center justify-center
-                        group/resize transition-colors duration-150
-                        ${isResizing ? 'bg-blue-500/40' : 'hover:bg-blue-500/20'}
-                    `}
+            absolute top-0 left-0 w-[5px] h-full cursor-col-resize z-10
+            flex items-center justify-center
+            group/resize transition-colors duration-150
+            ${isResizing ? 'bg-blue-500/40' : 'hover:bg-blue-500/20'}
+          `}
         >
           <div
             className={`
-                            w-[3px] h-8 rounded-full transition-all duration-200
-                            ${
-                              isResizing
-                                ? 'bg-blue-500/60 scale-y-100'
-                                : 'bg-transparent group-hover/resize:bg-blue-400/40 scale-y-75 group-hover/resize:scale-y-100'
-                            }
-                        `}
+              w-[3px] h-8 rounded-full transition-all duration-200
+              ${isResizing
+                ? 'bg-blue-500/60 scale-y-100'
+                : 'bg-transparent group-hover/resize:bg-blue-400/40 scale-y-75 group-hover/resize:scale-y-100'
+              }
+            `}
           />
         </div>
       )}
+
       {/* ── Header ── */}
-      <div data-grammar-header className="shrink-0">
-        <div
-          className="flex items-center justify-between px-4 pt-4 pb-3"
-          style={{ borderBottom: '1px solid var(--color-notion-border)' }}
-        >
-          <div className="flex items-center gap-2.5">
-            <div
-              className="
-              w-6 h-6 rounded-md flex items-center justify-center
-              bg-amber-50 dark:bg-amber-900/20
-            "
+      <div
+        data-grammar-header
+        className="shrink-0 px-4 pt-3.5 pb-3"
+        style={{ borderBottom: '1px solid var(--color-notion-border)' }}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <SpellCheck
+              size={12}
+              strokeWidth={2}
+              className="text-amber-500 dark:text-amber-400 opacity-80 shrink-0"
+            />
+            <span
+              className="text-[10.5px] font-semibold uppercase tracking-[0.14em]"
+              style={{ color: 'var(--color-notion-text-dim)' }}
             >
-              <SpellCheck size={13} className="text-amber-500 dark:text-amber-400" />
-            </div>
-            <div>
-              <h2
-                className="text-[13px] font-semibold leading-tight"
-                style={{ color: 'var(--color-notion-text)' }}
-              >
-                Writing Check
-              </h2>
-              <p
-                className="text-[10px] mt-0.5 leading-tight"
-                style={{ color: 'var(--color-notion-text-dim)' }}
-              >
-                {isLoading
-                  ? 'Analyzing…'
-                  : issueCount > 0
-                    ? `${issueCount} issue${issueCount !== 1 ? 's' : ''} found`
-                    : 'No issues'}
-              </p>
-            </div>
-          </div>
+              Writing check
+            </span>
 
-          <div className="flex items-center gap-1">
             {isLoading && (
-              <div className="p-1">
-                <Loader2 size={14} className="animate-spin text-amber-400 dark:text-amber-500" />
-              </div>
+              <Loader2 size={11} className="animate-spin text-stone-400 dark:text-stone-500" />
             )}
-            <button
-              onClick={closeGrammarSidebar}
-              className="
-                p-1.5 rounded-md cursor-pointer
-                text-stone-400 hover:text-stone-600
-                dark:text-stone-500 dark:hover:text-stone-300
-                hover:bg-stone-100 dark:hover:bg-stone-800
-                transition-colors duration-150
-              "
-              aria-label="Close grammar sidebar"
-            >
-              <PanelRightClose size={15} />
-            </button>
-          </div>
-        </div>
 
-        {/* Summary badges */}
-        {issueCount > 0 && !isLoading && (
-          <div
-            className="flex items-center gap-2 px-4 py-2"
-            style={{ borderBottom: '1px solid var(--color-notion-border)' }}
-          >
-            {grammarCount > 0 && (
-              <span
-                className="
-                inline-flex items-center gap-1.5
-                text-[11px] font-semibold
-                text-amber-600 dark:text-amber-400
-                bg-amber-50 dark:bg-amber-900/15
-                px-2 py-[3px] rounded-md
-              "
-              >
-                <span className="w-[5px] h-[5px] rounded-full bg-amber-400 dark:bg-amber-500" />
-                {grammarCount} grammar
-              </span>
+            {hasIssues && (
+              <>
+                <span
+                  className="text-[10.5px] opacity-40"
+                  style={{ color: 'var(--color-notion-text-dim)' }}
+                >
+                  ·
+                </span>
+                {grammarCount > 0 && (
+                  <span className="text-[10.5px] font-mono text-amber-600 dark:text-amber-400 opacity-90">
+                    {grammarCount} grammar
+                  </span>
+                )}
+                {grammarCount > 0 && styleCount > 0 && (
+                  <span
+                    className="text-[10.5px] opacity-40"
+                    style={{ color: 'var(--color-notion-text-dim)' }}
+                  >
+                    ·
+                  </span>
+                )}
+                {styleCount > 0 && (
+                  <span className="text-[10.5px] font-mono text-blue-600 dark:text-blue-400 opacity-90">
+                    {styleCount} style
+                  </span>
+                )}
+              </>
             )}
-            {styleCount > 0 && (
-              <span
-                className="
-                inline-flex items-center gap-1.5
-                text-[11px] font-semibold
-                text-blue-600 dark:text-blue-400
-                bg-blue-50 dark:bg-blue-900/15
-                px-2 py-[3px] rounded-md
-              "
-              >
-                <span className="w-[5px] h-[5px] rounded-full bg-blue-400 dark:bg-blue-500" />
-                {styleCount} style
-              </span>
+
+            {!isLoading && !hasIssues && (
+              <>
+                <span
+                  className="text-[10.5px] opacity-40"
+                  style={{ color: 'var(--color-notion-text-dim)' }}
+                >
+                  ·
+                </span>
+                <span
+                  className="text-[10.5px] font-mono text-emerald-600 dark:text-emerald-400 opacity-90"
+                >
+                  clean
+                </span>
+              </>
             )}
           </div>
-        )}
+
+          <button
+            onClick={closeGrammarSidebar}
+            className="
+              p-1 rounded cursor-pointer shrink-0
+              text-stone-400 hover:text-stone-600
+              dark:text-stone-500 dark:hover:text-stone-300
+              hover:bg-stone-100 dark:hover:bg-stone-800
+              transition-colors duration-150
+            "
+            aria-label="Close grammar sidebar"
+          >
+            <PanelRightClose size={14} />
+          </button>
+        </div>
       </div>
 
       {/* ── Content ── */}
       <div className="flex-1 min-h-0">
         {isLoading && issues.length === 0 ? (
-          /* Loading state */
-          <div className="h-full flex flex-col items-center justify-center pb-12">
-            <div
-              className="
-              w-14 h-14 rounded-2xl mb-4
-              flex items-center justify-center
-              bg-amber-50/80 dark:bg-amber-900/15
-              border border-amber-100/60 dark:border-amber-800/20
-            "
-            >
-              <Loader2
-                size={22}
-                strokeWidth={1.5}
-                className="animate-spin text-amber-400 dark:text-amber-500"
-              />
-            </div>
+          /* Loading state — quiet, no giant icon box */
+          <div className="h-full flex flex-col items-center justify-center pb-16 px-6">
+            <Loader2
+              size={16}
+              strokeWidth={1.8}
+              className="animate-spin text-amber-500/70 dark:text-amber-400/60 mb-3"
+            />
             <p
-              className="text-[13px] font-medium mb-1"
+              className="text-[12px] mb-0.5"
               style={{ color: 'var(--color-notion-text-dim)' }}
             >
               Analyzing your writing
             </p>
-            <p className="text-[11px] text-stone-400 dark:text-stone-600">
+            <p className="text-[10.5px] text-stone-400 dark:text-stone-600">
               Checking grammar & style…
             </p>
 
-            {/* Animated skeleton cards */}
-            <div className="w-full px-4 mt-6 space-y-2 opacity-30">
+            <div className="w-full max-w-[240px] mt-6 space-y-1.5 opacity-25">
               {[1, 2, 3].map((i) => (
                 <div
                   key={i}
-                  className="rounded-lg h-16 animate-pulse"
+                  className="rounded h-8 animate-pulse"
                   style={{
                     background: 'var(--color-notion-hover)',
                     animationDelay: `${i * 150}ms`
@@ -619,30 +529,21 @@ const GrammarSidebar = () => {
             </div>
           </div>
         ) : issues.length === 0 ? (
-          /* All clear state */
-          <div className="h-full flex flex-col items-center justify-center pb-12">
-            <div
-              className="
-              w-14 h-14 rounded-2xl mb-4
-              flex items-center justify-center
-              bg-emerald-50/80 dark:bg-emerald-900/15
-              border border-emerald-100/60 dark:border-emerald-800/20
-            "
-            >
-              <Check
-                size={24}
-                strokeWidth={2.5}
-                className="text-emerald-500 dark:text-emerald-400"
-              />
-            </div>
+          /* All clear state — subtle, not celebratory */
+          <div className="h-full flex flex-col items-center justify-center pb-16 px-6">
+            <Check
+              size={14}
+              strokeWidth={2.2}
+              className="text-emerald-500/70 dark:text-emerald-400/60 mb-3"
+            />
             <p
-              className="text-[13px] font-medium mb-1"
+              className="text-[12px] mb-0.5"
               style={{ color: 'var(--color-notion-text)' }}
             >
               Looking great
             </p>
-            <p className="text-[11px] text-stone-400 dark:text-stone-600 text-center max-w-[180px] leading-relaxed">
-              No grammar or style issues found in your text
+            <p className="text-[10.5px] text-stone-400 dark:text-stone-600 text-center max-w-[200px] leading-relaxed">
+              No grammar or style issues found
             </p>
           </div>
         ) : (
@@ -658,23 +559,6 @@ const GrammarSidebar = () => {
           />
         )}
       </div>
-
-      {/* ── Footer ── */}
-      {issues.length > 0 && (
-        <div
-          data-grammar-footer
-          className="shrink-0 px-4 py-2.5"
-          style={{ borderTop: '1px solid var(--color-notion-border)' }}
-        >
-          <div
-            className="flex items-center gap-2 text-[10.5px]"
-            style={{ color: 'var(--color-notion-text-dim)', opacity: 0.6 }}
-          >
-            <div className="w-1 h-1 rounded-full bg-amber-400/70 dark:bg-amber-500/50" />
-            <span>Click to highlight · Apply suggestions directly</span>
-          </div>
-        </div>
-      )}
     </div>
   )
 }

@@ -24,6 +24,9 @@ async function authMiddleware(req, res, next) {
     next()
   } catch (err) {
     console.error('[AuthMiddleware] Token verification failed:', err.message)
+    if (err.isNetworkError) {
+      return res.status(503).json({ error: 'Authentication service temporarily unreachable: ' + err.message })
+    }
     // If a token is provided but is invalid, we return 401 immediately
     return res.status(401).json({ error: 'Unauthorized: ' + err.message })
   }

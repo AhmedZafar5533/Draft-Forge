@@ -15,7 +15,14 @@ import { useStore } from '../../store/store'
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api'
 
 const AuthModal = () => {
-  const { isAuthModalOpen, closeAuthModal } = useStore()
+  const {
+    isAuthModalOpen,
+    closeAuthModal,
+    setIsAuth,
+    setToken,
+    setUserProfile,
+    addNotification
+  } = useStore()
 
   const [activeTab, setActiveTab] = useState('signin') // 'signin' | 'signup'
   const [email, setEmail] = useState('')
@@ -49,8 +56,12 @@ const AuthModal = () => {
     setErrorMsg('')
     setInfoMsg('')
     try {
-      const result = await window.api.auth.google()h.google()
+      const result = await window.api.auth.google()
       if (result.success) {
+        setIsAuth(true)
+        setToken(result.token)
+        setUserProfile(result.profile)
+        addNotification('success', `Welcome back, ${result.profile.email}`)
         closeAuthModal()
       } else {
         setErrorMsg(result.error || 'Authentication failed')
@@ -109,8 +120,7 @@ const AuthModal = () => {
             const base64Url = access_token.split('.')[1]
             const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/')
             const jsonPayload = decodeURIComponent(
-              window
-                .atob(base64)
+              window.atob(base64)
                 .split('')
                 .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
                 .join('')
@@ -118,17 +128,8 @@ const AuthModal = () => {
             const payload = JSON.parse(jsonPayload)
             idVal = payload.sub
             emailVal = emailVal || payload.email
-            nameVal =
-              nameVal ||
-              payload.user_metadata?.full_name ||
-              payload.user_metadata?.name ||
-              emailVal?.split('@')[0] ||
-              'User'
-            console.log('[AuthModal] Reconstructed profile from JWT payload:', {
-              idVal,
-              emailVal,
-              nameVal
-            })
+            nameVal = nameVal || payload.user_metadata?.full_name || payload.user_metadata?.name || emailVal?.split('@')[0] || 'User'
+            console.log('[AuthModal] Reconstructed profile from JWT payload:', { idVal, emailVal, nameVal })
           } catch (decodeErr) {
             console.error('[AuthModal] Failed to decode JWT payload:', decodeErr)
           }
@@ -144,6 +145,13 @@ const AuthModal = () => {
 
         // Save securely to local client safeStorage
         await window.api.auth.saveSession(session)
+
+        // Populate React client session store
+        setIsAuth(true)
+        setToken(access_token)
+        setUserProfile(session.user)
+
+        addNotification('success', `Authenticated as ${emailVal}`)
         closeAuthModal()
       } else {
         throw new Error('Server redirect data was corrupted')

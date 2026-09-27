@@ -1,14 +1,16 @@
 /**
- * StreamingMessage.jsx — ChatGPT-style layout edition
+ * StreamingMessage.jsx — refined inline edition
  *
- * Changes vs previous version:
- * - Assistant messages render without any bubble container (no border, no bg).
- *   Full width, flush with the column — exactly like ChatGPT.
- * - User messages keep their pill/bubble styling.
- * - All three streaming fixes (word stagger, settle overlay, stable callback) retained.
+ * - Process ladder is now inline (no card) — reads like part of the response
+ * - Status snapshot is a subtle inline disclosure instead of a big card
+ * - Markdown has cleaner typography, rhythm, and hierarchy
+ * - Code blocks and inline code are lighter weight
+ * - Overall visual clutter reduced: subtler avatar, quieter footer
+ * - Icons swapped: Feather (assistant) / Brain (thinking) — no AI clichés
+ * - User messages: attached file rendered as a separate chip above the text bubble
  */
 
-import { useState, memo, useCallback } from 'react'
+import { useState, useEffect, useRef, memo, useCallback } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter'
@@ -17,18 +19,19 @@ import {
   Copy,
   Check,
   User,
-  Sparkles,
-  Wand2,
+  Feather,
+  Brain,
   BookOpen,
   ChevronDown,
   Lock,
   Compass,
-  Archive
+  Archive,
+  FileText
 } from 'lucide-react'
 import { useAIStore } from '../../store/aiStore'
 import BibleUpdateSummary from './BibleUpdateSummary'
 
-/* ─── Parsing Helpers ──────────────────────────────────────────────────────── */
+/* ─── Parsing Helpers ─────────────────────────────────────────────────────── */
 
 function stripRoboticHeaders(text) {
   if (!text) return ''
@@ -65,7 +68,6 @@ function cleanMessageContent(content) {
 
   const endIdx = boxText.indexOf('┘')
   if (endIdx === -1) {
-    // Box is currently streaming/incomplete, just return the text before it
     return { text: stripRoboticHeaders(textBefore), snapshot: null }
   }
 
@@ -80,11 +82,7 @@ function cleanMessageContent(content) {
     .map((l) => l.replace(/^│|│$/g, '').trim())
 
   let currentSection = null
-  const sections = {
-    locked: [],
-    exploring: [],
-    setAside: []
-  }
+  const sections = { locked: [], exploring: [], setAside: [] }
 
   for (const line of lines) {
     if (line.includes('🔒 LOCKED')) {
@@ -120,7 +118,37 @@ function cleanMessageContent(content) {
   }
 }
 
-/* ─── Status Snapshot Card ─────────────────────────────────────────────────── */
+/* ─── User Message Parsing ────────────────────────────────────────────────── */
+/**
+ * Splits a user message into { fileName, prompt }.
+ * The stored content looks like:
+ *   [Attached File: name]\nFile Content:\n"""\n...\n"""\n\n<user prompt>
+ * If there's no attachment, fileName is null and prompt is the raw content.
+ */
+function parseUserMessage(rawContent) {
+  if (typeof rawContent !== 'string') {
+    return { fileName: null, prompt: rawContent }
+  }
+
+  const fileRegex =
+    /^\[Attached File: ([^\]]+)\]\nFile Content:\n"""[\s\S]*?"""\n\n([\s\S]*)$/
+
+  const match = rawContent.match(fileRegex)
+  if (match) {
+    return { fileName: match[1], prompt: match[2] }
+  }
+
+  // Attachment with no trailing prompt (edge case)
+  const fileOnlyRegex = /^\[Attached File: ([^\]]+)\]\nFile Content:\n"""[\s\S]*?"""\s*$/
+  const fileOnlyMatch = rawContent.match(fileOnlyRegex)
+  if (fileOnlyMatch) {
+    return { fileName: fileOnlyMatch[1], prompt: '' }
+  }
+
+  return { fileName: null, prompt: rawContent }
+}
+
+/* ─── Status Snapshot — inline disclosure, no card ────────────────────────── */
 
 const StatusSnapshotCard = memo(({ snapshot }) => {
   const [isOpen, setIsOpen] = useState(false)
@@ -130,100 +158,68 @@ const StatusSnapshotCard = memo(({ snapshot }) => {
   const totalItems = snapshot.locked.length + snapshot.exploring.length + snapshot.setAside.length
   if (totalItems === 0) return null
 
+  const Section = ({ icon: Icon, label, items, tone }) => {
+    if (!items.length) return null
+    const toneMap = {
+      locked: 'text-emerald-600 dark:text-emerald-400',
+      exploring: 'text-blue-600 dark:text-blue-400',
+      setAside: 'text-neutral-500 dark:text-neutral-400'
+    }
+    const dotMap = {
+      locked: 'bg-emerald-500',
+      exploring: 'bg-blue-500',
+      setAside: 'bg-neutral-400'
+    }
+    return (
+      <div className="space-y-1">
+        <div className={`flex items-center gap-1.5 ${toneMap[tone]}`}>
+          <Icon size={10.5} className="stroke-[2.25]" />
+          <span className="text-[9.5px] font-semibold uppercase tracking-[0.14em]">{label}</span>
+        </div>
+        <ul className="space-y-1 pl-0.5">
+          {items.map((item, i) => (
+            <li
+              key={i}
+              className="flex items-start gap-2 text-[12px] leading-relaxed text-[var(--muted)]"
+            >
+              <span className={`mt-[7px] shrink-0 h-1 w-1 rounded-full ${dotMap[tone]}`} />
+              <span className={tone === 'setAside' ? 'italic' : ''}>{item}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    )
+  }
+
   return (
-    <div className="mt-3 border border-[var(--border)] rounded-xl bg-[var(--surface-2)]/60 dark:bg-neutral-900/10 overflow-hidden max-w-md transition-all duration-200 shadow-sm hover:shadow-md">
+    <div className="mt-3 select-none">
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="w-full flex items-center justify-between px-3.5 py-2.5 text-left text-xs font-semibold text-[var(--text)] hover:bg-[var(--surface-3)]/40 dark:hover:bg-neutral-800/20 transition-all select-none cursor-pointer outline-none"
+        className="inline-flex items-center gap-1.5 text-[11.5px] text-[var(--muted)] hover:text-[var(--text)] transition-colors group py-0.5"
       >
-        <span className="flex items-center gap-2 font-sans tracking-wide">
-          <span className="flex h-1.5 w-1.5 relative">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-blue-500"></span>
-          </span>
-          <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">
-            Story Sandbox Snapshot
-          </span>
-          <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-[var(--surface-3)] dark:bg-neutral-800 text-[var(--muted)]">
-            {totalItems} {totalItems === 1 ? 'item' : 'items'}
-          </span>
+        <Archive size={11} className="opacity-60" />
+        <span className="font-medium">Story sandbox</span>
+        <span className="text-[var(--muted)]/70">·</span>
+        <span className="text-[var(--muted)]/90">
+          {totalItems} {totalItems === 1 ? 'item' : 'items'}
         </span>
         <ChevronDown
-          size={13}
-          className={`text-[var(--muted)] transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+          size={11}
+          className={`opacity-50 group-hover:opacity-100 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''
+            }`}
         />
       </button>
 
       {isOpen && (
-        <div className="px-3.5 pb-4 pt-1.5 border-t border-[var(--border)]/40 dark:border-neutral-800/40 bg-[var(--surface-1)]/40 dark:bg-neutral-950/5 space-y-3.5 animate-in fade-in duration-200">
-          {/* Locked */}
-          {snapshot.locked.length > 0 && (
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
-                <Lock size={11} className="stroke-[2.5]" />
-                <span className="text-[9.5px] font-bold uppercase tracking-widest">
-                  Locked Canon (Story Bible)
-                </span>
-              </div>
-              <div className="grid gap-1 pl-4.5">
-                {snapshot.locked.map((item, i) => (
-                  <div
-                    key={i}
-                    className="flex items-start gap-1.5 text-[11.5px] text-[var(--text)] leading-relaxed"
-                  >
-                    <span className="text-emerald-500/80 mt-1.5 shrink-0 h-1 w-1 rounded-full bg-emerald-500"></span>
-                    <span>{item}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Exploring */}
-          {snapshot.exploring.length > 0 && (
-            <div className="space-y-1.5 pt-1 border-t border-[var(--border)]/20 dark:border-neutral-800/10">
-              <div className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400">
-                <Compass size={11} className="stroke-[2.5]" />
-                <span className="text-[9.5px] font-bold uppercase tracking-widest">
-                  Active Explorations (Draft)
-                </span>
-              </div>
-              <div className="grid gap-1 pl-4.5">
-                {snapshot.exploring.map((item, i) => (
-                  <div
-                    key={i}
-                    className="flex items-start gap-1.5 text-[11.5px] text-[var(--text)] leading-relaxed"
-                  >
-                    <span className="text-blue-500/80 mt-1.5 shrink-0 h-1 w-1 rounded-full bg-blue-500"></span>
-                    <span>{item}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Set Aside */}
-          {snapshot.setAside.length > 0 && (
-            <div className="space-y-1.5 pt-1.5 border-t border-[var(--border)]/20 dark:border-neutral-800/10">
-              <div className="flex items-center gap-1.5 text-neutral-500 dark:text-neutral-400">
-                <Archive size={11} className="stroke-[2]" />
-                <span className="text-[9.5px] font-bold uppercase tracking-widest">
-                  Set Aside (Archive)
-                </span>
-              </div>
-              <div className="grid gap-1 pl-4.5">
-                {snapshot.setAside.map((item, i) => (
-                  <div
-                    key={i}
-                    className="flex items-start gap-1.5 text-[11.5px] text-[var(--muted)] leading-relaxed"
-                  >
-                    <span className="text-neutral-400/80 mt-1.5 shrink-0 h-1 w-1 rounded-full bg-neutral-400"></span>
-                    <span className="italic">{item}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+        <div className="mt-2.5 ml-[5px] pl-4 border-l border-[var(--border)]/60 space-y-3.5 py-1 animate-in fade-in duration-200">
+          <Section icon={Lock} label="Locked canon" items={snapshot.locked} tone="locked" />
+          <Section
+            icon={Compass}
+            label="Active explorations"
+            items={snapshot.exploring}
+            tone="exploring"
+          />
+          <Section icon={Archive} label="Set aside" items={snapshot.setAside} tone="setAside" />
         </div>
       )}
     </div>
@@ -243,20 +239,42 @@ const CSS = `
     from { opacity: 0; transform: translateY(5px); }
     to   { opacity: 1; transform: translateY(0); }
   }
-  .msg-enter { animation: msgIn 0.18s ease-out both; }
+  .msg-enter { animation: msgIn 0.2s ease-out both; }
   @keyframes bounce {
     0%, 100% { transform: translateY(0); }
     50%       { transform: translateY(-4px); }
   }
   .streaming-markdown p:last-child::after,
   .streaming-markdown li:last-child::after {
-    content: '▋';
+    content: '▍';
     display: inline-block;
-    font-size: 0.85em;
-    margin-left: 2px;
-    vertical-align: baseline;
-    animation: cursorPulse 0.7s step-end infinite;
+    font-size: 0.9em;
+    line-height: 1;
+    margin-left: 3px;
+    vertical-align: -1px;
+    animation: cursorPulse 0.75s step-end infinite;
     color: var(--muted, #9b9b9b);
+    opacity: 0.8;
+  }
+  @keyframes shimmerSlide {
+    0%   { background-position: -200% 0; }
+    100% { background-position:  200% 0; }
+  }
+  .shiny-shimmer-text {
+    background: linear-gradient(
+      90deg,
+      rgba(150, 150, 165, 0.35) 0%,
+      rgba(150, 150, 165, 0.45) 25%,
+      var(--text) 50%,
+      rgba(150, 150, 165, 0.45) 75%,
+      rgba(150, 150, 165, 0.35) 100%
+    );
+    background-size: 200% 100%;
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: shimmerSlide 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    display: inline-block;
+    font-weight: 500;
   }
 `
 let cssInjected = false
@@ -272,9 +290,9 @@ function ensureCSS() {
 const CodeBlock = memo(({ language, value }) => {
   const [copied, setCopied] = useState(false)
   return (
-    <div className="relative group my-3 rounded-lg overflow-hidden border border-[var(--border)] bg-[var(--surface-2)]">
-      <div className="flex items-center justify-between px-4 py-1.5 border-b border-[var(--border)]">
-        <span className="text-[10px] font-medium uppercase tracking-widest text-[var(--muted)]">
+    <div className="relative group my-3.5 rounded-lg overflow-hidden border border-[var(--border)]/60 bg-[var(--surface-2)]/60">
+      <div className="flex items-center justify-between px-3.5 py-1.5 border-b border-[var(--border)]/40">
+        <span className="text-[10px] font-medium uppercase tracking-[0.16em] text-[var(--muted)]/75 font-mono">
           {language || 'code'}
         </span>
         <button
@@ -284,6 +302,7 @@ const CodeBlock = memo(({ language, value }) => {
             setTimeout(() => setCopied(false), 2000)
           }}
           className="p-1 hover:bg-[var(--surface-3)] rounded transition-colors opacity-0 group-hover:opacity-100"
+          title="Copy code"
         >
           {copied ? (
             <Check size={11} className="text-emerald-500" />
@@ -297,8 +316,9 @@ const CodeBlock = memo(({ language, value }) => {
         style={vscDarkPlus}
         customStyle={{
           margin: 0,
-          padding: '0.875rem 1rem',
+          padding: '0.9rem 1.1rem',
           fontSize: '12.5px',
+          lineHeight: 1.65,
           background: 'transparent'
         }}
       >
@@ -309,7 +329,7 @@ const CodeBlock = memo(({ language, value }) => {
 })
 CodeBlock.displayName = 'CodeBlock'
 
-/* ─── Settled Markdown ────────────────────────────────────────────────────── */
+/* ─── Settled Markdown — refined typography ───────────────────────────────── */
 const SettledMarkdown = memo(({ content }) => (
   <ReactMarkdown
     remarkPlugins={[remarkGfm]}
@@ -320,41 +340,80 @@ const SettledMarkdown = memo(({ content }) => (
         return !inline ? (
           <CodeBlock language={match?.[1]} value={value} />
         ) : (
-          <code className="px-1.5 py-0.5 rounded bg-[var(--surface-3)] text-[var(--text)] font-mono text-xs">
+          <code className="px-1.5 py-[1px] rounded-[5px] bg-[var(--surface-2)] text-[var(--text)] font-mono text-[0.86em] border border-[var(--border)]/40">
             {children}
           </code>
         )
       },
-      p: ({ children }) => <p className="mb-3 last:mb-0 leading-relaxed">{children}</p>,
+      p: ({ children }) => (
+        <p className="my-3 first:mt-0 last:mb-0 leading-[1.75] text-[13.5px]">{children}</p>
+      ),
       h1: ({ children }) => (
-        <h1 className="text-base font-medium mb-3 mt-5 first:mt-0">{children}</h1>
+        <h1 className="text-[17px] font-semibold mt-6 mb-3 first:mt-0 tracking-tight leading-snug">
+          {children}
+        </h1>
       ),
       h2: ({ children }) => (
-        <h2 className="text-sm font-medium mb-2 mt-4 first:mt-0">{children}</h2>
+        <h2 className="text-[15px] font-semibold mt-5 mb-2.5 first:mt-0 tracking-tight leading-snug">
+          {children}
+        </h2>
       ),
       h3: ({ children }) => (
-        <h3 className="text-sm font-medium mb-2 mt-3 first:mt-0">{children}</h3>
+        <h3 className="text-[13.5px] font-semibold mt-4 mb-2 first:mt-0 leading-snug">
+          {children}
+        </h3>
       ),
-      ul: ({ children }) => <ul className="list-disc pl-5 mb-3 space-y-1">{children}</ul>,
-      ol: ({ children }) => <ol className="list-decimal pl-5 mb-3 space-y-1">{children}</ol>,
-      li: ({ children }) => <li className="mb-0.5">{children}</li>,
+      h4: ({ children }) => (
+        <h4 className="text-[13px] font-semibold mt-3.5 mb-1.5 first:mt-0 leading-snug">
+          {children}
+        </h4>
+      ),
+      ul: ({ children }) => (
+        <ul className="my-3 pl-5 space-y-1.5 list-disc marker:text-[var(--muted)]/60">
+          {children}
+        </ul>
+      ),
+      ol: ({ children }) => (
+        <ol className="my-3 pl-5 space-y-1.5 list-decimal marker:text-[var(--muted)]/60">
+          {children}
+        </ol>
+      ),
+      li: ({ children }) => <li className="leading-[1.7] pl-0.5">{children}</li>,
       blockquote: ({ children }) => (
-        <blockquote className="border-l-2 border-[var(--border-strong)] pl-4 italic text-[var(--muted)] mb-3">
+        <blockquote className="my-3.5 border-l-2 border-[var(--border-strong)] pl-4 py-0.5 italic text-[var(--muted)]">
           {children}
         </blockquote>
       ),
+      hr: () => <hr className="my-6 border-0 border-t border-[var(--border)]/60" />,
+      a: ({ children, href }) => (
+        <a
+          href={href}
+          target="_blank"
+          rel="noreferrer"
+          className="text-purple-600 dark:text-purple-400 hover:underline underline-offset-2 decoration-purple-500/40"
+        >
+          {children}
+        </a>
+      ),
+      strong: ({ children }) => (
+        <strong className="font-semibold text-[var(--text)]">{children}</strong>
+      ),
+      em: ({ children }) => <em className="italic">{children}</em>,
       table: ({ children }) => (
-        <div className="overflow-x-auto mb-3 border border-[var(--border)] rounded-lg">
-          <table className="w-full text-sm border-collapse">{children}</table>
+        <div className="my-3.5 overflow-x-auto border border-[var(--border)]/60 rounded-lg">
+          <table className="w-full text-[12.5px] border-collapse">{children}</table>
         </div>
       ),
+      thead: ({ children }) => <thead className="bg-[var(--surface-2)]/50">{children}</thead>,
       th: ({ children }) => (
-        <th className="px-3 py-2 border-b border-[var(--border)] bg-[var(--surface-2)] font-medium text-left text-xs text-[var(--muted)] uppercase tracking-wide">
+        <th className="px-3 py-2 border-b border-[var(--border)]/50 font-medium text-left text-[10.5px] text-[var(--muted)] uppercase tracking-wider">
           {children}
         </th>
       ),
       td: ({ children }) => (
-        <td className="px-3 py-2 border-b border-[var(--border)] text-sm">{children}</td>
+        <td className="px-3 py-2 border-b border-[var(--border)]/35 text-[var(--text)]">
+          {children}
+        </td>
       )
     }}
   >
@@ -363,76 +422,118 @@ const SettledMarkdown = memo(({ content }) => (
 ))
 SettledMarkdown.displayName = 'SettledMarkdown'
 
-/* ─── Typing Dots ─────────────────────────────────────────────────────────── */
-const STATUS_LABELS = {
-  connecting: 'Connecting to assistant...',
-  routing: 'Routing your message...',
-  building_context: 'Building context...',
-  reasoning: 'Analyzing memory & creative context...',
-  streaming: 'Drafting response...'
-}
+/* ─── Helper to extract attached file name from history ───────────────────── */
+function getAttachedFileName(msg, allMessages = []) {
+  if (msg.attachedFileName) return msg.attachedFileName
+  if (!allMessages || !allMessages.length) return null
 
-const TypingDots = ({ status }) => {
-  const statusText = STATUS_LABELS[status] || 'Connecting to assistant...'
-
-  return (
-    <div className="flex flex-col gap-2 py-1 select-none animate-in fade-in duration-200">
-      <div className="flex gap-1 items-center h-3">
-        {[0, 150, 300].map((d) => (
-          <div
-            key={d}
-            className="w-1.5 h-1.5 rounded-full bg-[var(--muted)] opacity-60"
-            style={{
-              animation: 'bounce 1s ease-in-out infinite',
-              animationDelay: `${d}ms`
-            }}
-          />
-        ))}
-      </div>
-      <span className="text-[11px] font-medium text-[var(--muted)] tracking-wide animate-pulse">
-        {statusText}
-      </span>
-    </div>
-  )
-}
-
-/* ─── Thinking Block ──────────────────────────────────────────────────────── */
-const ThinkingBlock = ({ reasoning, isGenerating, hasContent }) => {
-  const [isExpanded, setIsExpanded] = useState(!hasContent)
-  const [hasInteracted, setHasInteracted] = useState(false)
-  const [prevHasContent, setPrevHasContent] = useState(hasContent)
-
-  if (hasContent !== prevHasContent) {
-    setPrevHasContent(hasContent)
-    if (hasContent && !hasInteracted && isExpanded) {
-      setIsExpanded(false)
+  const idx = allMessages.findIndex((m) => m.id === msg.id)
+  if (idx > 0) {
+    const prevMsg = allMessages[idx - 1]
+    if (prevMsg && prevMsg.role === 'user' && typeof prevMsg.content === 'string') {
+      const match = prevMsg.content.match(/^\[Attached File:\s*([^\]]+)\]/i)
+      if (match) return match[1]
     }
   }
+  return null
+}
 
-  if (!reasoning) return null
+/* ─── Inline Process Ladder (no card) ─────────────────────────────────────── */
+const ClaudeProgressLadder = ({
+  msg,
+  isGenerating,
+  hasContent,
+  attachedFileName,
+  activeStatus
+}) => {
+  const [isExpanded, setIsExpanded] = useState(!hasContent)
+  const [prevHasContent, setPrevHasContent] = useState(hasContent)
+  const startTimeRef = useRef(null)
+  const [thoughtDuration, setThoughtDuration] = useState(msg.thoughtDuration || null)
+
+  useEffect(() => {
+    if (isGenerating && !hasContent) {
+      if (!startTimeRef.current) startTimeRef.current = Date.now()
+    } else if (hasContent && startTimeRef.current && !thoughtDuration) {
+      const elapsed = Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000))
+      setThoughtDuration(elapsed)
+      msg.thoughtDuration = elapsed
+    }
+  }, [isGenerating, hasContent, thoughtDuration, msg])
+
+  useEffect(() => {
+    if (hasContent !== prevHasContent) {
+      setPrevHasContent(hasContent)
+      if (hasContent && isExpanded) setIsExpanded(false)
+    }
+  }, [hasContent, prevHasContent, isExpanded])
+
+  const isReading =
+    isGenerating &&
+    !hasContent &&
+    (activeStatus === 'building_context' ||
+      activeStatus === 'connecting' ||
+      activeStatus === 'routing')
+  const isThinking = isGenerating && !hasContent && !isReading
+  const durationText = thoughtDuration ? `${thoughtDuration}s` : null
+
+  const isLive = isGenerating && !hasContent
+  const label = isLive
+    ? isReading && attachedFileName
+      ? `Reading ${attachedFileName}…`
+      : 'Thinking…'
+    : durationText
+      ? `Thought for ${durationText}`
+      : 'Thought process'
 
   return (
-    <div className="mb-3 border-l-2 border-[var(--border-strong)] pl-3 text-xs text-[var(--muted)]">
+    <div className="select-none">
       <button
-        onClick={() => {
-          setIsExpanded(!isExpanded)
-          setHasInteracted(true)
-        }}
-        className="flex items-center gap-1.5 font-medium hover:text-[var(--text)] transition-colors select-none cursor-pointer outline-none mb-1.5"
+        onClick={() => setIsExpanded(!isExpanded)}
+        className="inline-flex items-center gap-1.5 text-[12px] text-[var(--muted)] hover:text-[var(--text)] transition-colors group py-0.5 -ml-0.5"
+        title={isExpanded ? 'Hide process' : 'View process'}
       >
-        <Sparkles
-          size={11}
-          className={isGenerating && !hasContent ? 'animate-pulse text-amber-500' : ''}
-        />
-        <span>{isGenerating && !hasContent ? 'Thinking...' : 'Thought Process'}</span>
-        <ChevronDown
+        <Brain
           size={12}
-          className={`transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}`}
+          className={
+            isLive
+              ? 'text-purple-500 animate-pulse'
+              : 'text-purple-500/70 group-hover:text-purple-500 transition-colors'
+          }
+        />
+        <span className={isThinking ? 'shiny-shimmer-text' : 'font-medium'}>{label}</span>
+        <ChevronDown
+          size={11}
+          className={`opacity-50 group-hover:opacity-100 transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''
+            }`}
         />
       </button>
+
       {isExpanded && (
-        <div className="whitespace-pre-wrap font-mono leading-relaxed bg-[var(--surface-2)]/40 dark:bg-neutral-900/10 p-2.5 rounded-lg border border-[var(--border)]/40 mt-1 max-h-60 overflow-y-auto">
-          {reasoning}
+        <div className="mt-2 ml-[5px] pl-4 border-l border-[var(--border)]/60 space-y-2 text-[12px] animate-in fade-in duration-200">
+          {attachedFileName && (
+            <div className="flex items-center gap-2 text-[var(--muted)]">
+              <FileText size={11} className="shrink-0 opacity-60" />
+              <span className="truncate">
+                {isReading ? `Reading ${attachedFileName}…` : `Read ${attachedFileName}`}
+              </span>
+              {!isReading && (
+                <Check size={11} strokeWidth={3} className="text-emerald-500/80 shrink-0 ml-auto" />
+              )}
+            </div>
+          )}
+          <div className="flex items-center gap-2">
+            <span className={isThinking ? 'shiny-shimmer-text' : 'text-[var(--muted)]'}>
+              {isThinking
+                ? 'Thinking…'
+                : hasContent
+                  ? `Finished thinking${durationText ? ` (${durationText})` : ''}`
+                  : 'Queued'}
+            </span>
+            {hasContent && !isThinking && (
+              <Check size={11} strokeWidth={3} className="text-emerald-500/80 shrink-0 ml-auto" />
+            )}
+          </div>
         </div>
       )}
     </div>
@@ -440,23 +541,31 @@ const ThinkingBlock = ({ reasoning, isGenerating, hasContent }) => {
 }
 
 /* ─── AssistantBubbleContent ──────────────────────────────────────────────── */
-const AssistantBubbleContent = memo(({ msg, isGenerating }) => {
+const AssistantBubbleContent = memo(({ msg, isGenerating, allMessages = [] }) => {
   const activeStatus = useAIStore((state) => state.activeStatus)
-
-  if (isGenerating && !msg.content && !msg.reasoning) {
-    return <TypingDots status={activeStatus} />
-  }
-
   const { text, snapshot } = cleanMessageContent(msg.content)
+  const attachedFileName = getAttachedFileName(msg, allMessages)
+  const hasReasoning = Boolean(msg.reasoning || activeStatus === 'reasoning')
+  const hasContent = Boolean(text && text.trim().length > 0)
+
+  const showLadder = isGenerating || hasReasoning || attachedFileName || msg.thoughtDuration
 
   return (
-    <div className="flex flex-col gap-1.5">
-      {msg.reasoning && (
-        <ThinkingBlock reasoning={msg.reasoning} isGenerating={isGenerating} hasContent={!!text} />
+    <div className="flex flex-col gap-2">
+      {showLadder && (
+        <ClaudeProgressLadder
+          msg={msg}
+          isGenerating={isGenerating}
+          hasContent={hasContent}
+          attachedFileName={attachedFileName}
+          activeStatus={activeStatus}
+        />
       )}
-      <div className={isGenerating ? 'streaming-markdown' : 'settled-markdown'}>
-        <SettledMarkdown content={text} />
-      </div>
+      {hasContent && (
+        <div className={isGenerating ? 'streaming-markdown' : 'settled-markdown'}>
+          <SettledMarkdown content={text} />
+        </div>
+      )}
       {snapshot && <StatusSnapshotCard snapshot={snapshot} />}
     </div>
   )
@@ -489,8 +598,26 @@ const CopyButton = memo(({ text }) => {
 })
 CopyButton.displayName = 'CopyButton'
 
+/* ─── Attached File Chip (user message) ───────────────────────────────────── */
+const AttachedFileChip = memo(({ fileName }) => (
+  <div className="inline-flex items-center gap-2.5 max-w-full pl-2 pr-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface-2)]/70 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
+    <div className="w-6 h-6 rounded-md bg-[var(--accent)]/10 text-[var(--accent)] flex items-center justify-center shrink-0">
+      <FileText size={12} strokeWidth={2} />
+    </div>
+    <div className="flex flex-col min-w-0">
+      <span className="text-[12px] font-medium text-[var(--text)] truncate leading-tight">
+        {fileName}
+      </span>
+      <span className="text-[9.5px] text-[var(--muted)] leading-tight mt-[1px]">
+        Attached file
+      </span>
+    </div>
+  </div>
+))
+AttachedFileChip.displayName = 'AttachedFileChip'
+
 /* ─── StreamingBubble ─────────────────────────────────────────────────────── */
-export const StreamingBubble = memo(({ msg, isGenerating }) => {
+export const StreamingBubble = memo(({ msg, isGenerating, allMessages = [] }) => {
   ensureCSS()
 
   const isUser = msg.role === 'user'
@@ -500,7 +627,7 @@ export const StreamingBubble = memo(({ msg, isGenerating }) => {
   if (isBibleUpdate) {
     return (
       <div className="flex gap-3 msg-enter">
-        <div className="shrink-0 w-6 h-6 rounded-md border border-amber-200/60 dark:border-amber-800/30 bg-amber-50 dark:bg-amber-950/20 flex items-center justify-center mt-0.5">
+        <div className="shrink-0 w-6 h-6 rounded-md border border-amber-200/50 dark:border-amber-800/30 bg-amber-50/70 dark:bg-amber-950/20 flex items-center justify-center mt-0.5">
           <BookOpen size={11} className="text-amber-500" />
         </div>
         <div className="flex-1 min-w-0">
@@ -511,63 +638,68 @@ export const StreamingBubble = memo(({ msg, isGenerating }) => {
   }
 
   if (isUser) {
-    // Parse and clean up attached file content from user display if present
-    let displayContent = msg.content
-    const fileRegex = /^\[Attached File: ([^\]]+)\]\nFile Content:\n"""[\s\S]*?"""\n\n([\s\S]*)$/
-    const match = displayContent.match(fileRegex)
-    if (match) {
-      const fileName = match[1]
-      const userPrompt = match[2]
-      displayContent = `📎 ${fileName}\n\n${userPrompt}`
-    }
+    const { fileName, prompt } = parseUserMessage(msg.content)
+    const hasPrompt = Boolean(prompt && prompt.trim().length > 0)
+    // What the copy button puts on the clipboard — just the prompt text
+    const copyText = hasPrompt ? prompt : fileName ? `📎 ${fileName}` : ''
 
-    // User: right-aligned pill bubble
     return (
       <div className="flex gap-2.5 msg-enter flex-row-reverse">
         <div className="shrink-0 w-6 h-6 rounded-md border border-[var(--border)] bg-[var(--surface-2)] flex items-center justify-center mt-0.5">
           <User size={11} className="text-[var(--muted)]" />
         </div>
-        <div className="flex flex-col gap-1 max-w-[76%] items-end">
-          <div className="px-3.5 py-2.5 rounded-xl rounded-tr-sm border bg-[var(--surface-1)] border-[var(--border-strong)]">
-            <p className="text-[13.5px] leading-relaxed text-[var(--text)] whitespace-pre-wrap break-words m-0">
-              {displayContent}
-            </p>
-          </div>
+        <div className="flex flex-col gap-1.5 max-w-[76%] items-end">
+          {/* Attachment chip — sits above the text bubble, right-aligned */}
+          {fileName && <AttachedFileChip fileName={fileName} />}
+
+          {/* Text bubble — only if the user actually typed something */}
+          {hasPrompt && (
+            <div className="px-3.5 py-2.5 rounded-2xl rounded-tr-md border bg-[var(--surface-1)] border-[var(--border-strong)] shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
+              <p className="text-[13.5px] leading-relaxed text-[var(--text)] whitespace-pre-wrap break-words m-0">
+                {prompt}
+              </p>
+            </div>
+          )}
+
+          {/* Footer: timestamp + copy */}
           <div className="flex items-center gap-1.5 px-1">
-            <span className="text-[10px] text-[var(--muted)]">
+            <span className="text-[10px] text-[var(--muted)]/80">
               {new Date(msg.timestamp).toLocaleTimeString([], {
                 hour: '2-digit',
                 minute: '2-digit'
               })}
             </span>
-            <CopyButton text={displayContent} />
+            <CopyButton text={copyText} />
           </div>
         </div>
       </div>
     )
   }
 
-  // Assistant: full-width, no container — ChatGPT style
+  // Assistant: full-width, no container
   return (
     <div className="flex gap-3 msg-enter flex-row">
-      {/* Avatar */}
-      <div className="shrink-0 w-6 h-6 rounded-md bg-purple-50 dark:bg-purple-950/40 border border-purple-200/50 dark:border-purple-800/50 flex items-center justify-center mt-0.5">
-        <Wand2 size={11} className="text-purple-600 dark:text-purple-400" />
+      <div className="shrink-0 w-6 h-6 rounded-md bg-purple-50/80 dark:bg-purple-950/30 border border-purple-200/40 dark:border-purple-800/40 flex items-center justify-center mt-0.5">
+        <Feather size={11} className="text-purple-600 dark:text-purple-400" />
       </div>
 
-      {/* Content: full width, no box */}
-      <div className="flex-1 min-w-0 flex flex-col gap-1">
-        <div className="text-[13.5px] text-[var(--text)]">
-          <AssistantBubbleContent msg={msg} isGenerating={isGenerating} />
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span className="text-[10px] text-[var(--muted)]">
-            {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-          </span>
-          {!isGenerating && msg.content && (
+      <div className="flex-1 min-w-0 flex flex-col gap-2">
+        <AssistantBubbleContent
+          msg={msg}
+          isGenerating={isGenerating}
+          allMessages={allMessages}
+        />
+        {!isGenerating && msg.content && (
+          <div className="flex items-center gap-1.5 -ml-0.5">
             <CopyButton text={cleanMessageContent(msg.content).text} />
-          )}
-        </div>
+            <span className="text-[10px] text-[var(--muted)]/70">
+              {new Date(msg.timestamp).toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit'
+              })}
+            </span>
+          </div>
+        )}
       </div>
     </div>
   )

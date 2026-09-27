@@ -60,8 +60,17 @@ function buildClarificationMessage(extractedIdea) {
   return `Just to confirm — did you want to add "${extractedIdea}" to the story bible, or are you still brainstorming?`
 }
 
+// Precise commit phrase patterns (high and medium confidence intent)
+const COMMIT_PHRASE_REGEX = /\b(?:add (?:this|that|these|them|it)? to (?:the )?(?:story )?bible|commit (?:this|that|these|them|it)?|(?:let'?s|lets) (?:go with|do that|use that|keep that)|keep (?:that|this)|that'?s what we'?ll do|sounds? (?:good|right)|good idea|i like that|i agree|that works|canonize|put (?:this|that|these) in (?:the )?bible)\b/i
+
 /**
  * Classify user intent and detect commit phrases.
+ * Fast-paths:
+ *  1. Non-brainstormer modes are bypassed immediately (0 LLM tokens).
+ *  2. Queries > 500 chars (narratives, chapters, descriptions) are treated as exploration (0 LLM tokens).
+ *  3. Messages with no commit phrases return immediately as exploration (0 LLM tokens).
+ *  4. For potential commits, only the previous assistant snippet (max 600 chars) and user snippet (max 300 chars)
+ *     are sent, reducing prompt tokens from 7,850+ down to ~200.
  *
  * @param {string} userMessage   - The current user message
  * @param {string} clientMode    - Mode the client sent
@@ -69,20 +78,51 @@ function buildClarificationMessage(extractedIdea) {
  * @returns {Promise<object>}
  */
 async function classifyIntent(userMessage, clientMode, recentTurns = [], latestSnapshot = null) {
-  const promptParts = []
-
-  if (latestSnapshot) {
-    promptParts.push(`<latest_snapshot>\n${JSON.stringify(latestSnapshot, null, 2)}\n</latest_snapshot>`)
+  // Fast-path 1: Only brainstormer mode supports commit detection
+  if (clientMode && clientMode !== 'brainstormer') {
+    return {
+      resolvedMode: clientMode,
+      intent: clientMode,
+      entities: [],
+      commitDetection: { isCommit: false, confidence: 0, extractedIdea: null, action: 'none' }
+    }
   }
 
-  // Format last 5 raw turns (up to 10 messages)
-  const recentTurnsText = recentTurns
-    .slice(-10)
-    .map((t) => `${t.role === 'assistant' ? 'Assistant' : 'User'}: ${String(t.content).slice(0, 1000)}`)
-    .join('\n')
+  const rawMsg = (userMessage || '').trim()
 
-  promptParts.push(`<recent_turns>\n${recentTurnsText || '(No prior turns)'}\n</recent_turns>`)
-  promptParts.push(`<user_message>\n${userMessage}\n</user_message>`)
+  // Fast-path 2: Long texts (>500 chars) are story passages or outlines, never commit commands
+  if (rawMsg.length > 500) {
+    return {
+      resolvedMode: 'brainstormer',
+      intent: 'story-exploration',
+      entities: [],
+      commitDetection: { isCommit: false, confidence: 0, extractedIdea: null, action: 'none' }
+    }
+  }
+
+  // Fast-path 3: Check for commit phrases
+  const hasCommitPhrase = COMMIT_PHRASE_REGEX.test(rawMsg)
+  if (!hasCommitPhrase) {
+    return {
+      resolvedMode: 'brainstormer',
+      intent: 'brainstorming',
+      entities: [],
+      commitDetection: { isCommit: false, confidence: 0, extractedIdea: null, action: 'none' }
+    }
+  }
+
+  // Potential commit: find the last assistant message so the router can resolve pronouns
+  const lastAssistantTurn = [...recentTurns].reverse().find((t) => t.role === 'assistant')
+  const lastAssistantSnippet = lastAssistantTurn
+    ? String(lastAssistantTurn.content).slice(0, 600)
+    : '(No prior assistant turns)'
+
+  const userSnippet = rawMsg.slice(0, 300)
+
+  const promptParts = [
+    `<previous_assistant_response>\n${lastAssistantSnippet}\n</previous_assistant_response>`,
+    `<user_message>\n${userSnippet}\n</user_message>`
+  ]
 
   const userPrompt = promptParts.join('\n\n')
 
@@ -101,8 +141,8 @@ async function classifyIntent(userMessage, clientMode, recentTurns = [], latestS
 
     // Validate and normalize
     return {
-      resolvedMode: parsed.resolvedMode || clientMode,
-      intent: parsed.intent || 'general',
+      resolvedMode: parsed.resolvedMode || clientMode || 'brainstormer',
+      intent: parsed.intent || 'brainstorming',
       entities: Array.isArray(parsed.entities) ? parsed.entities : [],
       commitDetection: {
         isCommit: !!parsed.commitDetection?.isCommit,
@@ -115,8 +155,8 @@ async function classifyIntent(userMessage, clientMode, recentTurns = [], latestS
     console.error('[routerAgent] Parse or call error:', err.message)
     // Safe fallback — never crash the main pipeline
     return {
-      resolvedMode: clientMode,
-      intent: 'general',
+      resolvedMode: clientMode || 'brainstormer',
+      intent: 'brainstorming',
       entities: [],
       commitDetection: { isCommit: false, confidence: 0, extractedIdea: null, action: 'none' }
     }

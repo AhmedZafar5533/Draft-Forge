@@ -308,11 +308,14 @@ const App = () => {
             onClose={closeCreateProjectModal}
             onSubmit={async (name) => {
               try {
-                if (name) await createProject(name)
-                closeCreateProjectModal()
+                if (name) {
+                  const res = await createProject(name)
+                  if (res && res.success) {
+                    closeCreateProjectModal()
+                  }
+                }
               } catch (err) {
                 console.error('Project creation failed:', err)
-                // Assume generic toast handles this if implemented, or just log
               }
             }}
           />

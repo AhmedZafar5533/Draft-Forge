@@ -21,6 +21,45 @@ import { useSessionReentry } from '../../hooks/useSessionReentry'
 import { useComments } from '../../hooks/useComments'
 import { CommentTooltip } from '../layout/CommentsSidebar'
 import ReentryCard from '../ReentryCard'
+import { AlertTriangle } from 'lucide-react'
+
+const CrashRecoveryCard = ({ backupInfo, onRestore, onDismiss }) => {
+  if (!backupInfo) return null
+  const formattedTime = new Date(backupInfo.timestamp || Date.now()).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit'
+  })
+
+  return (
+    <div className="mx-auto max-w-[90%] mb-6 p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 flex items-center justify-between shadow-sm animate-in fade-in slide-in-from-top-2 duration-300">
+      <div className="flex items-center gap-3">
+        <div className="p-2 rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-400 shrink-0">
+          <AlertTriangle size={18} />
+        </div>
+        <div>
+          <h4 className="text-sm font-semibold">Unsaved Edits Recovered</h4>
+          <p className="text-xs opacity-80">
+            We found unsaved work from a previous session crash at {formattedTime}.
+          </p>
+        </div>
+      </div>
+      <div className="flex items-center gap-2 shrink-0">
+        <button
+          onClick={onRestore}
+          className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-600 hover:bg-amber-700 text-white shadow-sm transition-all cursor-pointer"
+        >
+          Restore Work
+        </button>
+        <button
+          onClick={onDismiss}
+          className="px-3 py-1.5 text-xs font-medium rounded-lg hover:bg-amber-500/20 opacity-70 hover:opacity-100 transition-all cursor-pointer"
+        >
+          Discard
+        </button>
+      </div>
+    </div>
+  )
+}
 
 // Fast text extraction from ProseMirror JSON (same pattern as Grammar sidebar)
 // Uses Array.map+join which is well-optimized in V8
@@ -89,6 +128,8 @@ const TiptapEditor = ({
   const setScrollPosition = useStore((state) => state.setScrollPosition)
 
   const lastSavedContent = useRef('')
+  const isLoadedRef = useRef(false)
+  const isDirtyRef = useRef(false)
   const saveTimeoutRef = useRef(null)
 
   const lastEnterPressRef = useRef(0)
@@ -296,9 +337,33 @@ const TiptapEditor = ({
       saveTimeoutRef.current = null
     }
     if (!fileId || !editor || editor.isDestroyed) return
+
+    // CRITICAL DATA INTEGRITY GUARDS:
+    // 1. Never save if document has not finished loading!
+    if (!isLoadedRef.current) {
+      return
+    }
+
+    // 2. Never save if user hasn't made any edits since last save/load!
+    if (!isDirtyRef.current) {
+      return
+    }
+
     try {
       const content = editor.getJSON()
       if (content) {
+        // 3. Fallback protection against blanking:
+        // If content is empty (0 characters) but last saved had substantial text,
+        // do not auto-save unless explicitly marked dirty by user action.
+        const metrics = getDocumentMetrics(editor.state.doc)
+        if (metrics.isEmpty && lastSavedContent.current && typeof lastSavedContent.current === 'object') {
+          const prevText = extractTextFromContent(lastSavedContent.current)
+          if (prevText.trim().length > 100 && !isDirtyRef.current) {
+            console.warn('[Editor] Prevented overwriting document with empty content')
+            return
+          }
+        }
+
         // Preserve title from store
         const currentItem = useStore.getState().items[fileId]
         const currentTitle =
@@ -314,7 +379,13 @@ const TiptapEditor = ({
         if (strLastSaved !== strNewContent) {
           updateItemContent(fileId, newContent)
           lastSavedContent.current = newContent
+          isDirtyRef.current = false
         }
+
+        // Clear crash backup once flushed to disk
+        try {
+          localStorage.removeItem(`writing_app_crash_backup_${fileId}`)
+        } catch (e) {}
 
         // Save session state
         try {
@@ -336,12 +407,18 @@ const TiptapEditor = ({
   }, [fileId, editor, updateItemContent])
 
   useEffect(() => {
-    // Flush save on beforeunload
+    // Flush save on beforeunload, window blur & emergency-save event
     const handleBeforeUnload = () => {
       flushSave()
     }
     window.addEventListener('beforeunload', handleBeforeUnload)
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+    window.addEventListener('blur', handleBeforeUnload)
+    window.addEventListener('emergency-save', handleBeforeUnload)
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload)
+      window.removeEventListener('blur', handleBeforeUnload)
+      window.removeEventListener('emergency-save', handleBeforeUnload)
+    }
   }, [flushSave])
 
   useEffect(() => {
@@ -581,8 +658,51 @@ const TiptapEditor = ({
   const diffSaveTimeoutRef = useRef(null)
 
   const [isSwitching, setIsSwitching] = React.useState(false)
+  const [crashBackup, setCrashBackup] = useState(null)
+
+  useEffect(() => {
+    if (!fileId || !editor) return
+    try {
+      const backupRaw = localStorage.getItem(`writing_app_crash_backup_${fileId}`)
+      if (backupRaw) {
+        const parsed = JSON.parse(backupRaw)
+        if (parsed && parsed.content && parsed.fileId === fileId) {
+          setCrashBackup(parsed)
+        } else {
+          setCrashBackup(null)
+        }
+      } else {
+        setCrashBackup(null)
+      }
+    } catch (e) {
+      setCrashBackup(null)
+    }
+  }, [fileId, editor])
+
+  const handleRestoreCrashBackup = useCallback(() => {
+    if (crashBackup && crashBackup.content && editor && !editor.isDestroyed) {
+      if (editor.commands?.setContentBypass) {
+        editor.commands.setContentBypass(crashBackup.content)
+      }
+      flushSave()
+      try {
+        localStorage.removeItem(`writing_app_crash_backup_${fileId}`)
+      } catch (e) {}
+      setCrashBackup(null)
+      useStore.getState().addNotification('success', 'Unsaved work successfully restored!')
+    }
+  }, [crashBackup, editor, fileId, flushSave])
+
+  const handleDismissCrashBackup = useCallback(() => {
+    try {
+      localStorage.removeItem(`writing_app_crash_backup_${fileId}`)
+    } catch (e) {}
+    setCrashBackup(null)
+  }, [fileId])
 
   useLayoutEffect(() => {
+    isLoadedRef.current = false
+    isDirtyRef.current = false
     setIsSwitching(true)
   }, [fileId])
 
@@ -601,6 +721,8 @@ const TiptapEditor = ({
           lastWordCountRef.current = null // Reset for new file
           editor.commands.setContentBypass(storeContent)
           lastSavedContent.current = storeContent
+          isLoadedRef.current = true
+          isDirtyRef.current = false
 
           // Trigger updates for store content
           updateWordCount({ skipStats: true })
@@ -648,7 +770,11 @@ const TiptapEditor = ({
             lastWordCountRef.current = null // Reset for new file
             editor.commands.setContentBypass(content)
             lastSavedContent.current = content
-            updateItemContent(fileId, content)
+            if (useStore.getState().setItemContentInMemory) {
+              useStore.getState().setItemContentInMemory(fileId, content)
+            }
+            isLoadedRef.current = true
+            isDirtyRef.current = false
 
             // Trigger updates for fresh content
             updateWordCount({ skipStats: true })
@@ -684,6 +810,8 @@ const TiptapEditor = ({
               editor.commands.setContentBypass(fallback)
               lastSavedContent.current = fallback
             }
+            isLoadedRef.current = true
+            isDirtyRef.current = false
             setIsSwitching(false)
           }
         } else {
@@ -712,6 +840,8 @@ const TiptapEditor = ({
         if (lastSavedContent.current !== fallback && fallback) {
           editor.commands.setContentBypass(fallback)
           lastSavedContent.current = fallback
+          isLoadedRef.current = true
+          isDirtyRef.current = false
         }
         setIsSwitching(false)
       }
@@ -738,10 +868,21 @@ const TiptapEditor = ({
     (editor, transaction) => {
       if (!fileId) return
       if (!transaction.docChanged) return
+      if (!isLoadedRef.current) return
 
+      isDirtyRef.current = true
       saveContent()
-      // debouncedUpdateWordCount() - Moved after undo/redo detection
       incrementalSpellCheck(transaction)
+
+      // Instant crash recovery backup to localStorage on every edit
+      try {
+        const json = editor.getJSON()
+        localStorage.setItem(`writing_app_crash_backup_${fileId}`, JSON.stringify({
+          fileId,
+          content: json,
+          timestamp: Date.now()
+        }))
+      } catch (e) {}
 
       const currentSize = transaction.doc.content.size
 
@@ -1430,6 +1571,13 @@ const TiptapEditor = ({
           <LoadingSkeleton />
         ) : (
           <>
+            {crashBackup && (
+              <CrashRecoveryCard
+                backupInfo={crashBackup}
+                onRestore={handleRestoreCrashBackup}
+                onDismiss={handleDismissCrashBackup}
+              />
+            )}
             {showReentry && sessionData && (
               <ReentryCard
                 sessionData={sessionData}

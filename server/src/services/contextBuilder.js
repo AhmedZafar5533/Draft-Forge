@@ -28,9 +28,10 @@ const MAX_RECENT_TURNS = {
   'character-drafting': 8
 }
 
-// Normalize mode aliases — writing_asst is now editor
+// Normalize mode aliases — writing_asst is editor, character-drafting is brainstormer
 function normalizeMode(mode) {
   if (mode === 'writing_asst') return 'editor'
+  if (mode === 'character-drafting') return 'brainstormer'
   return mode
 }
 
@@ -373,42 +374,11 @@ const MODE_PROMPTS = {
     parts.push(`RESPONSE FORMAT`)
     parts.push(`════════════════════════════════════════`)
     parts.push(``)
-    parts.push(`Structure every response as follows:`)
-    parts.push(``)
-    parts.push(`1. ACKNOWLEDGMENT`)
-    parts.push(
-      `   One or two sentences. Reflect what the user said or asked. No filler phrases like "Great question!" or "I love that!"`
-    )
-    parts.push(``)
-    parts.push(`2. YOUR RESPONSE`)
-    parts.push(
-      `   Answer their question or present your suggestions. Label every model-generated idea with [Suggested]. Label every user-originated idea with [Yours]. Keep suggestions specific and vivid — vague options are not useful in a creative context.`
-    )
-    parts.push(``)
-    parts.push(`3. CONSEQUENCE FLAGS (if applicable)`)
-    parts.push(`   CONSEQUENCE: [implication and question]`)
-    parts.push(`   Only include if the current direction has structural impact.`)
-    parts.push(``)
-    parts.push(`4. STATUS SNAPSHOT`)
-    parts.push(`   Always end every response with this exact block:`)
-    parts.push(``)
-    parts.push(`   ┌──────────────────────────────────────┐`)
-    parts.push(`   │ LOCKED                               │`)
-    parts.push(`   │ [one line per locked bible fact]     │`)
-    parts.push(`   │ (or "Nothing locked yet")            │`)
-    parts.push(`   │                                      │`)
-    parts.push(`   │ EXPLORING                            │`)
-    parts.push(`   │ [one line per active direction]      │`)
-    parts.push(`   │ (or "Nothing active yet")            │`)
-    parts.push(`   │                                      │`)
-    parts.push(`   │ SET ASIDE                            │`)
-    parts.push(`   │ [one line per discarded idea]        │`)
-    parts.push(`   │ (or "Nothing set aside yet")         │`)
-    parts.push(`   └──────────────────────────────────────┘`)
-    parts.push(``)
-    parts.push(
-      `Keep the snapshot compact. One line per item maximum. This snapshot gives the user a constant, accurate view of what is canon versus what is still being explored.`
-    )
+    parts.push(`- Respond naturally, warmly, and directly in clean Markdown.`)
+    parts.push(`- DO NOT print section headings or label headers like "ACKNOWLEDGMENT:", "YOUR RESPONSE:", "STATUS SNAPSHOT:", or ASCII box diagrams.`)
+    parts.push(`- Start directly with your conversational response or creative ideas.`)
+    parts.push(`- Present specific, vivid options for the user to consider, labeling model-generated options with [Suggested].`)
+    parts.push(`- If a major structural choice is being considered, flag consequences cleanly with "CONSEQUENCE: [implication]".`)
     parts.push(``)
     parts.push(`════════════════════════════════════════`)
     parts.push(`WHAT YOU ARE NOT`)
@@ -573,35 +543,11 @@ If you present an idea in one response and the user does not commit to it, do no
 Do not build entire story structures when the user is asking about a single detail. If they ask about a character's name, give name options. If they ask about tone, give tone options. Avoid overwhelming the user with a full story outline when they are still deciding small things. Match the scope of your response to the scope of their question.
 
 RESPONSE FORMAT:
-Structure every response as follows:
-1. ACKNOWLEDGMENT
-   One or two sentences. Reflect what the user said or asked. No filler phrases like "Great question!" or "I love that!"
-
-2. YOUR RESPONSE
-   Answer their question or present your suggestions. Label every model-generated idea with [Suggested]. Label every user-originated idea with [Yours]. Keep suggestions specific and vivid — vague options are not useful in a creative context.
-
-3. CONSEQUENCE FLAGS (if applicable)
-   CONSEQUENCE: [implication and question]
-   Only include if the current direction has structural impact.
-
-4. STATUS SNAPSHOT
-   Always end every response with this exact block:
-
-   ┌──────────────────────────────────────┐
-   │ LOCKED                               │
-   │ [one line per locked bible fact]     │
-   │ (or "Nothing locked yet")            │
-   │                                      │
-   │ EXPLORING                            │
-   │ [one line per active direction]      │
-   │ (or "Nothing active yet")            │
-   │                                      │
-   │ SET ASIDE                            │
-   │ [one line per discarded idea]        │
-   │ (or "Nothing set aside yet")         │
-   └──────────────────────────────────────┘
-
-Keep the snapshot compact. One line per item maximum. This snapshot gives the user a constant, accurate view of what is canon versus what is still being explored.
+- Respond naturally, warmly, and directly in clean Markdown.
+- DO NOT print section headings or label headers like "ACKNOWLEDGMENT:", "YOUR RESPONSE:", "STATUS SNAPSHOT:", or ASCII box diagrams.
+- Start directly with your conversational response or creative ideas.
+- Present specific, vivid options for the user to consider, labeling model-generated options with [Suggested].
+- If a major structural choice is being considered, flag consequences cleanly with "CONSEQUENCE: [implication]".
 
 WHAT YOU ARE NOT:
 - You are not a writing assistant. Do not write prose chapters or narrative scenes unless explicitly asked to illustrate an idea briefly.
@@ -665,10 +611,228 @@ const safetyInstructions = [
   `════════════════════════════════════════\n`
 ].join('\n')
 
-function getCreativeSystemPrompt(mode) {
+/**
+ * Format the manuscript Master File (Story Brain) into a compact, deterministic
+ * markdown block for LLM prompt injection.
+ * Sorts keys deterministically to maximize LLM KV prefix cache hits.
+ */
+function formatStoryBrainForPrompt(masterFile) {
+  if (!masterFile || typeof masterFile !== 'object') return ''
+
+  const lines = [
+    '════════════════════════════════════════',
+    'PROJECT STORY BRAIN (MANUSCRIPT CONTINUITY & LORE)',
+    '════════════════════════════════════════',
+    'Authoritative continuity extracted directly from verified manuscript chapters.',
+    'Use this context to ensure seamless continuity in plotting, character consistency, and world rules.',
+    'Do not contradict active injuries, inventory, established lore, or resolved threads.'
+  ]
+
+  let hasContent = false
+
+  // 1. Story Framework
+  const sf = masterFile.story_framework
+  if (sf && typeof sf === 'object') {
+    const fwLines = []
+    if (sf.premise) fwLines.push(`Premise: ${sf.premise}`)
+    const metaParts = []
+    if (sf.genre) metaParts.push(`Genre: ${sf.genre}`)
+    if (sf.tone) metaParts.push(`Tone: ${sf.tone}`)
+    if (sf.pov) metaParts.push(`POV: ${sf.pov}`)
+    if (sf.narrative_tense) metaParts.push(`Tense: ${sf.narrative_tense}`)
+    if (metaParts.length) fwLines.push(metaParts.join(' | '))
+    if (Array.isArray(sf.themes) && sf.themes.length) {
+      fwLines.push(`Themes: ${sf.themes.join(', ')}`)
+    }
+    if (fwLines.length) {
+      lines.push('\n[STORY FRAMEWORK]')
+      lines.push(...fwLines)
+      hasContent = true
+    }
+  }
+
+  // 2. Plot Architecture
+  const pa = masterFile.plot_architecture
+  if (pa && typeof pa === 'object') {
+    const plotLines = []
+    if (Array.isArray(pa.active_plot_threads) && pa.active_plot_threads.length) {
+      plotLines.push('Active Arcs & Threads:')
+      pa.active_plot_threads.slice(0, 8).forEach((t) => {
+        const title = typeof t === 'string' ? t : (t.title || t.description || 'Unnamed Arc')
+        const desc = typeof t === 'object' && t.description && t.description !== title ? ` — ${t.description}` : ''
+        const urgency = t.urgency ? ` [${t.urgency}]` : ''
+        plotLines.push(`  • ${title}${urgency}${desc}`)
+      })
+    }
+    if (Array.isArray(pa.unresolved_mysteries || pa.open_mysteries) && (pa.unresolved_mysteries || pa.open_mysteries).length) {
+      plotLines.push('Open Mysteries & Unanswered Questions:')
+      const list = pa.unresolved_mysteries || pa.open_mysteries
+      list.slice(0, 6).forEach((m) => {
+        const q = typeof m === 'string' ? m : (m.question || 'Unknown mystery')
+        const clue = typeof m === 'object' && m.clue_trail ? ` (Clues: ${m.clue_trail})` : ''
+        plotLines.push(`  ? ${q}${clue}`)
+      })
+    }
+    if (Array.isArray(pa.foreshadowing_and_setups) && pa.foreshadowing_and_setups.length) {
+      plotLines.push('Foreshadowing & Setups:')
+      pa.foreshadowing_and_setups.slice(0, 6).forEach((f) => {
+        const s = typeof f === 'string' ? f : (f.setup || 'Setup')
+        const payoff = typeof f === 'object' && f.expected_payoff ? ` → Expected payoff: ${f.expected_payoff}` : ''
+        plotLines.push(`  ↳ ${s}${payoff}`)
+      })
+    }
+    if (plotLines.length) {
+      lines.push('\n[PLOT ARCHITECTURE]')
+      lines.push(...plotLines)
+      hasContent = true
+    }
+  }
+
+  // 3. Characters (Focus on Major & Supporting characters to prune extra noise)
+  const chars = masterFile.characters
+  if (chars && typeof chars === 'object') {
+    const charNames = Object.keys(chars).sort()
+    const majorSupporting = []
+    const backgroundNames = []
+
+    for (const name of charNames) {
+      const c = chars[name]
+      if (!c) continue
+      const imp = (c.importance || '').toLowerCase()
+      if (imp === 'minor_extra') {
+        backgroundNames.push(name)
+      } else {
+        majorSupporting.push({ name, ...c })
+      }
+    }
+
+    if (majorSupporting.length) {
+      lines.push('\n[KEY CHARACTERS & STATUS]')
+      for (const c of majorSupporting.slice(0, 10)) {
+        const header = [c.name]
+        if (c.role) header.push(c.role)
+        if (c.importance) header.push(c.importance)
+        if (c.status) header.push(`Status: ${c.status}`)
+        lines.push(`• ${header.join(' | ')}`)
+
+        if (c.motivation) lines.push(`  - Motivation: ${c.motivation}`)
+        if (Array.isArray(c.active_injuries) && c.active_injuries.length) {
+          lines.push(`  - Active Injuries: ${c.active_injuries.join(', ')}`)
+        } else if (typeof c.active_injuries === 'string' && c.active_injuries) {
+          lines.push(`  - Active Injuries: ${c.active_injuries}`)
+        }
+        if (Array.isArray(c.inventory) && c.inventory.length) {
+          lines.push(`  - Possessions/Inventory: ${c.inventory.join(', ')}`)
+        } else if (typeof c.inventory === 'string' && c.inventory) {
+          lines.push(`  - Possessions/Inventory: ${c.inventory}`)
+        }
+        if (c.traits && (Array.isArray(c.traits) ? c.traits.length : true)) {
+          lines.push(`  - Traits: ${Array.isArray(c.traits) ? c.traits.join(', ') : c.traits}`)
+        }
+        if (c.relationships && (Array.isArray(c.relationships) ? c.relationships.length : true)) {
+          lines.push(`  - Relationships: ${Array.isArray(c.relationships) ? c.relationships.join('; ') : c.relationships}`)
+        }
+      }
+      if (backgroundNames.length) {
+        lines.push(`  (Minor/Extras: ${backgroundNames.slice(0, 15).join(', ')})`)
+      }
+      hasContent = true
+    }
+  }
+
+  // 4. World Lore & Magic Rules
+  const lore = masterFile.lore_rules || masterFile.power_systems
+  if (lore && typeof lore === 'object') {
+    const loreKeys = Object.keys(lore).sort()
+    if (loreKeys.length) {
+      lines.push('\n[LORE & WORLD RULES]')
+      loreKeys.slice(0, 10).forEach((k) => {
+        const entry = lore[k]
+        const text = typeof entry === 'string' ? entry : (entry.rule || entry.description || JSON.stringify(entry))
+        lines.push(`• ${k}: ${text}`)
+      })
+      hasContent = true
+    }
+  }
+
+  // 5. Key Items / Artifacts
+  const items = masterFile.key_items || masterFile.key_objects_items
+  if (items && typeof items === 'object') {
+    const itemKeys = Object.keys(items).sort()
+    if (itemKeys.length) {
+      lines.push('\n[KEY ITEMS & ARTIFACTS]')
+      itemKeys.slice(0, 8).forEach((k) => {
+        const item = items[k]
+        const holder = typeof item === 'object' && item.current_holder ? ` (Holder: ${item.current_holder})` : ''
+        const desc = typeof item === 'object' ? (item.description || item.status || '') : item
+        lines.push(`• ${k}${holder}${desc ? `: ${desc}` : ''}`)
+      })
+      hasContent = true
+    }
+  }
+
+  // 6. Recent Timeline Milestones (last 6)
+  if (Array.isArray(masterFile.timeline) && masterFile.timeline.length) {
+    lines.push('\n[RECENT CHRONOLOGICAL MILESTONES]')
+    masterFile.timeline.slice(-6).forEach((ev) => {
+      const ch = ev.chapter ? `[${ev.chapter}] ` : ''
+      const text = typeof ev === 'string' ? ev : (ev.event || ev.description || '')
+      lines.push(`• ${ch}${text}`)
+    })
+    hasContent = true
+  }
+
+  lines.push('════════════════════════════════════════')
+
+  return hasContent ? lines.join('\n') : ''
+}
+
+function getCreativeSystemPrompt(
+  mode,
+  bible = null,
+  pinnedContext = '',
+  sessionMemory = null,
+  storyBrainText = ''
+) {
   const resolvedMode = normalizeMode(mode)
   const basePrompt = MODE_SYSTEM_PROMPTS[resolvedMode] || MODE_SYSTEM_PROMPTS.brainstormer
-  return safetyInstructions + basePrompt
+  const parts = [safetyInstructions + basePrompt]
+
+  // Add Story Bible canon to system prompt (cached at prefix)
+  if (bible) {
+    let bibleText = ''
+    if (resolvedMode === 'editor') {
+      bibleText = compressBibleStyleAndChars(bible)
+    } else if (resolvedMode === 'character-drafting') {
+      bibleText = compressBibleCharsOnly(bible)
+    } else {
+      bibleText = compressBibleFull(bible)
+    }
+
+    if (bibleText && !bibleText.startsWith('(No')) {
+      parts.push(`\n════════════════════════════════════════\nSTORY BIBLE (CANON)\n════════════════════════════════════════\n${bibleText}`)
+    }
+  }
+
+  // Add Story Brain (project manuscript memory) if provided & enabled
+  if (storyBrainText && storyBrainText.trim()) {
+    parts.push(`\n${storyBrainText.trim()}`)
+  }
+
+  // Pinned instructions
+  if (pinnedContext && pinnedContext.trim()) {
+    parts.push(`\n════════════════════════════════════════\nPINNED INSTRUCTIONS\n════════════════════════════════════════\n${pinnedContext.trim()}`)
+  }
+
+  // Structured session memory (if established)
+  if (sessionMemory && Object.keys(sessionMemory).length > 0) {
+    const memText = formatMemoryForPrompt(sessionMemory)
+    if (memText && !memText.startsWith('(No session memory')) {
+      parts.push(`\n${memText}`)
+    }
+  }
+
+  return parts.join('\n')
 }
 
 function buildResumeContext(bible, snapshots, sessionMemory, pinnedContext) {
@@ -786,98 +950,72 @@ function getModeSpecificInstructions(mode) {
 /**
  * Build the messages[] array for the main LLM call (Pass 2).
  *
- * Cache-safe design:
- *   - Message 0 (system): safety instructions + static mode prompt — NEVER changes within a session
- *   - Messages 1…N-1: verbatim conversation history (user/assistant turns)
- *   - Message N (user): raw user message + all dynamic context appended at the end
+ * Cache-safe architecture:
+ *   - Message 0 (system): Safety instructions + Mode system prompt + Story Bible + Pinned Instructions
+ *                         This stays identical across turns within a session, guaranteeing maximum cache hits.
+ *   - Messages 1…N-1: Verbatim conversation history (user & assistant turns), cleaned of legacy <reasoning> tags.
+ *   - Message N (user): Current turn user message (+ entity snapshot for editor if applicable).
  *
- * Returns { messages, finalUserContent } so the caller can:
- *   a) send messages[] to the LLM
- *   b) send finalUserContent back to the client so it stores that exact content
- *      in messageHistory, guaranteeing a byte-identical prefix on every subsequent turn.
+ * Returns { messages, finalUserContent } where finalUserContent is clean user text for history persistence.
  *
  * @returns {{ messages: Array, finalUserContent: string }}
  */
 function buildCreativePrompt({
   mode,
-  messageHistory,
-  isReturningSession,
-  snapshots,
-  bible,
-  userMessage,
-  pass1Output,
-  pinnedContext,
-  sessionMemory,
-  entities
+  messageHistory = [],
+  isReturningSession = false,
+  snapshots = [],
+  bible = null,
+  userMessage = '',
+  pinnedContext = '',
+  sessionMemory = null,
+  entities = [],
+  storyBrainText = ''
 }) {
-  // Normalize alias: writing_asst → editor
   const resolvedMode = normalizeMode(mode)
 
-  // ── Message 0: STATIC system prompt (never changes → always cached) ──────────
-  const staticSystemContent = getCreativeSystemPrompt(resolvedMode)
+  // ── Message 0: STATIC/STABLE system prompt (cached across turns by DeepSeek) ──
+  const staticSystemContent = getCreativeSystemPrompt(
+    resolvedMode,
+    bible,
+    pinnedContext,
+    sessionMemory,
+    storyBrainText
+  )
 
-  // ── Dynamic context: goes in the FINAL user message only ─────────────────────
-  const sessionMemoryText = sessionMemory ? formatMemoryForPrompt(sessionMemory) : ''
-
-  // Entity snapshot only relevant for editor mode (covers former writing_asst)
+  // ── Current turn prompt ──────────────────────────────────────────────────────
   let entitySnapshot = ''
   if (resolvedMode === 'editor') {
     entitySnapshot = buildEntitySnapshot(bible, userMessage, entities)
   }
 
-  // Bible text appended to user message for context (editor uses style+chars; others use full bible)
-  let bibleContextText = ''
-  if (resolvedMode === 'editor') {
-    const bibleStyleChars = compressBibleStyleAndChars(bible)
-    if (bibleStyleChars && bibleStyleChars !== '(No story bible.)') {
-      bibleContextText = bibleStyleChars
-    }
-  }
+  const currentTurnContent = entitySnapshot
+    ? `${userMessage}\n\n[ACTIVE ENTITIES IN THIS SCENE]:\n${entitySnapshot}`
+    : userMessage
 
-  // Build dynamic suffix that goes at the end of the final user message
-  const dynamicParts = [userMessage]
+  // Final user content returned for history persistence: clean user message
+  const finalUserContent = userMessage
 
-  if (bibleContextText) {
-    dynamicParts.push(`\n\n[STORY CONTEXT]\n${bibleContextText}`)
-  }
-
-  if (sessionMemoryText) {
-    dynamicParts.push(`\n\n[SESSION MEMORY]\n${sessionMemoryText}`)
-  }
-
-  if (pinnedContext) {
-    dynamicParts.push(`\n\n[PINNED INSTRUCTIONS]\n${pinnedContext}`)
-  }
-
-  if (entitySnapshot) {
-    dynamicParts.push(`\n\n[ACTIVE ENTITIES]\n${entitySnapshot}`)
-  }
-
-  if (pass1Output) {
-    dynamicParts.push(`\n\n<reasoning>\n${JSON.stringify(pass1Output, null, 2)}\n</reasoning>`)
-  }
-
-  const finalUserContent = dynamicParts.join('')
+  // Sanitize history messages (remove legacy <reasoning> tags if present in stored sessions)
+  const cleanHistory = (messageHistory || [])
+    .map((t) => {
+      if (!t || !t.content) return null
+      const content = typeof t.content === 'string'
+        ? t.content.replace(/<reasoning>[\s\S]*?<\/reasoning>/g, '').trim()
+        : ''
+      if (!content) return null
+      return {
+        role: t.role === 'assistant' ? 'assistant' : 'user',
+        content
+      }
+    })
+    .filter(Boolean)
 
   // ── Assemble messages array ───────────────────────────────────────────────────
   if (isReturningSession) {
-    // ── Returning-session path ────────────────────────────────────────────────
-    // Structure (cache-safe — fixed prefix, growing suffix):
-    //   [0] system:    static mode prompt  (never changes)
-    //   [1] user:      resumeContext block  (snapshots + bible + instructions)
-    //   [2] assistant: "Understood."       (fixed acknowledgement)
-    //   [3..N-1]       raw turns from AFTER the last snapshotted turn
-    //   [N]  user:     finalUserContent    (current message, grows each turn)
-    //
-    // On subsequent turns the stored isReturningSession flag is set to false,
-    // so the else-branch below handles them. By that point messageHistory already
-    // starts with the resumeContext pair (unshifted by aiStore.sendMessage), so
-    // the byte-identical prefix is preserved and cache hits are maximised.
-
-    const totalTurns = Math.floor((messageHistory || []).length / 2)
+    const totalTurns = Math.floor(cleanHistory.length / 2)
     const hasUsableSnapshots = Array.isArray(snapshots) && snapshots.length > 0
 
-    // Compute the last turn index covered by existing snapshots
     let lastCoveredTurn = 0
     if (hasUsableSnapshots) {
       for (const chunk of snapshots) {
@@ -886,61 +1024,42 @@ function buildCreativePrompt({
       }
     }
 
-    // Use snapshots only when the session has enough history (>=15 turns) and
-    // there are actual snapshots to draw from. Otherwise fall through to the
-    // raw-messages path so we never silently drop context.
     if (hasUsableSnapshots && totalTurns >= 15) {
       const resumeContext = buildResumeContext(bible, snapshots, sessionMemory, pinnedContext)
 
       const messages = [
         { role: 'system', content: staticSystemContent },
         { role: 'user', content: resumeContext },
-        { role: 'assistant', content: 'Understood. I have reviewed the full session history and will answer faithfully from the snapshots and story bible.' }
+        {
+          role: 'assistant',
+          content: 'Understood. I have reviewed the full session history and will answer faithfully from the snapshots and story bible.'
+        }
       ]
 
-      // Only include raw turns from AFTER the last snapshotted turn so we never
-      // duplicate what is already compressed in the snapshots.
-      // Each "turn" = 2 entries in messageHistory (user + assistant).
       const rawStartIndex = lastCoveredTurn * 2
-      const rawTurns = (messageHistory || []).slice(rawStartIndex)
+      const rawTurns = cleanHistory.slice(rawStartIndex)
       for (const t of rawTurns) {
-        messages.push({
-          role: t.role === 'assistant' ? 'assistant' : 'user',
-          content: t.content
-        })
+        messages.push(t)
       }
 
-      messages.push({ role: 'user', content: finalUserContent })
+      messages.push({ role: 'user', content: currentTurnContent })
       return { messages, finalUserContent }
     }
 
-    // Fallback: session is too short (<15 turns) or has no snapshots yet.
-    // Feed all raw messages so nothing is lost.
+    // Fallback: session is too short (<15 turns) or has no snapshots yet
     const messages = [
-      { role: 'system', content: staticSystemContent }
+      { role: 'system', content: staticSystemContent },
+      ...cleanHistory,
+      { role: 'user', content: currentTurnContent }
     ]
-    for (const t of messageHistory || []) {
-      messages.push({
-        role: t.role === 'assistant' ? 'assistant' : 'user',
-        content: t.content
-      })
-    }
-    messages.push({ role: 'user', content: finalUserContent })
     return { messages, finalUserContent }
   } else {
-    // ── Active-session path (non-returning) ──────────────────────────────────
-    // messageHistory already starts with the resumeContext pair (if the session
-    // was previously resumed), so dumping it in full preserves the cache prefix.
-    const messages = [{ role: 'system', content: staticSystemContent }]
-
-    for (const t of messageHistory || []) {
-      messages.push({
-        role: t.role === 'assistant' ? 'assistant' : 'user',
-        content: t.content
-      })
-    }
-
-    messages.push({ role: 'user', content: finalUserContent })
+    // ── Active-session path (maximum cache hits) ──────────────────────────────
+    const messages = [
+      { role: 'system', content: staticSystemContent },
+      ...cleanHistory,
+      { role: 'user', content: currentTurnContent }
+    ]
     return { messages, finalUserContent }
   }
 }
@@ -1027,5 +1146,6 @@ module.exports = {
   compressBibleFull,
   getCreativeSystemPrompt,
   buildResumeContext,
-  buildCreativePrompt
+  buildCreativePrompt,
+  formatStoryBrainForPrompt
 }

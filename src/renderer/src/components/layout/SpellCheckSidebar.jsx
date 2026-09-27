@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useEffect, useRef, memo, useMemo } from 'react'
 import { List } from 'react-window'
-import { SpellCheck, X, RefreshCw, Check, Plus, Loader2, AlertCircle } from 'lucide-react'
+import { SpellCheck, X, RefreshCw, Check, Plus, Loader2, AlertCircle, ArrowRight, ChevronRight } from 'lucide-react'
 import { useStore } from '../../store/store'
 import spellCheckService from '../../services/SpellCheckService'
 
@@ -27,9 +27,19 @@ const SpellCheckRow = memo(
     // Stale error check
     if (error.globalEnd > fullTextLength) {
       return (
-        <div style={style} className="px-3 py-1.5">
-          <div className="px-3 py-2.5 text-xs text-gray-400 dark:text-gray-500 italic rounded-lg bg-gray-50 dark:bg-neutral-800/50">
-            (stale error — text changed)
+        <div style={style}>
+          <div className="px-3 py-[3px] h-full">
+            <div
+              className="h-full flex items-center gap-2 px-3.5 text-[11.5px] italic rounded-md border border-dashed"
+              style={{
+                color: 'var(--color-notion-text-dim)',
+                borderColor: 'var(--color-notion-border)',
+                opacity: 0.5
+              }}
+            >
+              <AlertCircle size={11} className="flex-shrink-0 opacity-60" />
+              Error outdated — text has changed
+            </div>
           </div>
         </div>
       )
@@ -41,127 +51,175 @@ const SpellCheckRow = memo(
     const visibleSuggestions = suggestions.slice(0, MAX_VISIBLE_SUGGESTIONS)
 
     return (
-      <div style={style} className="px-3 py-1">
-        <div
-          className={`rounded-xl transition-all duration-200 cursor-pointer h-full ${
-            isSelected
-              ? 'shadow-md shadow-gray-200/60 dark:shadow-black/30 ring-1 ring-gray-200/80 dark:ring-neutral-700/80'
-              : 'hover:shadow-sm ring-1 ring-gray-100 dark:ring-neutral-800 hover:ring-gray-200 dark:hover:ring-neutral-700'
-          }`}
-          style={{
-            background: isSelected ? 'var(--color-notion-bg)' : 'var(--color-notion-surface)',
-            borderColor: 'var(--color-notion-border)'
-          }}
-          onMouseEnter={(e) => {
-            if (!isSelected) e.currentTarget.style.background = 'var(--color-notion-hover)'
-          }}
-          onMouseLeave={(e) => {
-            if (!isSelected) e.currentTarget.style.background = 'var(--color-notion-surface)'
-          }}
-          onClick={() => onItemClick(error)}
-        >
-          <div className="px-3.5 pt-3 pb-2.5">
-            <div className="flex items-start gap-2.5">
-              <span className="shrink-0 mt-0.5 inline-flex items-center justify-center w-5 h-5 rounded-md bg-red-50 dark:bg-red-900/20 text-[10px] font-bold text-red-500 dark:text-red-400 ring-1 ring-red-100 dark:ring-red-800/30">
-                {index + 1}
-              </span>
-              <div
-                className="text-[13px] leading-relaxed break-words min-w-0"
-                style={{ color: 'var(--color-notion-text-dim)' }}
-              >
-                <span style={{ opacity: 0.7 }}>…{context.before}</span>
-                <span className="relative mx-0.5 inline-block">
-                  <span className="text-red-600 dark:text-red-400 font-semibold bg-red-50 dark:bg-red-900/25 rounded-md px-1.5 py-0.5 ring-1 ring-red-200/60 dark:ring-red-700/40">
-                    {word}
-                  </span>
+      <div style={style}>
+        <div className="px-3 py-[3px] h-full">
+          <div
+            className={`
+              relative h-full rounded-md overflow-hidden cursor-pointer
+              transition-colors duration-150
+              border-l-2
+              ${isSelected ? 'border-red-500/70 dark:border-red-400/60' : 'border-transparent'}
+            `}
+            style={{
+              background: isSelected ? 'var(--color-notion-bg)' : 'transparent'
+            }}
+            onMouseEnter={(e) => {
+              if (!isSelected) e.currentTarget.style.background = 'var(--color-notion-hover)'
+            }}
+            onMouseLeave={(e) => {
+              if (!isSelected) e.currentTarget.style.background = 'transparent'
+            }}
+            onClick={() => onItemClick(error)}
+          >
+            <div className="pl-3 pr-3.5 pt-2.5 pb-2.5">
+              <div className="flex items-start gap-2.5">
+                {/* Index — small mono numeral, no box */}
+                <span
+                  className="shrink-0 mt-[3px] w-[18px] text-[10px] font-mono font-medium text-right"
+                  style={{ color: 'var(--color-notion-text-dim)', opacity: 0.55 }}
+                >
+                  {String(index + 1).padStart(2, '0')}
                 </span>
-                <span style={{ opacity: 0.7 }}>{context.after}…</span>
-              </div>
-            </div>
-          </div>
 
-          {isSelected && (
-            <div className="px-3.5 pb-3.5 pt-0.5">
-              <div className="border-t pt-3" style={{ borderColor: 'var(--color-notion-border)' }}>
-                {loadingSuggestions ? (
-                  <div className="flex items-center gap-2.5 py-1.5 text-xs text-gray-400 dark:text-gray-500">
-                    <Loader2 size={13} className="animate-spin text-blue-400" />
-                    <span>Finding suggestions…</span>
-                  </div>
-                ) : visibleSuggestions.length > 0 ? (
-                  <div>
+                <div className="min-w-0 flex-1">
+                  {/* Message row with hover-only chevron */}
+                  <div className="flex items-start justify-between gap-1.5">
                     <div
-                      className="text-[10px] uppercase tracking-wider font-semibold mb-1.5 px-1"
+                      className="text-[13px] leading-relaxed break-words min-w-0"
                       style={{ color: 'var(--color-notion-text-dim)' }}
                     >
-                      Suggestions
+                      <span className="opacity-60">…{context.before}</span>
+                      <mark className="mx-0.5 inline-block rounded-[3px] px-1 py-[1px] no-underline font-sans font-semibold bg-red-100/70 dark:bg-red-900/25 text-red-700 dark:text-red-300">
+                        {word}
+                      </mark>
+                      <span className="opacity-60">{context.after}…</span>
                     </div>
-                    {visibleSuggestions.map((suggestion) => (
-                      <button
-                        key={suggestion}
-                        className="flex items-center gap-2.5 w-full text-left px-2.5 py-1.5 text-[13px] font-medium rounded-lg transition-all duration-150 group"
-                        style={{ color: 'var(--color-notion-text)' }}
-                        onMouseEnter={(e) =>
-                          (e.currentTarget.style.background = 'var(--color-notion-hover)')
+                    <ChevronRight
+                      size={12}
+                      strokeWidth={2.2}
+                      className={`
+                        shrink-0 mt-[3px] transition-all duration-200
+                        ${isSelected
+                          ? 'rotate-90 opacity-70 text-stone-500 dark:text-stone-400'
+                          : 'opacity-0 group-hover/row:opacity-40 text-stone-400 dark:text-stone-500'
                         }
-                        onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          onSuggestionClick(error, suggestion)
-                        }}
-                      >
-                        <span className="shrink-0 flex items-center justify-center w-5 h-5 rounded-md bg-green-50 dark:bg-green-900/20 group-hover:bg-green-100 dark:group-hover:bg-green-900/30 transition-colors">
-                          <Check
-                            size={11}
-                            strokeWidth={3}
-                            className="text-green-500 dark:text-green-400"
-                          />
-                        </span>
-                        <span className="truncate">{suggestion}</span>
-                      </button>
-                    ))}
-                    {suggestions.length > MAX_VISIBLE_SUGGESTIONS && (
-                      <div className="text-[10px] text-gray-400 dark:text-gray-500 px-2.5 pt-1">
-                        +{suggestions.length - MAX_VISIBLE_SUGGESTIONS} more
-                      </div>
-                    )}
+                      `}
+                    />
                   </div>
-                ) : (
-                  <div className="flex items-center gap-2 py-1.5 text-xs text-gray-400 dark:text-gray-500 italic">
-                    <AlertCircle size={12} className="shrink-0" />
-                    No suggestions available
-                  </div>
-                )}
-
-                <button
-                  className="flex items-center gap-2.5 w-full text-left px-2.5 py-1.5 mt-1.5 text-xs rounded-lg transition-all duration-150 group"
-                  style={{ color: 'var(--color-notion-text-dim)' }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.background = 'var(--color-notion-hover)'
-                    e.currentTarget.style.color = 'var(--color-notion-text)'
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.background = 'transparent'
-                    e.currentTarget.style.color = 'var(--color-notion-text-dim)'
-                  }}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onAddToDictionary(word)
-                  }}
-                >
-                  <span className="shrink-0 flex items-center justify-center w-5 h-5 rounded-md bg-gray-100 dark:bg-neutral-700/50 group-hover:bg-blue-100 dark:group-hover:bg-blue-900/30 transition-colors">
-                    <Plus size={11} strokeWidth={2.5} className="group-hover:text-blue-500" />
-                  </span>
-                  Add "{word}" to dictionary
-                </button>
+                </div>
               </div>
             </div>
-          )}
+
+            {/* Expanded panel */}
+            {isSelected && (
+              <div className="pl-3 pr-3.5 pb-3">
+                <div
+                  className="border-t pt-2.5 ml-[30px]"
+                  style={{ borderColor: 'var(--color-notion-border)' }}
+                >
+                  {loadingSuggestions ? (
+                    <div
+                      className="flex items-center gap-2 py-1.5 text-[11.5px]"
+                      style={{ color: 'var(--color-notion-text-dim)' }}
+                    >
+                      <Loader2
+                        size={11}
+                        strokeWidth={2}
+                        className="animate-spin text-blue-500/70 dark:text-blue-400/60"
+                      />
+                      <span>Finding suggestions…</span>
+                    </div>
+                  ) : visibleSuggestions.length > 0 ? (
+                    <div className="mb-2.5">
+                      <div
+                        className="text-[9.5px] uppercase tracking-[0.14em] font-semibold mb-1.5"
+                        style={{ color: 'var(--color-notion-text-dim)', opacity: 0.55 }}
+                      >
+                        Suggestions
+                      </div>
+                      <div className="space-y-[3px]">
+                        {visibleSuggestions.map((suggestion) => (
+                          <button
+                            key={suggestion}
+                            className="
+                              flex items-center gap-2 w-full text-left
+                              px-2 py-[6px] text-[12.5px]
+                              rounded transition-colors duration-150
+                              hover:bg-[var(--color-notion-hover)]
+                            "
+                            style={{ color: 'var(--color-notion-text)' }}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              onSuggestionClick(error, suggestion)
+                            }}
+                          >
+                            <ArrowRight
+                              size={11}
+                              strokeWidth={2.2}
+                              className="shrink-0 text-emerald-500 dark:text-emerald-400 opacity-80"
+                            />
+                            <span className="truncate">{suggestion}</span>
+                          </button>
+                        ))}
+                      </div>
+                      {suggestions.length > MAX_VISIBLE_SUGGESTIONS && (
+                        <div
+                          className="text-[10px] px-2.5 pt-1 font-mono"
+                          style={{ color: 'var(--color-notion-text-dim)', opacity: 0.5 }}
+                        >
+                          +{suggestions.length - MAX_VISIBLE_SUGGESTIONS} more
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div
+                      className="flex items-center gap-2 py-1.5 text-[11.5px] italic mb-2.5"
+                      style={{ color: 'var(--color-notion-text-dim)', opacity: 0.7 }}
+                    >
+                      <AlertCircle size={11} className="shrink-0" />
+                      No suggestions available
+                    </div>
+                  )}
+
+                  <button
+                    className="
+                      flex items-center gap-2 w-full text-left
+                      px-2 py-[6px] text-[11.5px]
+                      rounded transition-colors duration-150
+                      hover:bg-[var(--color-notion-hover)]
+                    "
+                    style={{ color: 'var(--color-notion-text-dim)' }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.color = 'var(--color-notion-text)'
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.color = 'var(--color-notion-text-dim)'
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onAddToDictionary(word)
+                    }}
+                  >
+                    <Plus
+                      size={11}
+                      strokeWidth={2.2}
+                      className="shrink-0 opacity-70"
+                    />
+                    <span className="truncate">
+                      Add <span className="font-medium">"{word}"</span> to dictionary
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     )
   }
 )
+
+SpellCheckRow.displayName = 'SpellCheckRow'
 
 const SpellCheckSidebar = () => {
   const {
@@ -219,19 +277,17 @@ const SpellCheckSidebar = () => {
   // Subscribe to service updates
   useEffect(() => {
     const handleUpdate = (documentId, newErrors, loading) => {
-      // CRITICAL FIX: Ignore updates for background documents
+      // Ignore updates for background documents
       if (documentId !== spellCheckService.activeDocumentId) return
 
       setErrors(newErrors || [])
       setIsLoading(loading)
-      // Estimate text length from last error position
       if (newErrors && newErrors.length > 0) {
         const lastError = newErrors[newErrors.length - 1]
         setFullTextLength(Math.max(fullTextLength, lastError.globalEnd + 100))
       }
     }
 
-    // Subscribe immediately emits current state to the callback
     const unsubscribe = spellCheckService.subscribe(handleUpdate)
 
     return unsubscribe
@@ -268,7 +324,6 @@ const SpellCheckSidebar = () => {
       }
       setSelectedKey(key)
 
-      // Navigate editor to this error
       window.dispatchEvent(
         new CustomEvent('spellcheck:scrollTo', {
           detail: { globalStart: error.globalStart, globalEnd: error.globalEnd, word: error.word }
@@ -309,7 +364,6 @@ const SpellCheckSidebar = () => {
   const handleAddToDictionary = useCallback(async (word) => {
     setErrors((prev) => prev.filter((e) => e.word !== word))
     try {
-      // Use service to add word (filters errors without rescan)
       await spellCheckService.addWordToDictionary(word)
     } catch (err) {
       console.error('[SpellCheckSidebar] Failed to add word:', err)
@@ -402,10 +456,14 @@ const SpellCheckSidebar = () => {
 
   if (!isSpellCheckSidebarOpen) return null
 
+  const hasErrors = errors.length > 0 && !isLoading
+  const isChecking = isLoading && errors.length === 0
+  const isClean = !isLoading && errors.length === 0
+
   return (
     <div
       ref={sidebarRef}
-      className="w-80 h-full flex flex-col border-l shadow-xl shadow-gray-200/50 dark:shadow-black/30 relative"
+      className="h-full flex flex-col border-l relative"
       style={{
         width: isOverlayMode ? 320 : rightSidebarWidth,
         ...(isOverlayMode
@@ -420,87 +478,157 @@ const SpellCheckSidebar = () => {
         <div
           onMouseDown={startResizing}
           className={`
-                        absolute top-0 left-0 w-[5px] h-full cursor-col-resize z-10
-                        flex items-center justify-center
-                        group/resize transition-colors duration-150
-                        ${isResizing ? 'bg-blue-500/40' : 'hover:bg-blue-500/20'}
-                    `}
+            absolute top-0 left-0 w-[5px] h-full cursor-col-resize z-10
+            flex items-center justify-center
+            group/resize transition-colors duration-150
+            ${isResizing ? 'bg-blue-500/40' : 'hover:bg-blue-500/20'}
+          `}
         >
           <div
             className={`
-                            w-[3px] h-8 rounded-full transition-all duration-200
-                            ${
-                              isResizing
-                                ? 'bg-blue-500/60 scale-y-100'
-                                : 'bg-transparent group-hover/resize:bg-blue-400/40 scale-y-75 group-hover/resize:scale-y-100'
-                            }
-                        `}
+              w-[3px] h-8 rounded-full transition-all duration-200
+              ${isResizing
+                ? 'bg-blue-500/60 scale-y-100'
+                : 'bg-transparent group-hover/resize:bg-blue-400/40 scale-y-75 group-hover/resize:scale-y-100'
+              }
+            `}
           />
         </div>
       )}
-      {/* Header */}
+
+      {/* ── Header ── */}
       <div
-        className="flex items-center justify-between px-4 py-3 border-b shrink-0"
-        style={{
-          background: 'var(--color-notion-sidebar)',
-          borderBottomColor: 'var(--color-notion-border)'
-        }}
+        className="shrink-0 px-4 pt-3.5 pb-3"
+        style={{ borderBottom: '1px solid var(--color-notion-border)' }}
       >
-        <div className="flex items-center gap-2">
-          <SpellCheck size={18} className="text-gray-500 dark:text-gray-400" />
-          <span className="text-sm font-semibold" style={{ color: 'var(--color-notion-text)' }}>
-            Spelling
-          </span>
-          {errors.length > 0 && (
-            <span className="text-xs bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 px-2 py-0.5 rounded-full font-medium">
-              {errors.length}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <SpellCheck
+              size={12}
+              strokeWidth={2}
+              className="text-red-500/80 dark:text-red-400/80 shrink-0"
+            />
+            <span
+              className="text-[10.5px] font-semibold uppercase tracking-[0.14em]"
+              style={{ color: 'var(--color-notion-text-dim)' }}
+            >
+              Spelling
             </span>
-          )}
-        </div>
-        <div className="flex items-center gap-1">
-          <button
-            onClick={handleRefresh}
-            className="p-1.5 rounded-lg transition-colors"
-            style={{ color: 'var(--color-notion-text-dim)' }}
-            onMouseEnter={(e) =>
-              (e.currentTarget.style.backgroundColor = 'var(--color-notion-hover)')
-            }
-            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-            title="Refresh"
-          >
-            <RefreshCw size={16} className={isLoading ? 'animate-spin' : ''} />
-          </button>
-          <button
-            onClick={closeSpellCheckSidebar}
-            className="p-1.5 rounded-lg transition-colors"
-            style={{ color: 'var(--color-notion-text-dim)' }}
-            onMouseEnter={(e) =>
-              (e.currentTarget.style.backgroundColor = 'var(--color-notion-hover)')
-            }
-            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-            title="Close"
-          >
-            <X size={16} />
-          </button>
+
+            {isLoading && (
+              <Loader2 size={11} className="animate-spin text-stone-400 dark:text-stone-500" />
+            )}
+
+            {hasErrors && (
+              <>
+                <span
+                  className="text-[10.5px] opacity-40"
+                  style={{ color: 'var(--color-notion-text-dim)' }}
+                >
+                  ·
+                </span>
+                <span className="text-[10.5px] font-mono text-red-600 dark:text-red-400 opacity-90">
+                  {errors.length} {errors.length === 1 ? 'error' : 'errors'}
+                </span>
+              </>
+            )}
+
+            {isClean && (
+              <>
+                <span
+                  className="text-[10.5px] opacity-40"
+                  style={{ color: 'var(--color-notion-text-dim)' }}
+                >
+                  ·
+                </span>
+                <span className="text-[10.5px] font-mono text-emerald-600 dark:text-emerald-400 opacity-90">
+                  clean
+                </span>
+              </>
+            )}
+          </div>
+
+          <div className="flex items-center gap-0.5 shrink-0">
+            <button
+              onClick={handleRefresh}
+              className="
+                p-1 rounded cursor-pointer
+                text-stone-400 hover:text-stone-600
+                dark:text-stone-500 dark:hover:text-stone-300
+                hover:bg-stone-100 dark:hover:bg-stone-800
+                transition-colors duration-150
+              "
+              title="Refresh"
+            >
+              <RefreshCw size={13} className={isLoading ? 'animate-spin' : ''} />
+            </button>
+            <button
+              onClick={closeSpellCheckSidebar}
+              className="
+                p-1 rounded cursor-pointer
+                text-stone-400 hover:text-stone-600
+                dark:text-stone-500 dark:hover:text-stone-300
+                hover:bg-stone-100 dark:hover:bg-stone-800
+                transition-colors duration-150
+              "
+              title="Close"
+            >
+              <X size={14} />
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Content */}
+      {/* ── Content ── */}
       <div className="flex-1 min-h-0">
-        {isLoading && errors.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center text-gray-400 dark:text-gray-500">
-            <Loader2 size={24} className="animate-spin mb-2" />
-            <span className="text-sm">Checking spelling...</span>
+        {isChecking ? (
+          /* Loading state — quiet, no giant icon */
+          <div className="h-full flex flex-col items-center justify-center pb-16 px-6">
+            <Loader2
+              size={16}
+              strokeWidth={1.8}
+              className="animate-spin text-red-500/70 dark:text-red-400/60 mb-3"
+            />
+            <p
+              className="text-[12px] mb-0.5"
+              style={{ color: 'var(--color-notion-text-dim)' }}
+            >
+              Checking spelling
+            </p>
+            <p className="text-[10.5px] text-stone-400 dark:text-stone-600">
+              Scanning your document…
+            </p>
+
+            <div className="w-full max-w-[240px] mt-6 space-y-1.5 opacity-25">
+              {[1, 2, 3].map((i) => (
+                <div
+                  key={i}
+                  className="rounded h-8 animate-pulse"
+                  style={{
+                    background: 'var(--color-notion-hover)',
+                    animationDelay: `${i * 150}ms`
+                  }}
+                />
+              ))}
+            </div>
           </div>
         ) : errors.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center text-gray-400 dark:text-gray-500 px-4 text-center">
-            <div className="w-14 h-14 rounded-2xl bg-green-50 dark:bg-green-900/15 flex items-center justify-center mb-3 ring-1 ring-green-100 dark:ring-green-800/30">
-              <Check size={26} strokeWidth={2.5} className="text-green-500 dark:text-green-400" />
-            </div>
-            <span className="text-sm font-medium text-gray-600 dark:text-gray-300">
+          /* All clear state — subtle, not celebratory */
+          <div className="h-full flex flex-col items-center justify-center pb-16 px-6">
+            <Check
+              size={14}
+              strokeWidth={2.2}
+              className="text-emerald-500/70 dark:text-emerald-400/60 mb-3"
+            />
+            <p
+              className="text-[12px] mb-0.5"
+              style={{ color: 'var(--color-notion-text)' }}
+            >
+              Looking great
+            </p>
+            <p className="text-[10.5px] text-stone-400 dark:text-stone-600 text-center max-w-[200px] leading-relaxed">
               No spelling errors found
-            </span>
-            <span className="text-xs mt-1">Your document looks great!</span>
+            </p>
           </div>
         ) : (
           <List
@@ -515,17 +643,17 @@ const SpellCheckSidebar = () => {
         )}
       </div>
 
-      {/* Footer */}
+      {/* ── Footer ── */}
       {errors.length > 0 && (
         <div
-          className="px-4 py-2 border-t shrink-0"
-          style={{
-            background: 'var(--color-notion-sidebar)',
-            borderTopColor: 'var(--color-notion-border)'
-          }}
+          className="shrink-0 px-4 py-2.5"
+          style={{ borderTop: '1px solid var(--color-notion-border)' }}
         >
-          <div className="flex items-center gap-2 text-xs text-gray-400">
-            <AlertCircle size={12} />
+          <div
+            className="flex items-center gap-2 text-[10.5px]"
+            style={{ color: 'var(--color-notion-text-dim)', opacity: 0.6 }}
+          >
+            <div className="w-1 h-1 rounded-full bg-red-400/70 dark:bg-red-500/50" />
             <span>Click an error to see suggestions</span>
           </div>
         </div>

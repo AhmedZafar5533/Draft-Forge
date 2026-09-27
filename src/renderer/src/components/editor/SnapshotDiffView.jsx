@@ -27,14 +27,14 @@ const SnapshotDiffView = ({ snapshotContent, currentContent, onClose, onRestore 
 
   // Sync content
   useEffect(() => {
-    if (snapshotEditor && snapshotContent) {
+    if (snapshotEditor && !snapshotEditor.isDestroyed && snapshotEditor.commands?.setContentBypass && snapshotContent) {
       snapshotEditor.commands.setContentBypass(snapshotContent)
     }
   }, [snapshotContent, snapshotEditor])
 
   // Sync styles
   useEffect(() => {
-    if (snapshotEditor) {
+    if (snapshotEditor && !snapshotEditor.isDestroyed) {
       snapshotEditor.setOptions({
         editorProps: {
           attributes: {

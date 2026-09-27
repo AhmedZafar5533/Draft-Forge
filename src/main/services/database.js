@@ -27,11 +27,40 @@ export const initDatabase = async () => {
   try {
     const SQL = await initSqlJs()
     const dbPath = getDbPath()
+    const bakPath = dbPath + '.bak'
 
-    // Load existing database or create new one
+    // Load existing database or recover from .bak if corrupted
     if (existsSync(dbPath)) {
-      const fileBuffer = readFileSync(dbPath)
-      db = new SQL.Database(fileBuffer)
+      try {
+        const fileBuffer = readFileSync(dbPath)
+        db = new SQL.Database(fileBuffer)
+        db.exec('SELECT count(*) FROM sqlite_master;')
+      } catch (dbErr) {
+        console.warn('[Database] Primary database file unreadable. Attempting recovery from .bak...', dbErr.message)
+        if (existsSync(bakPath)) {
+          try {
+            const bakBuffer = readFileSync(bakPath)
+            db = new SQL.Database(bakBuffer)
+            db.exec('SELECT count(*) FROM sqlite_master;')
+            console.log('[Database] Successfully recovered database from .bak!')
+            writeFileSync(dbPath, bakBuffer)
+          } catch (bakErr) {
+            console.error('[Database] .bak recovery failed, initializing fresh database:', bakErr.message)
+            db = new SQL.Database()
+          }
+        } else {
+          db = new SQL.Database()
+        }
+      }
+    } else if (existsSync(bakPath)) {
+      try {
+        const bakBuffer = readFileSync(bakPath)
+        db = new SQL.Database(bakBuffer)
+        console.log('[Database] Restored missing database from .bak!')
+        writeFileSync(dbPath, bakBuffer)
+      } catch (e) {
+        db = new SQL.Database()
+      }
     } else {
       db = new SQL.Database()
     }
@@ -168,12 +197,28 @@ let saveTimeout = null
 let isSaving = false
 let needsSaveAgain = false
 
-const saveDatabaseSync = () => {
+export const saveDatabaseSync = () => {
   if (!db) return
   try {
     const data = db.export()
     const buffer = Buffer.from(data)
-    writeFileSync(getDbPath(), buffer)
+    const dbPath = getDbPath()
+    const bakPath = dbPath + '.bak'
+
+    if (existsSync(dbPath)) {
+      try {
+        writeFileSync(bakPath, readFileSync(dbPath))
+      } catch (e) {}
+    }
+
+    const tempPath = dbPath + `.tmp_${Date.now()}`
+    writeFileSync(tempPath, buffer)
+    try {
+      const { renameSync } = require('fs')
+      renameSync(tempPath, dbPath)
+    } catch {
+      writeFileSync(dbPath, buffer)
+    }
   } catch (error) {
     console.error('[Database] Sync Save error:', error)
   }
@@ -190,7 +235,22 @@ const saveDatabaseAsync = async () => {
   try {
     const data = db.export()
     const buffer = Buffer.from(data)
-    await fsPromises.writeFile(getDbPath(), buffer)
+    const dbPath = getDbPath()
+    const bakPath = dbPath + '.bak'
+
+    if (existsSync(dbPath)) {
+      try {
+        await fsPromises.writeFile(bakPath, readFileSync(dbPath))
+      } catch (e) {}
+    }
+
+    const tempPath = dbPath + `.tmp_${Date.now()}`
+    await fsPromises.writeFile(tempPath, buffer)
+    try {
+      await fsPromises.rename(tempPath, dbPath)
+    } catch {
+      await fsPromises.writeFile(dbPath, buffer)
+    }
   } catch (error) {
     console.error('[Database] Async Save error:', error)
   } finally {
@@ -202,7 +262,7 @@ const saveDatabaseAsync = async () => {
 }
 
 // Save database to file (Debounced & Async)
-const saveDatabase = () => {
+export const saveDatabase = () => {
   if (saveTimeout) clearTimeout(saveTimeout)
   saveTimeout = setTimeout(() => {
     saveTimeout = null

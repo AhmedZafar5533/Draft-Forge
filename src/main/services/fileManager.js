@@ -41,6 +41,92 @@ const findItemByPath = (tree, searchPath) => {
 // Generate unique ID
 const generateId = () => Math.random().toString(36).substr(2, 9)
 
+/**
+ * Atomic File Writer & Backup Helper
+ * Prevents file corruption or truncation during app crashes.
+ * 1. Creates a .bak backup copy of existing file if size > 0.
+ * 2. Writes content to a temporary file in target directory.
+ * 3. Atomically renames temporary file to targetPath.
+ */
+export const safeWriteFileSync = (targetPath, content, encoding = 'utf-8') => {
+  try {
+    const dir = dirname(targetPath)
+    if (!existsSync(dir)) {
+      mkdirSync(dir, { recursive: true })
+    }
+
+    if (existsSync(targetPath)) {
+      try {
+        const stats = statSync(targetPath)
+        if (stats.size > 0) {
+          const bakPath = targetPath + '.bak'
+          writeFileSync(bakPath, readFileSync(targetPath))
+        }
+      } catch (e) {
+        console.warn('[FileManager] Failed to create .bak copy:', e.message)
+      }
+    }
+
+    const tempPath = targetPath + `.tmp_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`
+    writeFileSync(tempPath, content, encoding)
+    renameSync(tempPath, targetPath)
+    return true
+  } catch (err) {
+    console.error(`[FileManager] Atomic write failed for ${targetPath}:`, err)
+    try {
+      writeFileSync(targetPath, content, encoding)
+      return true
+    } catch (fallbackErr) {
+      console.error(`[FileManager] Direct write fallback failed for ${targetPath}:`, fallbackErr)
+      return false
+    }
+  }
+}
+
+/**
+ * Safe File Reader with Automatic .bak Recovery
+ * If primary file is missing, empty (0 bytes), or corrupted, falls back to .bak.
+ */
+export const safeReadFileSync = (targetPath, encoding = 'utf-8') => {
+  const bakPath = targetPath + '.bak'
+
+  if (existsSync(targetPath)) {
+    try {
+      const stats = statSync(targetPath)
+      if (stats.size > 0) {
+        const content = readFileSync(targetPath, encoding)
+        if (targetPath.endsWith('.json')) {
+          JSON.parse(content)
+        }
+        return content
+      }
+    } catch (err) {
+      console.warn(`[FileManager] Primary file ${targetPath} corrupted/empty. Attempting recovery from .bak...`, err.message)
+    }
+  }
+
+  if (existsSync(bakPath)) {
+    try {
+      const bakStats = statSync(bakPath)
+      if (bakStats.size > 0) {
+        const bakContent = readFileSync(bakPath, encoding)
+        if (targetPath.endsWith('.json')) {
+          JSON.parse(bakContent)
+        }
+        console.log(`[FileManager] Successfully recovered ${targetPath} from .bak backup!`)
+        try {
+          writeFileSync(targetPath, bakContent, encoding)
+        } catch (e) {}
+        return bakContent
+      }
+    } catch (bakErr) {
+      console.error(`[FileManager] .bak recovery failed for ${targetPath}:`, bakErr.message)
+    }
+  }
+
+  return null
+}
+
 // Create proper HTML document structure (Word can open HTML files)
 
 // Helper: Extract Base64 images to assets folder
@@ -197,25 +283,35 @@ const createDefaultManifest = (name, projectPath) => ({
  */
 export const createProject = (projectPath, name) => {
   try {
+    const sanitized = sanitizeFileName(name) || 'Untitled Project'
+    const baseDirName = basename(projectPath)
+
+    const normBase = baseDirName.toLowerCase().replace(/[-_\s]+/g, '')
+    const normName = sanitized.toLowerCase().replace(/[-_\s]+/g, '')
+
+    let targetPath = projectPath
+    if (normBase !== normName) {
+      targetPath = join(projectPath, sanitized)
+    }
+
     // Create project directory
-    if (!existsSync(projectPath)) {
-      mkdirSync(projectPath, { recursive: true })
+    if (!existsSync(targetPath)) {
+      mkdirSync(targetPath, { recursive: true })
     }
 
     // Create subdirectories for files and notes
-    const filesDir = join(projectPath, 'Documents')
-    const notesDir = join(projectPath, 'Notes')
+    const filesDir = join(targetPath, 'Documents')
+    const notesDir = join(targetPath, 'Notes')
 
-    if (!existsSync(filesDir)) mkdirSync(filesDir)
-    if (!existsSync(notesDir)) mkdirSync(notesDir)
+    if (!existsSync(filesDir)) mkdirSync(filesDir, { recursive: true })
+    if (!existsSync(notesDir)) mkdirSync(notesDir, { recursive: true })
 
     // Create manifest.json
-    const manifest = createDefaultManifest(name, projectPath)
-    const manifestPath = join(projectPath, 'manifest.json')
-    writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf-8')
+    const manifest = createDefaultManifest(name, targetPath)
+    const manifestPath = join(targetPath, 'manifest.json')
+    safeWriteFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf-8')
 
-    // console.log('[FileManager] Project created:', projectPath)
-    return { success: true, manifest, path: projectPath }
+    return { success: true, manifest, path: targetPath }
   } catch (error) {
     console.error('[FileManager] Create project error:', error)
     return { success: false, error: error.message }
@@ -229,11 +325,14 @@ export const openProject = (projectPath) => {
   try {
     const manifestPath = join(projectPath, 'manifest.json')
 
-    if (!existsSync(manifestPath)) {
+    if (!existsSync(manifestPath) && !existsSync(manifestPath + '.bak')) {
       return { success: false, error: 'Invalid project: manifest.json not found' }
     }
 
-    const manifestContent = readFileSync(manifestPath, 'utf-8')
+    const manifestContent = safeReadFileSync(manifestPath, 'utf-8')
+    if (!manifestContent) {
+      return { success: false, error: 'Failed to read manifest.json or backup' }
+    }
     const manifest = JSON.parse(manifestContent)
 
     // Update project path in manifest (in case folder was moved)
@@ -256,27 +355,18 @@ export const openProject = (projectPath) => {
           try {
             const fullPath = join(projectPath, item.filePath)
             if (existsSync(fullPath)) {
-              const content = readFileSync(fullPath, 'utf-8')
-              try {
-                const noteData = JSON.parse(content)
-                // Sync Priority
-                if (noteData.priority && noteData.priority !== item.priority) {
-                  // console.log(`[FileManager] Syncing priority for ${item.name}: ${item.priority} -> ${noteData.priority}`)
-                  item.priority = noteData.priority
-                  manifestDirty = true
-                }
-                // Sync Name (optional, but good for consistency)
-                if (noteData.name && noteData.name !== item.name) {
-                  // item.name = noteData.name
-                  // Don't auto-renaming manifest names based on file content for now as it might be confusing
-                }
-              } catch (e) {
-                // console.warn(`[FileManager] Failed to parse note JSON for hydration: ${item.filePath}`, e)
+              const content = safeReadFileSync(fullPath, 'utf-8')
+              if (content) {
+                try {
+                  const noteData = JSON.parse(content)
+                  if (noteData.priority && noteData.priority !== item.priority) {
+                    item.priority = noteData.priority
+                    manifestDirty = true
+                  }
+                } catch (e) {}
               }
             }
-          } catch (e) {
-            // console.warn(`[FileManager] Error reading note file during hydration: ${item.filePath}`, e)
-          }
+          } catch (e) {}
         }
       })
     }
@@ -285,9 +375,8 @@ export const openProject = (projectPath) => {
     manifest.lastModified = new Date().toISOString()
 
     // Save valid manifest back to disk if we made corrections
-    writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf-8')
+    safeWriteFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf-8')
 
-    // console.log('[FileManager] Project opened:', projectPath)
     return { success: true, manifest, path: projectPath }
   } catch (error) {
     console.error('[FileManager] Open project error:', error)
@@ -302,7 +391,7 @@ export const saveProject = (projectPath, manifest) => {
   try {
     const manifestPath = join(projectPath, 'manifest.json')
     manifest.lastModified = new Date().toISOString()
-    writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf-8')
+    safeWriteFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf-8')
     return { success: true }
   } catch (error) {
     console.error('[FileManager] Save project error:', error)
@@ -622,7 +711,7 @@ export const writeFile = async (projectPath, item, content, options = {}) => {
         contentToWrite = typeof content === 'string' ? content : JSON.stringify(content)
       }
 
-      writeFileSync(fullPath, contentToWrite, 'utf-8')
+      safeWriteFileSync(fullPath, contentToWrite, 'utf-8')
       return { success: true }
     }
 
@@ -647,15 +736,38 @@ export const writeFile = async (projectPath, item, content, options = {}) => {
       }
 
       // Fast path for auto-saves: save JSON cache directly without compiling DOCX binary
-      const { jsonOnly } = options
+      const { jsonOnly, allowEmpty } = options
       if (jsonOnly) {
+        // DEFENSE-IN-DEPTH: Guard against blank auto-saves accidentally wiping non-empty files
+        if (existsSync(jsonPath) && !allowEmpty) {
+          const isIncomingEmpty =
+            !jsonObject ||
+            !jsonObject.content ||
+            jsonObject.content.length === 0 ||
+            (jsonObject.content.length === 1 &&
+              (!jsonObject.content[0].content || jsonObject.content[0].content.length === 0))
+
+          if (isIncomingEmpty) {
+            try {
+              const existingJson = readFileSync(jsonPath, 'utf-8')
+              if (existingJson && existingJson.length > 200) {
+                console.warn(
+                  '[FileManager] Blocked blank auto-save from overwriting existing non-empty file:',
+                  jsonPath
+                )
+                return { success: true }
+              }
+            } catch (e) {}
+          }
+        }
+
         try {
           const processedObject = extractImages(jsonObject, projectPath)
           jsonString = JSON.stringify(processedObject)
         } catch (e) {
           // If image processing fails, proceed with original string
         }
-        writeFileSync(jsonPath, jsonString, 'utf-8')
+        safeWriteFileSync(jsonPath, jsonString, 'utf-8')
         return { success: true }
       }
 
@@ -700,7 +812,7 @@ export const writeFile = async (projectPath, item, content, options = {}) => {
       }
 
       // Save Cache (JSON) - Write LAST to ensure timestamp is newer
-      writeFileSync(jsonPath, jsonString, 'utf-8')
+      safeWriteFileSync(jsonPath, jsonString, 'utf-8')
 
       return { success: true }
     }

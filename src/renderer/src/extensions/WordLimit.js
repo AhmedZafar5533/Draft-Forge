@@ -48,7 +48,10 @@ export const WordLimit = Extension.create({
         (content, emitUpdate, parseOptions) =>
         ({ tr, commands }) => {
           tr.setMeta('preventWordLimit', true)
-          return commands.setContent(content, emitUpdate, parseOptions)
+          if (commands && typeof commands.setContent === 'function') {
+            return commands.setContent(content, emitUpdate, parseOptions)
+          }
+          return false
         }
     }
   },

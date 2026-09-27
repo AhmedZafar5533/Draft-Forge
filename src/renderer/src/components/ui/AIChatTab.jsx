@@ -1,11 +1,11 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react'
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import {
   Plus,
   User,
   MessageSquare,
   Trash2,
-  Sparkles,
-  Wand2,
+  Lightbulb,
+  Feather,
   History,
   ChevronRight,
   ChevronDown,
@@ -17,9 +17,12 @@ import {
   X,
   PenLine,
   Pin,
+  Brain,
   PanelLeft,
   PanelRight,
-  ArrowUp
+  ArrowUp,
+  ScanSearch,
+  Layers
 } from 'lucide-react'
 import { useStore } from '../../store/store'
 import { useAIStore } from '../../store/aiStore'
@@ -30,7 +33,7 @@ import BibleDiffModal from './BibleDiffModal'
 const CHAT_MODE_MAP = {
   brainstormer: {
     label: 'Brainstormer',
-    icon: Sparkles
+    icon: Lightbulb
   },
   editor: {
     label: 'Editor',
@@ -39,10 +42,6 @@ const CHAT_MODE_MAP = {
   critique: {
     label: 'Critique',
     icon: MessageSquare
-  },
-  'character-drafting': {
-    label: 'Character Drafting',
-    icon: User
   }
 }
 
@@ -142,25 +141,173 @@ const extractPlainText = (content) => {
   return String(content)
 }
 
+/* ─── Group messages into conversation turns ─────────────────────── */
+/**
+ * A "turn" is: one user message + any subsequent assistant/system messages
+ * until the next user message. This is what a single tick on the rail
+ * represents, and what the hover side card previews.
+ */
+function groupIntoTurns(messages = []) {
+  const turns = []
+  let current = null
+
+  for (let i = 0; i < messages.length; i++) {
+    const msg = messages[i]
+
+    if (msg.role === 'user') {
+      if (current) turns.push(current)
+      current = { user: { msg, index: i }, responses: [] }
+    } else if (current) {
+      current.responses.push({ msg, index: i })
+    } else {
+      // Orphan assistant message with no preceding user (e.g. first system message)
+      current = { user: null, responses: [{ msg, index: i }] }
+    }
+  }
+  if (current) turns.push(current)
+  return turns
+}
+
+/* ─── Chapter Result Summary View ──────────────────────────────── */
+const ChapterResultView = ({ result, isError }) => {
+  const [showRaw, setShowRaw] = useState(false)
+
+  if (isError) {
+    return (
+      <div className="mt-2 p-2.5 rounded bg-rose-500/10 border border-rose-500/20 text-rose-500 text-[11.5px]">
+        {result}
+      </div>
+    )
+  }
+
+  let parsed = null
+  try {
+    parsed = typeof result === 'string' ? JSON.parse(result) : result
+  } catch {
+    parsed = null
+  }
+
+  if (!parsed || typeof parsed !== 'object') {
+    return (
+      <pre className="mt-2 text-[11px] text-[var(--muted)] whitespace-pre-wrap font-sans">
+        {result}
+      </pre>
+    )
+  }
+
+  const contradictions = parsed.contradictions || []
+  const newChars = Object.keys(parsed.new_entities?.characters || {})
+  const updatedChars = Object.keys(parsed.entity_updates?.characters || {})
+  const events = parsed.timeline_events || []
+
+  return (
+    <div className="mt-2 space-y-2 text-[11.5px] leading-relaxed">
+      {/* Contradictions summary badge bar */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {contradictions.length === 0 ? (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-medium text-[10.5px]">
+            ✓ No Contradictions
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 font-medium text-[10.5px]">
+            ⚠️ {contradictions.length} {contradictions.length === 1 ? 'Contradiction' : 'Contradictions'}
+          </span>
+        )}
+        {newChars.length > 0 && (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 font-medium text-[10.5px]">
+            +{newChars.length} New {newChars.length === 1 ? 'Character' : 'Characters'}
+          </span>
+        )}
+        {events.length > 0 && (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--surface-3)] text-[var(--muted)] text-[10.5px]">
+            {events.length} {events.length === 1 ? 'Event' : 'Events'}
+          </span>
+        )}
+      </div>
+
+      {/* Contradiction details if any */}
+      {contradictions.length > 0 && (
+        <div className="space-y-1.5 pt-1">
+          {contradictions.map((c, idx) => (
+            <div key={idx} className="p-2 rounded bg-[var(--surface-2)] border border-[var(--border)] text-[11px] space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-[var(--text)]">{c.entity || 'Continuity Issue'}</span>
+                <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-mono uppercase ${
+                  c.severity === 'critical' ? 'bg-rose-500/20 text-rose-500' :
+                  c.severity === 'warning' ? 'bg-amber-500/20 text-amber-500' :
+                  'bg-blue-500/20 text-blue-500'
+                }`}>
+                  {c.severity || 'note'}
+                </span>
+              </div>
+              {c.established_fact && (
+                <div className="text-[var(--muted)]">
+                  <strong className="text-[var(--text)]/80">Established:</strong> {c.established_fact}
+                </div>
+              )}
+              {c.chapter_evidence && (
+                <div className="text-[var(--muted)]">
+                  <strong className="text-[var(--text)]/80">In Chapter:</strong> {c.chapter_evidence}
+                </div>
+              )}
+              {c.suggested_fix && (
+                <div className="text-emerald-600 dark:text-emerald-400">
+                  <strong>Fix:</strong> {c.suggested_fix}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Entities & Events summary */}
+      {(newChars.length > 0 || updatedChars.length > 0) && (
+        <div className="text-[11px] text-[var(--muted)] pt-0.5 space-y-0.5">
+          {newChars.length > 0 && (
+            <div><span className="text-[var(--text)] font-medium">Introduced:</span> {newChars.join(', ')}</div>
+          )}
+          {updatedChars.length > 0 && (
+            <div><span className="text-[var(--text)] font-medium">Updated:</span> {updatedChars.join(', ')}</div>
+          )}
+        </div>
+      )}
+
+      {/* Toggle raw JSON */}
+      <div className="pt-1">
+        <button
+          onClick={() => setShowRaw(!showRaw)}
+          className="text-[10px] text-[var(--muted)] hover:text-[var(--text)] underline cursor-pointer"
+        >
+          {showRaw ? 'Hide Raw JSON' : 'View Raw JSON'}
+        </button>
+        {showRaw && (
+          <pre className="mt-1.5 p-2 rounded bg-[var(--surface-3)] text-[10px] overflow-x-auto font-mono text-[var(--muted)]">
+            {JSON.stringify(parsed, null, 2)}
+          </pre>
+        )}
+      </div>
+    </div>
+  )
+}
+
 /* ─── Consistency Check Progress Component ──────────────────────── */
 const ConsistencyCheckProgress = ({ msg }) => {
   const [expandedChapterId, setExpandedChapterId] = useState(null)
 
   return (
-    <div className="w-full bg-[var(--surface-2)]/60 border border-[var(--border)] rounded-2xl p-5 space-y-4 my-2 msg-enter backdrop-blur-sm">
-      <div className="flex items-center gap-3">
-        <div className="w-9 h-9 rounded-xl bg-indigo-500/10 text-indigo-500 flex items-center justify-center ring-2 ring-indigo-500/5">
-          <Sparkles size={16} strokeWidth={1.8} />
-        </div>
-        <div>
-          <h4 className="text-[13px] font-semibold text-[var(--text)] tracking-tight">
-            Consistency Checker
-          </h4>
-          <p className="text-[11px] text-[var(--muted)] mt-0.5">Extracting data across chapters</p>
-        </div>
+    <div className="w-full my-2 msg-enter">
+      <div className="flex items-center gap-2 mb-3">
+        <ScanSearch size={13} className="text-indigo-500" strokeWidth={2} />
+        <span className="text-[12px] font-semibold text-[var(--text)] tracking-tight">
+          Consistency check
+        </span>
+        <span className="text-[var(--muted)]/60">·</span>
+        <span className="text-[11px] text-[var(--muted)]">
+          {msg.chapters?.length || 0} {msg.chapters?.length === 1 ? 'chapter' : 'chapters'}
+        </span>
       </div>
 
-      <div className="relative border-l-2 border-[var(--border)]/60 ml-4 pl-5 space-y-5 py-1">
+      <div className="relative border-l border-[var(--border)]/60 ml-[7px] pl-5 space-y-4 py-1">
         {msg.chapters &&
           msg.chapters.map((ch, idx) => {
             const isPending = ch.status === 'pending'
@@ -168,8 +315,7 @@ const ConsistencyCheckProgress = ({ msg }) => {
             const isDone = ch.status === 'done'
             const isError = ch.status === 'error'
 
-            let statusColor = 'bg-[var(--muted)]/20'
-            let ringColor = 'ring-[var(--surface-1)]'
+            let statusColor = 'bg-[var(--muted)]/25'
             if (isProcessing) statusColor = 'bg-indigo-500 animate-pulse'
             if (isDone) statusColor = 'bg-emerald-500'
             if (isError) statusColor = 'bg-rose-500'
@@ -177,59 +323,56 @@ const ConsistencyCheckProgress = ({ msg }) => {
             return (
               <div key={ch.id} className="relative">
                 <div
-                  className={`absolute -left-[23px] top-[4px] w-2.5 h-2.5 rounded-full ${statusColor} ring-4 ${ringColor} transition-colors duration-500`}
+                  className={`absolute -left-[23px] top-[5px] w-2 h-2 rounded-full ${statusColor} ring-4 ring-[var(--surface-1)] transition-colors duration-500`}
                 />
 
                 <div className="flex flex-col">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-3">
                     <span
-                      className={`text-[12.5px] font-medium ${isDone ? 'text-[var(--text)]' : isError ? 'text-rose-500' : isProcessing ? 'text-indigo-500 font-semibold' : 'text-[var(--muted)]'} transition-colors`}
+                      className={`text-[12.5px] ${isDone ? 'text-[var(--text)]' : isError ? 'text-rose-500' : isProcessing ? 'text-indigo-500 font-medium' : 'text-[var(--muted)]'} transition-colors`}
                     >
-                      Step {idx + 1}: {ch.name}
+                      <span className="text-[var(--muted)]/60 font-mono text-[11px] mr-1.5">
+                        {String(idx + 1).padStart(2, '0')}
+                      </span>
+                      {ch.name}
                     </span>
                     <span
-                      className={`text-[11px] font-mono tracking-tight ${isError ? 'text-rose-500 font-semibold' : isProcessing ? 'text-indigo-500' : 'text-[var(--muted)]'}`}
+                      className={`text-[10.5px] font-mono tracking-tight ${isError ? 'text-rose-500' : isProcessing ? 'text-indigo-500' : 'text-[var(--muted)]/70'}`}
                     >
                       {isDone
-                        ? 'Done'
+                        ? 'done'
                         : isError
-                          ? 'Error'
+                          ? 'error'
                           : isProcessing
-                            ? 'In progress…'
-                            : 'Queued'}
+                            ? 'running…'
+                            : 'queued'}
                     </span>
                   </div>
 
                   {isProcessing && (
-                    <p className="text-[11px] text-[var(--muted)] mt-1.5 animate-pulse">
+                    <p className="text-[11px] text-[var(--muted)] mt-1">
                       Analyzing characters, settings, and continuity details…
                     </p>
                   )}
 
                   {(isDone || isError) && ch.result && (
-                    <div className="mt-2.5">
+                    <div className="mt-1.5">
                       <button
                         onClick={() =>
                           setExpandedChapterId(expandedChapterId === ch.id ? null : ch.id)
                         }
-                        className={`text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors ${isError ? 'text-rose-500 hover:text-rose-600' : 'text-indigo-500 hover:text-indigo-600'}`}
+                        className={`text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors ${isError ? 'text-rose-500 hover:text-rose-600' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}
                       >
-                        {expandedChapterId === ch.id
-                          ? 'Hide extracted details'
-                          : 'Show extracted details'}
+                        {expandedChapterId === ch.id ? 'Hide details' : 'Show details'}
                         <ChevronDown
-                          size={12}
+                          size={11}
                           className={`transition-transform duration-200 ${expandedChapterId === ch.id ? 'rotate-180' : ''}`}
                         />
                       </button>
 
                       {expandedChapterId === ch.id && (
-                        <div className="mt-2.5 p-4 bg-[var(--surface-1)] border border-[var(--border)] rounded-xl text-xs leading-relaxed max-h-[300px] overflow-y-auto chat-scrollbar shadow-sm">
-                          <pre
-                            className={`whitespace-pre-wrap font-sans text-[11.5px] leading-relaxed ${isError ? 'text-rose-500' : 'text-[var(--text)]'}`}
-                          >
-                            {ch.result}
-                          </pre>
+                        <div className="mt-2 pl-3 border-l border-[var(--border)]/40 text-[11.5px] leading-relaxed max-h-[340px] overflow-y-auto chat-scrollbar">
+                          <ChapterResultView result={ch.result} isError={isError} />
                         </div>
                       )}
                     </div>
@@ -240,6 +383,166 @@ const ConsistencyCheckProgress = ({ msg }) => {
           })}
       </div>
     </div>
+  )
+}
+
+/* ─── Message Navigation Rail (per-turn, hover side card) ───────── */
+/* ─── Message Navigation Rail (per-turn, hover side card) ───────── */
+const MessageNavRail = ({ turns, activeTurnIndex, onJump }) => {
+  const [hoveredIdx, setHoveredIdx] = useState(null)
+  const [cardIdx, setCardIdx] = useState(null)
+  const hideTimerRef = useRef(null)
+
+  if (!turns || turns.length < 2) return null
+
+  const openCard = (idx) => {
+    if (hideTimerRef.current) clearTimeout(hideTimerRef.current)
+    setHoveredIdx(idx)
+    setCardIdx(idx)
+  }
+
+  const scheduleClose = () => {
+    if (hideTimerRef.current) clearTimeout(hideTimerRef.current)
+    hideTimerRef.current = setTimeout(() => {
+      setHoveredIdx(null)
+      setCardIdx(null)
+    }, 140)
+  }
+
+  const cancelClose = () => {
+    if (hideTimerRef.current) clearTimeout(hideTimerRef.current)
+  }
+
+  const activeTurn = cardIdx != null ? turns[cardIdx] : null
+
+  const renderMessagePreview = (msgEntry, roleLabel) => {
+    if (!msgEntry) return null
+    const { msg } = msgEntry
+
+    if (msg.type === 'consistency_check') {
+      return (
+        <div key={msgEntry.index} className="space-y-1.5">
+          <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text)]/55">
+            <ScanSearch size={10} className="text-indigo-500" />
+            <span>Consistency check</span>
+          </div>
+          <p className="text-[12.5px] text-[var(--muted)] leading-relaxed">
+            {msg.chapters?.length || 0} chapter{(msg.chapters?.length || 0) === 1 ? '' : 's'}{' '}
+            processed
+          </p>
+        </div>
+      )
+    }
+
+    const raw = typeof msg.content === 'string' ? msg.content : extractPlainText(msg.content)
+    const cleaned = (raw || '').replace(/\[Attached File:[^\]]+\][\s\S]*?"""[\s\S]*?"""\s*/i, '')
+    const text = cleaned.trim() || (raw || '').trim()
+    const isUser = roleLabel === 'You'
+
+    return (
+      <div key={msgEntry.index} className="space-y-1.5">
+        <div
+          className={`flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] ${isUser ? 'text-[var(--text)]/55' : 'text-purple-600/80 dark:text-purple-400/80'
+            }`}
+        >
+          {isUser ? <User size={10} /> : <Feather size={10} />}
+          <span>{roleLabel}</span>
+        </div>
+        <p className="text-[12.5px] text-[var(--text)]/85 leading-[1.55] whitespace-pre-wrap break-words line-clamp-[10]">
+          {text || '—'}
+        </p>
+      </div>
+    )
+  }
+
+  return (
+    <>
+      {/* The rail itself — closer to edge, thicker ticks, generous hit area */}
+      <div
+        className="absolute right-1 top-1/2 -translate-y-1/2 z-30 flex flex-col items-end py-2 pl-2 select-none"
+        onMouseLeave={scheduleClose}
+      >
+        {turns.map((turn, i) => {
+          const isActive = i === activeTurnIndex
+          const isHovered = i === hoveredIdx
+
+          return (
+            <button
+              key={i}
+              onClick={() => onJump(i)}
+              onMouseEnter={() => openCard(i)}
+              onFocus={() => openCard(i)}
+              onBlur={scheduleClose}
+              aria-label={`Jump to turn ${i + 1}`}
+              className="group/tick relative flex items-center justify-end py-[7px] pl-2 pr-1.5 cursor-pointer"
+            >
+              <span
+                className={`
+                  block h-[3px] rounded-full transition-all duration-200 ease-out
+                  ${isActive
+                    ? 'w-[26px] bg-[var(--accent)]'
+                    : isHovered
+                      ? 'w-[20px] bg-[var(--text)]/70'
+                      : 'w-[14px] bg-[var(--text)]/22 group-hover/tick:bg-[var(--text)]/40'
+                  }
+                `}
+              />
+            </button>
+          )
+        })}
+      </div>
+
+      {/* Hover side card — reveals the full turn */}
+      {activeTurn && (
+        <div
+          className="absolute right-[calc(0.25rem+2rem)] top-1/2 -translate-y-1/2 z-40 pointer-events-auto"
+          onMouseEnter={cancelClose}
+          onMouseLeave={scheduleClose}
+        >
+          <div className="w-[340px] max-h-[70vh] flex flex-col rounded-2xl bg-[var(--surface-1)] border border-[var(--border-strong)] shadow-2xl shadow-black/15 overflow-hidden animate-in fade-in slide-in-from-right-2 duration-150">
+            <div className="px-4 py-3 border-b border-[var(--border)] bg-[var(--surface-2)]/60 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-5 h-5 rounded-md bg-[var(--accent)]/10 text-[var(--accent)] flex items-center justify-center text-[10px] font-mono font-semibold">
+                  {cardIdx + 1}
+                </div>
+                <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--text)]/70">
+                  Turn {cardIdx + 1} of {turns.length}
+                </span>
+              </div>
+              <button
+                onClick={() => onJump(cardIdx)}
+                className="text-[10.5px] font-medium text-[var(--accent)] hover:opacity-80 transition-opacity px-2 py-1 rounded-md hover:bg-[var(--accent)]/5"
+              >
+                Jump →
+              </button>
+            </div>
+
+            <div className="overflow-y-auto chat-scrollbar px-4 py-4 space-y-4">
+              {activeTurn.user && renderMessagePreview(activeTurn.user, 'You')}
+
+              {activeTurn.responses.length > 0 && activeTurn.user && (
+                <div className="border-t border-[var(--border)]/50" />
+              )}
+
+              {activeTurn.responses.map((r) =>
+                renderMessagePreview(
+                  r,
+                  r.msg.role === 'assistant'
+                    ? 'Assistant'
+                    : r.msg.role === 'system'
+                      ? 'System'
+                      : 'Message'
+                )
+              )}
+
+              {!activeTurn.user && activeTurn.responses.length === 0 && (
+                <p className="text-[12.5px] text-[var(--muted)] italic">Empty turn</p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   )
 }
 
@@ -263,7 +566,8 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
     pendingBibleDiff,
     contradictionWarnings,
     dismissContradictionWarning,
-    setPinnedContext
+    setPinnedContext,
+    toggleMemory
   } = useAIStore()
 
   const [showFilePicker, setShowFilePicker] = useState(false)
@@ -278,40 +582,105 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
   const [showConsistencyPrompt, setShowConsistencyPrompt] = useState(false)
   const [showChapterSelector, setShowChapterSelector] = useState(false)
   const [selectedChapterIds, setSelectedChapterIds] = useState(new Set())
+  const [activeTurnIndex, setActiveTurnIndex] = useState(0)
 
   const inputRef = useRef('')
   const messagesEndRef = useRef(null)
   const messagesContainerRef = useRef(null)
   const textareaRef = useRef(null)
+  // One ref per message index (not per turn) so we can scroll to any message
+  const messageRefs = useRef([])
 
   const activeSession =
     activeChatId === 'new'
       ? { id: 'new', title: 'New Conversation', messages: [] }
       : chatSessions[activeChatId] ||
-        Object.values(chatSessions)[0] || { id: 'new', title: 'New Conversation', messages: [] }
+      Object.values(chatSessions)[0] || { id: 'new', title: 'New Conversation', messages: [] }
 
   const isWelcome = activeSession?.messages.length === 0
+  const messages = activeSession?.messages || []
+  const isMemoryEnabled = activeSession?.isMemoryEnabled !== false
+
+  const handleToggleMemory = () => {
+    let targetId = activeChatId
+    if (targetId === 'new' || !chatSessions[targetId]) {
+      targetId = initNewChatSession()
+    }
+    toggleMemory(targetId)
+  }
+
+  // Group messages into turns — one tick per user-prompt + reply exchange
+  const turns = useMemo(() => groupIntoTurns(messages), [messages])
+
+  // Reset refs / index when session changes
+  useEffect(() => {
+    messageRefs.current = []
+    setActiveTurnIndex(0)
+  }, [activeSession?.id])
 
   useEffect(() => {
     const session = chatSessions[activeChatId]
     setPinnedText(session?.pinnedContext || '')
   }, [activeChatId, chatSessions])
 
+  // Scroll listener: track scroll button visibility + active turn index
   useEffect(() => {
     const container = messagesContainerRef.current
     if (!container) return
-    const onScroll = () => {
+
+    const update = () => {
       const dist = container.scrollHeight - container.scrollTop - container.clientHeight
       setShowScrollBtn(dist > 180)
+
+      // Bottom snap → last turn is active
+      if (dist < 40 && turns.length > 0) {
+        setActiveTurnIndex(turns.length - 1)
+        return
+      }
+
+      if (turns.length === 0) return
+
+      // Find the turn whose first message is closest to the top of the viewport
+      const containerTop = container.getBoundingClientRect().top
+      let closest = 0
+      let closestDist = Infinity
+      for (let t = 0; t < turns.length; t++) {
+        const firstIdx = turns[t].user ? turns[t].user.index : turns[t].responses[0]?.index
+        if (firstIdx == null) continue
+        const el = messageRefs.current[firstIdx]
+        if (!el) continue
+        const rect = el.getBoundingClientRect()
+        const d = Math.abs(rect.top - containerTop - 40)
+        if (d < closestDist) {
+          closestDist = d
+          closest = t
+        }
+      }
+      setActiveTurnIndex(closest)
     }
-    container.addEventListener('scroll', onScroll, { passive: true })
-    return () => container.removeEventListener('scroll', onScroll)
-  }, [])
+
+    container.addEventListener('scroll', update, { passive: true })
+    update()
+    return () => container.removeEventListener('scroll', update)
+  }, [activeSession?.id, turns, isGenerating])
 
   const scrollToBottom = useCallback(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
     setShowScrollBtn(false)
   }, [])
+
+  // Jump to the first message of the given turn
+  const jumpToTurn = useCallback(
+    (turnIdx) => {
+      const turn = turns[turnIdx]
+      if (!turn) return
+      const firstIdx = turn.user ? turn.user.index : turn.responses[0]?.index
+      if (firstIdx == null) return
+      const el = messageRefs.current[firstIdx]
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    },
+    [turns]
+  )
 
   useEffect(() => {
     const draftText = useAIStore.getState().draftChatInputs?.[activeChatId] || ''
@@ -643,16 +1012,38 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
           --border: rgba(255,255,255,0.06);
           --border-strong: rgba(255,255,255,0.11);
           --text: #e8e8e6;
-          --muted: #737373;
+          --muted: #8c8c8c;
         }
         .chat-root .prose-sm { font-size: 13.5px; }
-        .chat-scrollbar::-webkit-scrollbar { width: 4px; }
-        .chat-scrollbar::-webkit-scrollbar-track { background: transparent; }
-        .chat-scrollbar::-webkit-scrollbar-thumb {
-          background: var(--border-strong);
-          border-radius: 100px;
+
+        /* Native scrollbar — kept default, WebKit thumb pillified. */
+        .chat-scrollbar::-webkit-scrollbar {
+          width: 10px;
+          height: 10px;
         }
-        .chat-scrollbar::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+        .chat-scrollbar::-webkit-scrollbar-thumb {
+          background-color: rgba(0, 0, 0, 0.2);
+          border-radius: 100px;
+          border: 3px solid transparent;
+          background-clip: padding-box;
+        }
+        .dark .chat-scrollbar::-webkit-scrollbar-thumb {
+          background-color: rgba(255, 255, 255, 0.18);
+          background-clip: padding-box;
+        }
+        .chat-scrollbar::-webkit-scrollbar-thumb:hover {
+          background-color: rgba(0, 0, 0, 0.35);
+          background-clip: padding-box;
+        }
+        .dark .chat-scrollbar::-webkit-scrollbar-thumb:hover {
+          background-color: rgba(255, 255, 255, 0.32);
+          background-clip: padding-box;
+        }
+        .chat-scrollbar::-webkit-scrollbar-track,
+        .chat-scrollbar::-webkit-scrollbar-corner {
+          background: transparent;
+        }
+
         @keyframes fadeUp {
           from { opacity: 0; transform: translateY(8px) scale(0.98); }
           to   { opacity: 1; transform: translateY(0) scale(1); }
@@ -673,7 +1064,7 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
               <Tooltip title="New chat" description="Alt+N" position="right">
                 <button
                   onClick={createNewChat}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--surface-1)] hover:bg-[var(--surface-3)] hover:border-[var(--border-strong)] text-[var(--muted)] hover:text-[var(--text)] text-[13px] font-medium transition-all duration-200 group shadow-sm shadow-black/[0.02]"
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--surface-1)] hover:bg-[var(--surface-3)] hover:border-[var(--border-strong)] text-[var(--text)]/75 hover:text-[var(--text)] text-[13px] font-medium transition-all duration-200 group shadow-sm shadow-black/[0.02]"
                 >
                   <Plus
                     size={14}
@@ -686,20 +1077,20 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
 
               <button
                 onClick={handleConsistencyCheckerClick}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl border border-indigo-500/15 bg-indigo-500/[0.04] hover:bg-indigo-500/10 hover:border-indigo-500/25 text-indigo-600 dark:text-indigo-400 text-[13px] font-medium transition-all duration-200 group cursor-pointer shadow-sm shadow-indigo-500/5"
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[var(--text)]/70 hover:text-[var(--text)] hover:bg-[var(--surface-3)] text-[13px] font-medium transition-all duration-200 group cursor-pointer"
               >
-                <Sparkles
+                <ScanSearch
                   size={14}
-                  className="text-indigo-500 group-hover:scale-110 transition-transform"
+                  className="text-indigo-500/80 group-hover:text-indigo-500 transition-colors"
                   strokeWidth={2}
                 />
-                Consistency Checker
+                Consistency check
               </button>
 
               <div className="relative group">
                 <Search
                   size={13}
-                  className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)] group-focus-within:text-[var(--accent)] transition-colors"
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text)]/40 group-focus-within:text-[var(--accent)] transition-colors"
                   strokeWidth={2}
                 />
                 <input
@@ -707,14 +1098,14 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
                   placeholder="Search history…"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2 bg-[var(--surface-1)] border border-[var(--border)] rounded-xl text-[13px] text-[var(--text)] placeholder:text-[var(--muted)]/70 outline-none focus:border-[var(--accent)]/40 focus:ring-2 focus:ring-[var(--accent)]/10 transition-all shadow-sm shadow-black/[0.02]"
+                  className="w-full pl-9 pr-3 py-2 bg-[var(--surface-1)] border border-[var(--border)] rounded-xl text-[13px] text-[var(--text)] placeholder:text-[var(--text)]/35 outline-none focus:border-[var(--accent)]/40 focus:ring-2 focus:ring-[var(--accent)]/10 transition-all shadow-sm shadow-black/[0.02]"
                 />
               </div>
             </div>
 
             <div className="flex items-center gap-2 px-4 pt-4 pb-2">
-              <History size={11} className="text-[var(--muted)]" strokeWidth={2} />
-              <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--muted)]">
+              <History size={11} className="text-[var(--text)]/50" strokeWidth={2} />
+              <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text)]/55">
                 History
               </span>
             </div>
@@ -726,21 +1117,20 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
                   onClick={() => setActiveChat(session.id)}
                   className={`
                     group relative flex items-center gap-2.5 px-3 py-2.5 rounded-xl cursor-pointer transition-all duration-150
-                    ${
-                      activeChatId === session.id
-                        ? 'bg-[var(--surface-1)] border border-[var(--border)] text-[var(--text)] font-medium shadow-sm shadow-black/[0.02]'
-                        : 'hover:bg-[var(--surface-3)]/60 text-[var(--muted)] hover:text-[var(--text)] border border-transparent'
+                    ${activeChatId === session.id
+                      ? 'bg-[var(--surface-1)] border border-[var(--border)] text-[var(--text)] font-medium shadow-sm shadow-black/[0.02]'
+                      : 'hover:bg-[var(--surface-3)]/70 text-[var(--text)]/70 hover:text-[var(--text)] border border-transparent'
                     }
                   `}
                 >
-                  <MessageSquare size={12} className="shrink-0 opacity-40" strokeWidth={2} />
+                  <MessageSquare size={12} className="shrink-0 opacity-60" strokeWidth={2} />
                   <span className="flex-1 text-[13px] truncate">{session.title}</span>
                   <button
                     onClick={(e) => {
                       e.stopPropagation()
                       setDeleteConfirm(session)
                     }}
-                    className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/30 hover:text-red-500 text-[var(--muted)] transition-all duration-150"
+                    className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/30 hover:text-red-500 text-[var(--text)]/50 transition-all duration-150"
                   >
                     <Trash2 size={11} strokeWidth={2} />
                   </button>
@@ -750,10 +1140,10 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
                 <div className="px-3 py-8 text-center">
                   <Search
                     size={20}
-                    className="mx-auto mb-2 text-[var(--muted)]/30"
+                    className="mx-auto mb-2 text-[var(--text)]/25"
                     strokeWidth={1.5}
                   />
-                  <p className="text-[12px] text-[var(--muted)]">No conversations found</p>
+                  <p className="text-[12px] text-[var(--text)]/60">No conversations found</p>
                 </div>
               )}
             </div>
@@ -771,14 +1161,14 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
                       closeTab('ai-chat')
                       openAISidebar()
                     }}
-                    className="p-1.5 rounded-lg text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-2)] transition-all cursor-pointer"
+                    className="p-1.5 rounded-lg text-[var(--text)]/60 hover:text-[var(--text)] hover:bg-[var(--surface-2)] transition-all cursor-pointer"
                   >
                     <PanelRight size={15} strokeWidth={2} />
                   </button>
                 </Tooltip>
 
-                <div className="w-6 h-6 rounded-lg bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center">
-                  <Wand2 size={13} strokeWidth={2} />
+                <div className="w-6 h-6 rounded-lg bg-purple-500/8 text-purple-600 dark:text-purple-400 flex items-center justify-center">
+                  <Feather size={13} strokeWidth={2} />
                 </div>
                 <span className="truncate tracking-tight">{activeSession?.title || 'Muse AI'}</span>
               </div>
@@ -787,14 +1177,17 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
 
           {/* Welcome Banner */}
           <div
-            className={`transition-all duration-500 ease-out overflow-hidden flex flex-col items-center justify-center shrink-0 ${
-              isWelcome
-                ? 'min-h-[40vh] opacity-100 py-8 px-4'
-                : 'h-0 opacity-0 pointer-events-none p-0'
-            }`}
+            className={`transition-all duration-500 ease-out overflow-hidden flex flex-col items-center justify-center shrink-0 ${isWelcome
+              ? 'min-h-[40vh] opacity-100 py-8 px-4'
+              : 'h-0 opacity-0 pointer-events-none p-0'
+              }`}
           >
             <div className="w-14 h-14 rounded-2xl bg-purple-500/8 border border-purple-500/15 flex items-center justify-center mb-5 shadow-lg shadow-purple-500/5 animate-in fade-in zoom-in-50 duration-500">
-              <Wand2 size={24} className="text-purple-600 dark:text-purple-400" strokeWidth={1.5} />
+              <Feather
+                size={22}
+                className="text-purple-600 dark:text-purple-400"
+                strokeWidth={1.6}
+              />
             </div>
             <h2 className="text-base font-semibold mb-2 text-[var(--text)] tracking-tight text-center animate-in fade-in slide-in-from-bottom-2 duration-500 delay-100">
               Meet Muse, your writing companion
@@ -806,27 +1199,39 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
 
           {/* Messages */}
           <div
-            className={`flex-1 relative overflow-hidden transition-all duration-500 ease-out ${
-              isWelcome ? 'max-h-0 opacity-0 pointer-events-none' : 'max-h-full opacity-100'
-            }`}
+            className={`flex-1 relative overflow-hidden transition-all duration-500 ease-out ${isWelcome ? 'max-h-0 opacity-0 pointer-events-none' : 'max-h-full opacity-100'
+              }`}
           >
             <div ref={messagesContainerRef} className="h-full overflow-y-auto chat-scrollbar">
               {!isWelcome && (
                 <div className="max-w-3xl mx-auto px-6 py-8 flex flex-col gap-5">
-                  {activeSession.messages.map((msg, idx) => {
+                  {messages.map((msg, idx) => {
                     if (msg.type === 'consistency_check') {
                       return (
-                        <div key={msg.id || idx} className="msg-enter">
+                        <div
+                          key={msg.id || idx}
+                          ref={(el) => {
+                            messageRefs.current[idx] = el
+                          }}
+                          className="msg-enter"
+                        >
                           <ConsistencyCheckProgress msg={msg} />
                         </div>
                       )
                     }
                     return (
-                      <div key={msg.id || idx} className="msg-enter">
+                      <div
+                        key={msg.id || idx}
+                        ref={(el) => {
+                          messageRefs.current[idx] = el
+                        }}
+                        className="msg-enter"
+                      >
                         <StreamingBubble
                           msg={msg}
-                          isGenerating={isGenerating && idx === activeSession.messages.length - 1}
+                          isGenerating={isGenerating && idx === messages.length - 1}
                           sessionId={activeChatId}
+                          allMessages={messages}
                         />
                       </div>
                     )
@@ -835,6 +1240,15 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
                 </div>
               )}
             </div>
+
+            {/* ── Per-turn navigation rail with hover side card ── */}
+            {!isWelcome && (
+              <MessageNavRail
+                turns={turns}
+                activeTurnIndex={activeTurnIndex}
+                onJump={jumpToTurn}
+              />
+            )}
 
             {showScrollBtn && (
               <button
@@ -849,9 +1263,8 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
 
           {/* Input area */}
           <div
-            className={`p-4 shrink-0 transition-all duration-500 ease-out ${
-              isWelcome ? 'pb-[18vh]' : 'pb-4'
-            }`}
+            className={`p-4 shrink-0 transition-all duration-500 ease-out ${isWelcome ? 'pb-[18vh]' : 'pb-4'
+              }`}
           >
             <div className="max-w-3xl mx-auto">
               <div className="rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-2)] focus-within:border-[var(--accent)]/30 focus-within:ring-4 focus-within:ring-[var(--accent)]/[0.04] focus-within:shadow-lg transition-all duration-200 shadow-sm shadow-black/[0.02] relative overflow-hidden">
@@ -904,17 +1317,45 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
                     >
                       <button
                         onClick={() => setShowPinPopover((v) => !v)}
-                        className={`p-2 rounded-xl transition-all duration-150 cursor-pointer ${
-                          pinnedText
-                            ? 'text-[var(--accent)] bg-[var(--accent)]/8'
-                            : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-3)]'
-                        }`}
+                        className={`p-2 rounded-xl transition-all duration-150 cursor-pointer ${pinnedText
+                          ? 'text-[var(--accent)] bg-[var(--accent)]/8'
+                          : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-3)]'
+                          }`}
                       >
                         <Pin
                           size={15}
                           className={`transition-transform duration-200 ${pinnedText ? 'rotate-45' : ''}`}
                           strokeWidth={2}
                         />
+                      </button>
+                    </Tooltip>
+
+                    <div className="w-px h-4 bg-[var(--border)] mx-1" />
+
+                    <Tooltip
+                      title={isMemoryEnabled ? 'Story Brain Memory: Enabled' : 'Story Brain Memory: Disabled'}
+                      description={
+                        isMemoryEnabled
+                          ? 'Injects manuscript continuity, active plot arcs, and character profiles from master_file.json into chat'
+                          : 'Chat operates without master file manuscript context'
+                      }
+                      position="top"
+                    >
+                      <button
+                        onClick={handleToggleMemory}
+                        className={`relative p-2 rounded-xl transition-all duration-150 cursor-pointer flex items-center justify-center ${isMemoryEnabled
+                          ? 'text-[var(--accent)] bg-[var(--accent)]/10 shadow-xs'
+                          : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-3)] opacity-60'
+                          }`}
+                      >
+                        <Brain
+                          size={15}
+                          className={`transition-transform duration-200 ${isMemoryEnabled ? 'scale-105' : ''}`}
+                          strokeWidth={2}
+                        />
+                        {isMemoryEnabled && (
+                          <span className="absolute top-1 right-1 w-1.5 h-1.5 bg-[var(--accent)] rounded-full animate-pulse" />
+                        )}
                       </button>
                     </Tooltip>
 
@@ -927,7 +1368,7 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
                       return resolvedId ? (
                         <div
                           title={`AI is in ${modeInfo?.label ?? resolvedId} mode`}
-                          className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-[var(--muted)] select-none cursor-default bg-[var(--surface-1)] border border-[var(--border)]"
+                          className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium text-[var(--muted)] select-none cursor-default"
                         >
                           {Icon && (
                             <Icon size={11} className="text-[var(--accent)]" strokeWidth={2} />
@@ -944,10 +1385,9 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
                       disabled={!hasText || isGenerating}
                       className={`
                         w-8 h-8 rounded-xl flex items-center justify-center transition-all duration-150
-                        ${
-                          hasText && !isGenerating
-                            ? 'bg-[var(--text)] text-[var(--surface-1)] hover:opacity-90 active:scale-95 cursor-pointer shadow-lg shadow-black/10'
-                            : 'bg-[var(--surface-3)] text-[var(--muted)] cursor-not-allowed'
+                        ${hasText && !isGenerating
+                          ? 'bg-[var(--text)] text-[var(--surface-1)] hover:opacity-90 active:scale-95 cursor-pointer shadow-lg shadow-black/10'
+                          : 'bg-[var(--surface-3)] text-[var(--muted)] cursor-not-allowed'
                         }
                       `}
                     >
@@ -957,18 +1397,12 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
                 </div>
               </div>
 
-              <div className="flex items-center justify-center gap-6 mt-3 text-[11px] text-[var(--muted)]/70">
+              <div className="flex items-center justify-center mt-3 text-[11px] text-[var(--muted)]/60">
                 <span className="flex items-center gap-1.5">
-                  <MessageCircle size={10} strokeWidth={2} /> History on
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <Sparkles size={10} strokeWidth={2} /> Full context
-                </span>
-                <span className="flex items-center gap-1">
                   <span className="px-1 py-0.5 rounded bg-[var(--surface-2)] border border-[var(--border)] text-[9px] font-mono">
                     ⇧
-                  </span>{' '}
-                  Enter for new line
+                  </span>
+                  <span>Enter for new line</span>
                 </span>
               </div>
 
@@ -1182,7 +1616,7 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
           <div className="fixed inset-0 z-[200] flex items-center justify-center p-6 bg-black/30 backdrop-blur-[6px] animate-in fade-in duration-150">
             <div className="w-full max-w-sm bg-[var(--surface-1)] border border-[var(--border-strong)] rounded-2xl p-6 shadow-2xl space-y-4 animate-in zoom-in-95 duration-200">
               <div className="w-10 h-10 rounded-xl bg-indigo-500/10 text-indigo-500 flex items-center justify-center mb-1">
-                <Sparkles size={18} strokeWidth={1.8} />
+                <ScanSearch size={18} strokeWidth={1.8} />
               </div>
               <h3 className="text-[15px] font-semibold text-[var(--text)] tracking-tight">
                 New Chat Required
@@ -1226,7 +1660,7 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
               <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--border)] bg-[var(--surface-2)]/50">
                 <div className="flex items-center gap-2.5">
                   <div className="w-7 h-7 rounded-lg bg-indigo-500/10 flex items-center justify-center text-indigo-500">
-                    <Sparkles size={13} strokeWidth={2.5} />
+                    <ScanSearch size={13} strokeWidth={2.5} />
                   </div>
                   <span className="text-[13px] font-semibold text-[var(--text)]">
                     Select Chapters to Check
@@ -1257,11 +1691,10 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
                         key={file.id}
                         className={`
                         flex items-center gap-3 px-4 py-3 rounded-xl cursor-pointer transition-all border
-                        ${
-                          checked
+                        ${checked
                             ? 'bg-indigo-500/[0.04] border-indigo-500/20'
                             : 'bg-[var(--surface-2)]/30 border-[var(--border)] hover:bg-[var(--surface-3)]/50 hover:border-[var(--border-strong)]'
-                        }
+                          }
                         active:scale-[0.99]
                       `}
                       >
@@ -1280,11 +1713,10 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
                           <div
                             className={`
                             w-5 h-5 rounded-md border-2 transition-all duration-150 flex items-center justify-center
-                            ${
-                              checked
+                            ${checked
                                 ? 'bg-indigo-500 border-indigo-500'
                                 : 'border-[var(--border-strong)] peer-hover:border-indigo-400/50'
-                            }
+                              }
                           `}
                           >
                             {checked && (

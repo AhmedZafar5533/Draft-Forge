@@ -5,6 +5,96 @@ class SupabaseAuthService {
     this.store = null
     this.session = null // { access_token, refresh_token, user }
     this.apiUrl = process.env.VITE_API_URL || 'http://localhost:3001/api'
+    this.refreshInterval = null
+  }
+
+  /**
+   * Check if JWT token is expired or expiring within marginSeconds (default 5 min)
+   */
+  isTokenExpired(token, marginSeconds = 300) {
+    if (!token) return true
+    try {
+      const parts = token.split('.')
+      if (parts.length < 2) return true
+      const base64Url = parts[1]
+      const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/')
+      const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=')
+      const payload = JSON.parse(Buffer.from(padded, 'base64').toString('utf8'))
+      if (!payload.exp) return false
+      const now = Math.floor(Date.now() / 1000)
+      return payload.exp - now < marginSeconds
+    } catch (err) {
+      return true
+    }
+  }
+
+  /**
+   * Refreshes access token using refresh_token against backend /api/auth/refresh
+   */
+  async refreshSession() {
+    if (!this.session || !this.session.refresh_token) {
+      console.warn('[SupabaseAuthService] Cannot refresh session — no refresh token available')
+      return { success: false, error: 'No refresh token available' }
+    }
+
+    try {
+      console.log('[SupabaseAuthService] Attempting session refresh with backend...')
+      const response = await fetch(`${this.apiUrl}/auth/refresh`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Client-Secret': process.env.VITE_APP_SECRET || ''
+        },
+        body: JSON.stringify({ refresh_token: this.session.refresh_token })
+      })
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}))
+        console.error('[SupabaseAuthService] Refresh request failed:', response.status, errorData)
+        if (response.status === 401 || response.status === 400) {
+          await this.logout()
+        }
+        return { success: false, error: errorData.error || 'Refresh failed' }
+      }
+
+      const data = await response.json()
+      const sessionObj = data.session || (data.access_token ? data : null)
+      if (sessionObj && sessionObj.access_token) {
+        const updatedSession = {
+          ...(this.session || {}),
+          ...sessionObj,
+          access_token: sessionObj.access_token,
+          refresh_token: sessionObj.refresh_token || this.session?.refresh_token,
+          user: (sessionObj.user && sessionObj.user.id) ? sessionObj.user : (this.session ? this.session.user : {})
+        }
+        await this.saveSession(updatedSession)
+        console.log('[SupabaseAuthService] Session refreshed successfully!')
+        return { success: true, profile: updatedSession.user, token: updatedSession.access_token }
+      } else {
+        throw new Error('Refresh response missing access_token')
+      }
+    } catch (err) {
+      console.error('[SupabaseAuthService] Session refresh error:', err)
+      return { success: false, error: err.message }
+    }
+  }
+
+  /**
+   * Ensures the active session has a valid, non-expired access token.
+   * Auto-refreshes if token is expiring within 5 minutes.
+   */
+  async ensureValidToken() {
+    if (!this.session) return null
+    if (this.isTokenExpired(this.session.access_token)) {
+      if (this.session.refresh_token) {
+        console.log('[SupabaseAuthService] Access token expired or expiring soon; auto-refreshing...')
+        const res = await this.refreshSession()
+        if (res.success) {
+          return res.token
+        }
+      }
+    }
+    return this.session ? this.session.access_token : null
   }
 
   /**
@@ -20,6 +110,22 @@ class SupabaseAuthService {
       })
 
       await this.loadSession()
+
+      if (this.session && this.session.refresh_token) {
+        await this.ensureValidToken()
+      }
+
+      // Periodic background refresh every 20 minutes (access tokens last 1 hour)
+      if (this.refreshInterval) clearInterval(this.refreshInterval)
+      this.refreshInterval = setInterval(() => {
+        if (this.session && this.session.refresh_token) {
+          console.log('[SupabaseAuthService] Executing 20-min periodic token refresh...')
+          this.ensureValidToken().catch((err) =>
+            console.error('[SupabaseAuthService] Periodic token refresh error:', err)
+          )
+        }
+      }, 20 * 60 * 1000)
+
       console.log('[SupabaseAuthService] Initialized. Authenticated:', this.isAuthenticated)
     } catch (err) {
       console.error('[SupabaseAuthService] Initialization failed:', err)
@@ -131,6 +237,10 @@ class SupabaseAuthService {
    * Clears the active session and logs out locally.
    */
   async logout() {
+    if (this.refreshInterval) {
+      clearInterval(this.refreshInterval)
+      this.refreshInterval = null
+    }
     this.session = null
     if (this.store) {
       this.store.clear()

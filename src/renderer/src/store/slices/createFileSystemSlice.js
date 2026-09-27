@@ -52,15 +52,7 @@ export const createFileSystemSlice = (set, get) => ({
   // Load items from project manifest
   loadItemsFromManifest: (manifest) =>
     set((state) => {
-      // console.log('[Slice] loadItemsFromManifest called with tree keys:', Object.keys(manifest?.tree || {}).length)
-      if (manifest?.tree) {
-        Object.values(manifest.tree)
-          .filter((i) => i.type === 'note')
-          .forEach((n) => {
-            // console.log(`[Slice] Loaded note ${n.name} (${n.id}) priority: ${n.priority}`)
-          })
-      }
-      const newItems = mergeManifest(state.items, manifest?.tree || {})
+      const newItems = manifest?.tree || {}
       // Preserve selection and tabs if they still exist in the new tree
       const newSelectedId =
         newItems[state.selectedItemId] || state.selectedItemId === 'ai-chat'
@@ -78,10 +70,6 @@ export const createFileSystemSlice = (set, get) => ({
         const childNotes = newItems[newActiveTab].children.filter(
           (childId) => newItems[childId] && newItems[childId].type === 'note'
         )
-        // If we found notes for this file, show them!
-        // Strategy: If the persistence had NO notes, or strictly following context -> use childNotes
-        // User request: "corresponding records should display automatically even when you reload"
-        // This implies strict sync.
         if (childNotes.length > 0) {
           newOpenNotes = childNotes
         }
@@ -103,6 +91,8 @@ export const createFileSystemSlice = (set, get) => ({
       selectedItemId: null,
       openTabs: [],
       activeTabId: null,
+      openNotes: [],
+      documentContents: {},
       expandedFolders: { root: true }
     }),
 
@@ -151,6 +141,22 @@ export const createFileSystemSlice = (set, get) => ({
       console.error('Failed to save content:', error)
       get().addNotification('error', `Failed to save content: ${error.message}`)
     }
+  },
+
+  // Update item content in memory ONLY (no IPC disk write, used during load/hydration)
+  setItemContentInMemory: (id, content) => {
+    set((state) => ({
+      documentContents: {
+        ...state.documentContents,
+        [id]: content
+      },
+      items: state.items[id]
+        ? {
+            ...state.items,
+            [id]: { ...state.items[id], content }
+          }
+        : state.items
+    }))
   },
 
   // Add item with IPC persistence

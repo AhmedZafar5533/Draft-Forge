@@ -523,6 +523,42 @@ class AuthController {
   }
 
   /**
+   * Refreshes an active session using a refresh_token (30-day window).
+   */
+  async handleRefresh(req, res) {
+    try {
+      const { refresh_token } = req.body
+      if (!refresh_token) {
+        return res.status(400).json({ error: 'refresh_token is required' })
+      }
+
+      const { data, error } = await supabase.auth.refreshSession({ refresh_token })
+      if (error || !data.session) {
+        console.error('[AuthController] Refresh session error:', error)
+        return res.status(401).json({ error: 'Invalid or expired refresh token' })
+      }
+
+      if (data.session.user) {
+        syncUserToMongo(data.session.user).catch((e) => console.error('[MongoSync] Refresh sync failed:', e.message))
+      }
+
+      return res.json({
+        session: {
+          access_token: data.session.access_token,
+          refresh_token: data.session.refresh_token,
+          user: data.session.user
+        },
+        access_token: data.session.access_token,
+        refresh_token: data.session.refresh_token,
+        user: data.session.user
+      })
+    } catch (err) {
+      console.error('[AuthController] Exception in handleRefresh:', err)
+      return res.status(500).json({ error: err.message })
+    }
+  }
+
+  /**
    * Helper to format redirection parameters.
    */
   buildSuccessUrl(backendUrl, session) {

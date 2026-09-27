@@ -43,19 +43,6 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
     }
   }, [contentTitle, fileId])
 
-  // Auto-focus Title on mount if simple/untitled
-  React.useEffect(() => {
-    const timer = setTimeout(() => {
-      const currentItem = useStore.getState().items[fileId]
-      const currentTitle = currentItem?.content?.title
-
-      if (!currentTitle && titleRef.current) {
-        titleRef.current.focus()
-      }
-    }, 100)
-    return () => clearTimeout(timer)
-  }, [fileId])
-
   const handleTitleChange = (e) => {
     const val = e.target.value
     e.target.style.height = 'auto'
@@ -69,14 +56,16 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
       const currentContent =
         useStore.getState().documentContents?.[fileId] ||
         useStore.getState().items[fileId]?.content
-      if (typeof currentContent === 'string') return
+      if (typeof currentContent === 'string' || !currentContent) return
 
-      const safeContent = currentContent || { type: 'doc', content: [] }
-      updateItemContent(fileId, { ...safeContent, title: val })
+      updateItemContent(fileId, { ...currentContent, title: val })
     }, 500)
   }
 
   const handleTitleBlur = () => {
+    // Only proceed if the user actually edited the title
+    if (!isDirty.current) return
+
     let finalTitle = title.trim()
     if (!finalTitle) {
       finalTitle = itemName || 'Untitled'
@@ -87,8 +76,13 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
       useStore.getState().items[fileId]?.content
     if (typeof currentContent === 'string') return
 
-    const safeContent = currentContent || { type: 'doc', content: [] }
-    updateItemContent(fileId, { ...safeContent, title: finalTitle })
+    // CRITICAL: Never overwrite with an empty doc if file content hasn't loaded yet!
+    if (!currentContent) {
+      return
+    }
+
+    updateItemContent(fileId, { ...currentContent, title: finalTitle })
+    isDirty.current = false
   }
 
   const handleTitleKeyDown = (e) => {

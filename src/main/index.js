@@ -18,7 +18,8 @@ import {
   deleteChatSession,
   saveSnapshot,
   getSnapshots,
-  runRawQuery
+  runRawQuery,
+  saveDatabaseSync
 } from './services/database.js'
 import * as fileManager from './services/fileManager.js'
 import { startWatcher, stopWatcher } from './services/watcherService.js'
@@ -33,18 +34,37 @@ import { saveSessionState, getSessionState } from './sessionStore.js'
 import { recordDailyStats, incrementSessionCount, getWritingStats } from './writingStatsStore.js'
 import { processChapterMentions } from './services/characterExtractor.js'
 
+// Store current project path in memory
+let currentProjectPath = null
+let currentManifest = null
+
+const emergencyFlushAll = () => {
+  try {
+    console.log('[Main] Emergency crash flush triggered...')
+    saveDatabaseSync()
+    if (currentProjectPath && currentManifest) {
+      fileManager.saveProject(currentProjectPath, currentManifest)
+    }
+  } catch (e) {
+    console.error('[Main] Emergency flush failed:', e)
+  }
+}
+
 // Electron Main Process Error Guardrails
 process.on('uncaughtException', (err) => {
   console.error('[Main Process Uncaught Exception]:', err.stack || err)
+  emergencyFlushAll()
 })
 
 process.on('unhandledRejection', (reason, promise) => {
   console.error('[Main Process Unhandled Rejection]: at:', promise, 'reason:', reason)
+  emergencyFlushAll()
 })
 
-// Store current project path in memory
-let currentProjectPath = null
-let currentManifest = null
+app.on('before-quit', () => {
+  console.log('[Main] App before-quit: flushing all pending database and session changes...')
+  emergencyFlushAll()
+})
 
 // SINGLE INSTANCE LOCK
 console.log('[Main] Requesting single instance lock...')
@@ -179,8 +199,8 @@ function createWindow() {
     height: 670,
     show: false,
     autoHideMenuBar: true,
-    frame: !isWindows,
-    titleBarStyle: isWindows ? 'hidden' : 'default',
+    frame: false,
+    titleBarStyle: 'hidden',
     // On Windows this reserves our 32px title bar area and makes the overlay transparent
     // so our React component's background/border colours show through unobstructed.
     titleBarOverlay: isWindows
@@ -197,6 +217,19 @@ function createWindow() {
   // Forward renderer console logs to main process terminal
   mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
     console.log(`[Renderer] ${message}`)
+  })
+
+  mainWindow.webContents.on('render-process-gone', (event, details) => {
+    console.error('[Main] Renderer process gone (crashed):', details)
+    emergencyFlushAll()
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.reload()
+    }
+  })
+
+  mainWindow.webContents.on('unresponsive', () => {
+    console.warn('[Main] Window unresponsive: triggering emergency flush...')
+    emergencyFlushAll()
   })
 
   // Emit maximize event
@@ -359,12 +392,12 @@ function registerIPCHandlers() {
   safeHandle('project:create', async (event, { path, name }) => {
     const result = fileManager.createProject(path, name)
     if (result.success) {
-      currentProjectPath = path
+      currentProjectPath = result.path
       currentManifest = result.manifest
-      addRecentProject(name, path)
-      startWatcher(path, onWatcherUpdate)
+      addRecentProject(result.manifest.name, result.path)
+      startWatcher(result.path, onWatcherUpdate)
       await loadCustomWords() // Load custom dictionary for this project
-      SyncManager.setCurrentProject(path)
+      SyncManager.setCurrentProject(result.path)
     }
     return result
   })
@@ -420,12 +453,14 @@ function registerIPCHandlers() {
 
   // Show save folder dialog (for new project)
   safeHandle('dialog:showSaveFolder', async (event, { defaultName }) => {
-    const result = await dialog.showSaveDialog({
-      title: 'Create New Project',
-      defaultPath: defaultName || 'My Project',
-      properties: ['createDirectory']
+    const result = await dialog.showOpenDialog({
+      title: `Select Location for Project "${defaultName || 'My Project'}"`,
+      buttonLabel: 'Select Folder',
+      properties: ['openDirectory', 'createDirectory']
     })
-    return result.canceled ? null : result.filePath
+    return result.canceled || !result.filePaths || result.filePaths.length === 0
+      ? null
+      : result.filePaths[0]
   })
 
   // Remove from recent projects

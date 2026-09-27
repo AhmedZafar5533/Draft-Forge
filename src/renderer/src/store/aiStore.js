@@ -16,7 +16,76 @@ const getAuthHeaders = (extraHeaders = {}) => {
   return headers
 }
 
+const handle401Response = async () => {
+  if (window.api?.auth?.refreshSession) {
+    const res = await window.api.auth.refreshSession()
+    if (res && res.success && res.token) {
+      useStore.getState().setToken(res.token)
+      return true
+    }
+  }
+  if (window.api?.auth?.logout) {
+    window.api.auth.logout()
+  }
+  return false
+}
+
 let saveTimeout = null
+
+function cleanTopicTitle(text) {
+  if (!text || typeof text !== 'string') return 'New Conversation'
+  let cleaned = text.trim()
+    .replace(/```[\s\S]*?```/g, '')
+    .replace(/<[^>]*>/g, '')
+    .replace(/^#+\s*/gm, '')
+    .replace(/[*_~`>]/g, '')
+    .trim()
+
+  const firstLine = cleaned.split('\n').map((l) => l.trim()).filter(Boolean)[0] || ''
+  if (!firstLine) return 'New Conversation'
+
+  let result = firstLine.replace(/^(hey|hi|hello|dear ai|muse|so|okay|ok)\b[\s,!]*/i, '').trim()
+  const fillerRegex = /^(can you|could you|would you|please|kindly|i want to|i'd like to|i would like to|let's|help me|tell me about|give me|write a|write|create a|create|generate a|generate|draft a|draft|critique my|critique|check my|check|review my|review|analyze my|analyze|how to|how do i|what is a|what is|what are|which one of them|which one of|why is|why does|why did|reason for|cause of|can we|can i)\s+/i
+
+  let prev = ''
+  while (result !== prev) {
+    prev = result
+    result = result.replace(fillerRegex, '').trim()
+  }
+
+  result = result.replace(/^[^a-zA-Z0-9]+/, '').replace(/[^a-zA-Z0-9]+$/, '')
+  const stopWords = new Set(['a', 'an', 'the', 'in', 'on', 'at', 'of', 'to', 'for', 'with', 'by', 'about', 'and', 'or', 'is', 'are', 'was', 'were', 'my', 'your', 'his', 'her', 'their', 'our', 'this', 'that', 'as', 'from', 'it', 'could', 'be'])
+
+  let words = result.split(/\s+/).filter(Boolean)
+  while (words.length > 1 && stopWords.has(words[0].toLowerCase())) {
+    words.shift()
+  }
+
+  if (!words.length) {
+    words = firstLine.replace(/[^a-zA-Z0-9\s]/g, '').split(/\s+/).filter(Boolean)
+  }
+  if (!words.length) return 'New Conversation'
+
+  let titleWords = words.slice(0, 5)
+  while (titleWords.length > 1 && stopWords.has(titleWords[titleWords.length - 1].toLowerCase())) {
+    titleWords.pop()
+  }
+
+  let title = titleWords
+    .map((w) => {
+      const cleanWord = w.replace(/[^a-zA-Z0-9'\-]/g, '')
+      if (!cleanWord) return ''
+      return cleanWord.charAt(0).toUpperCase() + cleanWord.slice(1)
+    })
+    .filter(Boolean)
+    .join(' ')
+
+  if (title.length > 45) {
+    title = title.slice(0, 42).trim() + '...'
+  }
+
+  return title || 'New Conversation'
+}
 
 export const useAIStore = create((set, get) => ({
   // ── Chatbot State ───────────────────────────────────────────────────────────
@@ -76,9 +145,9 @@ export const useAIStore = create((set, get) => ({
     ]
 
     let newTitle = session.title
-    if (session.title === 'New Conversation') {
+    if (session.title === 'New Conversation' || session.title === 'New Chat') {
       if (message.role === 'user' && typeof message.content === 'string') {
-        newTitle = message.content.slice(0, 30) + (message.content.length > 30 ? '...' : '')
+        newTitle = cleanTopicTitle(message.content)
       } else if (message.type === 'consistency_check') {
         const chapterNames = message.chapters?.map((c) => c.name).join(', ') || ''
         const baseTitle = `Consistency: ${chapterNames}`
@@ -183,7 +252,9 @@ export const useAIStore = create((set, get) => ({
       turnCount: 0,
       lastActiveAt: 0,
       // New sessions have no history — not a returning session
-      isReturningSession: false
+      isReturningSession: false,
+      // Project Story Brain Memory toggle (default: true)
+      isMemoryEnabled: true
     }
 
     set((state) => ({
@@ -237,6 +308,7 @@ export const useAIStore = create((set, get) => ({
             messageHistory: [],
             turnCount: 0,
             lastActiveAt: 0,
+            isMemoryEnabled: s.isMemoryEnabled !== false,
             ...s,
             isReturningSession
           }
@@ -250,6 +322,18 @@ export const useAIStore = create((set, get) => ({
   },
 
   // ── Memory Actions ──────────────────────────────────────────────────────────
+
+  toggleMemory: (sessionId) => {
+    set((state) => {
+      const session = state.chatSessions[sessionId]
+      if (!session) return state
+      const currentVal = session.isMemoryEnabled !== false
+      const updatedSession = { ...session, isMemoryEnabled: !currentVal }
+      return {
+        chatSessions: { ...state.chatSessions, [sessionId]: updatedSession }
+      }
+    })
+  },
 
   setPinnedContext: (sessionId, text) => {
     const session = get().chatSessions[sessionId]
@@ -269,9 +353,7 @@ export const useAIStore = create((set, get) => ({
         const { bible, changeLog } = await response.json()
         set({ storyBible: bible, storyBibleChangeLog: changeLog || [] })
       } else if (response.status === 401) {
-        if (window.api?.auth?.logout) {
-          window.api.auth.logout()
-        }
+        await handle401Response()
       }
     } catch (err) {
       console.error('[aiStore] fetchStoryBible error:', err)
@@ -297,9 +379,7 @@ export const useAIStore = create((set, get) => ({
         useStore.getState().addNotification('success', 'Story Bible saved successfully')
         return true
       } else if (response.status === 401) {
-        if (window.api?.auth?.logout) {
-          window.api.auth.logout()
-        }
+        await handle401Response()
         return false
       }
     } catch (err) {
@@ -332,9 +412,7 @@ export const useAIStore = create((set, get) => ({
       })
 
       if (response.status === 401) {
-        if (window.api?.auth?.logout) {
-          window.api.auth.logout()
-        }
+        await handle401Response()
         return
       }
 
@@ -439,15 +517,14 @@ export const useAIStore = create((set, get) => ({
           latestSnapshot,
           pinnedContext: freshSession.pinnedContext || '',
           sessionMemory: freshSession.sessionMemory || {},
+          includeProjectMemory: freshSession.isMemoryEnabled !== false,
           stream: true
         })
       })
 
       if (!response.ok) {
         if (response.status === 401) {
-          if (window.api?.auth?.logout) {
-            window.api.auth.logout()
-          }
+          await handle401Response()
           throw new Error(
             'Authentication required. Please connect your account or sign in to use the AI Assistant.'
           )
@@ -473,114 +550,125 @@ export const useAIStore = create((set, get) => ({
       let receivedFinalUserContent = null
       let receivedResolvedMode = null
 
+      let sseBuffer = ''
+
+      const processSseLine = (line) => {
+        if (!line.startsWith('data: ')) return
+        const data = line.slice(6).trim()
+        if (data === '[DONE]') return
+
+        try {
+          const parsed = JSON.parse(data)
+          const {
+            content,
+            reasoning,
+            status,
+            error,
+            type,
+            topic,
+            resolvedMode: metaResolvedMode,
+            diff,
+            extractedIdea,
+            contradictions,
+            resumeContext,
+            finalUserContent
+          } = parsed
+
+          // Status updates
+          if (status && status !== 'done') set({ activeStatus: status })
+          if (error) console.error('[aiStore] Server stream error:', error)
+
+          // Resume context
+          if (type === 'resume_context' && resumeContext) {
+            console.log('[aiStore] Received resume context from server')
+            receivedResumeContext = resumeContext
+          }
+
+          // Streaming reasoning token
+          if (reasoning) {
+            fullReasoning += reasoning
+            updateChatMessage(assistantMsgId, fullContent, sessionId, true, fullReasoning)
+          }
+
+          // Streaming content token
+          if (content) {
+            fullContent += content
+            window.dispatchEvent(
+              new CustomEvent('ai-stream-token', {
+                detail: { sessionId, chunk: content }
+              })
+            )
+            updateChatMessage(assistantMsgId, fullContent, sessionId, true, fullReasoning)
+          }
+
+          // Commit detected — show modal
+          if (type === 'commit_detected' && diff) {
+            console.log('[aiStore] Commit detected:', extractedIdea)
+            set({ pendingBibleDiff: { extractedIdea, diff } })
+          }
+
+          // Metadata packet (topic + contradictions + finalUserContent)
+          if (type === 'metadata') {
+            console.log(`[aiStore] Metadata — topic: ${topic}`)
+
+            // Capture the server-compiled user message for accurate history
+            if (finalUserContent) {
+              receivedFinalUserContent = finalUserContent
+            }
+
+            // Capture the mode the AI actually resolved to
+            if (metaResolvedMode) {
+              receivedResolvedMode = metaResolvedMode
+            }
+
+            const currentSession = get().chatSessions[sessionId]
+            if (currentSession && topic) {
+              const updatedSession = {
+                ...currentSession,
+                title: topic || currentSession.title
+              }
+              set((state) => ({
+                chatSessions: { ...state.chatSessions, [sessionId]: updatedSession }
+              }))
+              if (window.api?.chat) {
+                window.api.chat
+                  .saveSession(updatedSession)
+                  .catch((err) => console.error('[aiStore] Metadata persistence error:', err))
+              }
+            }
+
+            // Surface contradictions as dismissable warnings
+            if (contradictions?.length) {
+              const newWarnings = contradictions.map((text) => ({
+                id: `${Date.now()}-${Math.random()}`,
+                text,
+                sessionId
+              }))
+              set((state) => ({
+                contradictionWarnings: [...state.contradictionWarnings, ...newWarnings]
+              }))
+            }
+          }
+        } catch {
+          // Ignore partial/malformed JSON during streaming
+        }
+      }
+
       while (true) {
         const { done, value } = await reader.read()
         if (done) break
 
-        const chunk = decoder.decode(value)
-        const lines = chunk.split('\n')
+        sseBuffer += decoder.decode(value, { stream: true })
+        const lines = sseBuffer.split('\n')
+        sseBuffer = lines.pop() || ''
 
         for (const line of lines) {
-          if (!line.startsWith('data: ')) continue
-          const data = line.slice(6).trim()
-          if (data === '[DONE]') break
-
-          try {
-            const parsed = JSON.parse(data)
-            const {
-              content,
-              reasoning,
-              status,
-              error,
-              type,
-              topic,
-              resolvedMode: metaResolvedMode,
-              diff,
-              extractedIdea,
-              contradictions,
-              resumeContext,
-              finalUserContent
-            } = parsed
-
-            // Status updates
-            if (status && status !== 'done') set({ activeStatus: status })
-            if (error) console.error('[aiStore] Server stream error:', error)
-
-            // Resume context
-            if (type === 'resume_context' && resumeContext) {
-              console.log('[aiStore] Received resume context from server')
-              receivedResumeContext = resumeContext
-            }
-
-            // Streaming reasoning token
-            if (reasoning) {
-              fullReasoning += reasoning
-              updateChatMessage(assistantMsgId, fullContent, sessionId, true, fullReasoning)
-            }
-
-            // Streaming content token
-            if (content) {
-              fullContent += content
-              window.dispatchEvent(
-                new CustomEvent('ai-stream-token', {
-                  detail: { sessionId, chunk: content }
-                })
-              )
-              updateChatMessage(assistantMsgId, fullContent, sessionId, true, fullReasoning)
-            }
-
-            // Commit detected — show modal
-            if (type === 'commit_detected' && diff) {
-              console.log('[aiStore] Commit detected:', extractedIdea)
-              set({ pendingBibleDiff: { extractedIdea, diff } })
-            }
-
-            // Metadata packet (topic + contradictions + finalUserContent)
-            if (type === 'metadata') {
-              console.log(`[aiStore] Metadata — topic: ${topic}`)
-
-              // Capture the server-compiled user message for accurate history
-              if (finalUserContent) {
-                receivedFinalUserContent = finalUserContent
-              }
-
-              // Capture the mode the AI actually resolved to
-              if (metaResolvedMode) {
-                receivedResolvedMode = metaResolvedMode
-              }
-
-              const currentSession = get().chatSessions[sessionId]
-              if (currentSession && topic) {
-                const updatedSession = {
-                  ...currentSession,
-                  title: topic || currentSession.title
-                }
-                set((state) => ({
-                  chatSessions: { ...state.chatSessions, [sessionId]: updatedSession }
-                }))
-                if (window.api?.chat) {
-                  window.api.chat
-                    .saveSession(updatedSession)
-                    .catch((err) => console.error('[aiStore] Metadata persistence error:', err))
-                }
-              }
-
-              // Surface contradictions as dismissable warnings
-              if (contradictions?.length) {
-                const newWarnings = contradictions.map((text) => ({
-                  id: `${Date.now()}-${Math.random()}`,
-                  text,
-                  sessionId
-                }))
-                set((state) => ({
-                  contradictionWarnings: [...state.contradictionWarnings, ...newWarnings]
-                }))
-              }
-            }
-          } catch {
-            // Ignore partial/malformed JSON during streaming
-          }
+          processSseLine(line)
         }
+      }
+
+      if (sseBuffer.trim()) {
+        processSseLine(sseBuffer.trim())
       }
 
       window.dispatchEvent(
@@ -734,9 +822,7 @@ export const useAIStore = create((set, get) => ({
 
       if (!response.ok) {
         if (response.status === 401) {
-          if (window.api?.auth?.logout) {
-            window.api.auth.logout()
-          }
+          await handle401Response()
         }
         throw new Error(`Failed to generate snapshot: ${response.statusText}`)
       }

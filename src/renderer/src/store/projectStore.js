@@ -70,6 +70,9 @@ export const useProjectStore = create(
           const result = await window.api.project.create(folderPath, name)
 
           if (result.success) {
+            // Reset old UI file system slice state
+            useStore.getState().clearItems()
+
             set({
               currentProject: {
                 name: result.manifest.name,
@@ -79,6 +82,9 @@ export const useProjectStore = create(
               isProjectLoaded: true,
               isLoading: false
             })
+
+            // Explicitly hydrate items into UI state from manifest
+            useStore.getState().loadItemsFromManifest(result.manifest)
 
             // Refresh recent projects
             get().loadRecentProjects()
@@ -107,6 +113,9 @@ export const useProjectStore = create(
           const result = await window.api.project.open(path)
 
           if (result.success) {
+            // Reset old UI file system slice state
+            useStore.getState().clearItems()
+
             set({
               currentProject: {
                 name: result.manifest.name,
@@ -116,6 +125,9 @@ export const useProjectStore = create(
               isProjectLoaded: true,
               isLoading: false
             })
+
+            // Explicitly hydrate items into UI state from manifest
+            useStore.getState().loadItemsFromManifest(result.manifest)
 
             // Refresh recent projects
             get().loadRecentProjects()
@@ -168,6 +180,7 @@ export const useProjectStore = create(
           if (isElectron()) {
             await window.api.project.close()
           }
+          useStore.getState().clearItems()
           set({
             currentProject: null,
             isProjectLoaded: false

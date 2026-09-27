@@ -165,52 +165,52 @@ const WORD_ACRONYMS = {
   XRAY: 'vowel' // "ecks-ray" → vowel
 }
 
-function startsWithVowelSound(word) {
-  if (!word) return false
+// function startsWithVowelSound(word) {
+//   if (!word) return false
 
-  const upper = word.toUpperCase()
-  const clean = upper.replace(/^[^A-Z]+/, '') // Remove leading non-letters
-  if (!clean) return false
+//   const upper = word.toUpperCase()
+//   const clean = upper.replace(/^[^A-Z]+/, '') // Remove leading non-letters
+//   if (!clean) return false
 
-  // Check word-acronym overrides first
-  if (WORD_ACRONYMS.hasOwnProperty(clean)) {
-    return WORD_ACRONYMS[clean] === 'vowel'
-  }
+//   // Check word-acronym overrides first
+//   if (WORD_ACRONYMS.hasOwnProperty(clean)) {
+//     return WORD_ACRONYMS[clean] === 'vowel'
+//   }
 
-  // If all-caps and short (likely letter-by-letter acronym), use phonetic letter sounds
-  const isAllCaps = word === word.toUpperCase()
-  const isShort = clean.length <= 5
-  const isAllLetters = /^[A-Z]+$/.test(clean)
+//   // If all-caps and short (likely letter-by-letter acronym), use phonetic letter sounds
+//   const isAllCaps = word === word.toUpperCase()
+//   const isShort = clean.length <= 5
+//   const isAllLetters = /^[A-Z]+$/.test(clean)
 
-  if (isAllCaps && isShort && isAllLetters) {
-    return VOWEL_SOUND_LETTERS.has(clean[0])
-  }
+//   if (isAllCaps && isShort && isAllLetters) {
+//     return VOWEL_SOUND_LETTERS.has(clean[0])
+//   }
 
-  // Handle x-ray, x-axis, etc. (x pronounced as "ecks")
-  if (clean[0] === 'X') {
-    return true
-  }
+//   // Handle x-ray, x-axis, etc. (x pronounced as "ecks")
+//   if (clean[0] === 'X') {
+//     return true
+//   }
 
-  // For regular words, check specific patterns
-  const lowerWord = word.toLowerCase()
+//   // For regular words, check specific patterns
+//   const lowerWord = word.toLowerCase()
 
-  // Words starting with silent 'h' - these need 'an'
-  const silentHWords =
-    /^(heir|heiress|heirs|honest|honestly|honor|honour|honorable|honourable|honors|honours|hour|hours|hourly|herb|herbs|herbal|homage)$/i
-  if (silentHWords.test(word)) {
-    return true
-  }
+//   // Words starting with silent 'h' - these need 'an'
+//   const silentHWords =
+//     /^(heir|heiress|heirs|honest|honestly|honor|honour|honorable|honourable|honors|honours|hour|hours|hourly|herb|herbs|herbal|homage)$/i
+//   if (silentHWords.test(word)) {
+//     return true
+//   }
 
-  // Words starting with vowel letter but consonant sound ('u' as "yoo", 'eu' as "yoo", 'o' as "w")
-  const consonantSoundWords =
-    /^(uni\w*|use[drs]?|usual\w*|usurp\w*|usuri\w*|unique|utility|utensil|european|eucalyptus|eulogy|euphoria|ewe|ewer|one|once|onesie|onetime|uranium|uran\w*|urinal|urology|useful|useless|user|union|united|unit|universe|universal|university)$/i
-  if (consonantSoundWords.test(word)) {
-    return false
-  }
+//   // Words starting with vowel letter but consonant sound ('u' as "yoo", 'eu' as "yoo", 'o' as "w")
+//   const consonantSoundWords =
+//     /^(uni\w*|use[drs]?|usual\w*|usurp\w*|usuri\w*|unique|utility|utensil|european|eucalyptus|eulogy|euphoria|ewe|ewer|one|once|onesie|onetime|uranium|uran\w*|urinal|urology|useful|useless|user|union|united|unit|universe|universal|university)$/i
+//   if (consonantSoundWords.test(word)) {
+//     return false
+//   }
 
-  // Default: check if first letter is a vowel
-  return 'aeiou'.includes(lowerWord[0])
-}
+//   // Default: check if first letter is a vowel
+//   return 'aeiou'.includes(lowerWord[0])
+// }
 
 // ============================================================
 // FIX #4: URL Boundary Detection
@@ -241,6 +241,55 @@ function isInsideUrl(position, length, urlRanges) {
 // ============================================================
 // RULE DEFINITIONS
 // ============================================================
+
+// ════════════════════════════════════════════════════════════
+// startsWithVowelSound — replacement for whatever implementation
+// this was importing before.
+//
+// IMPORTANT: if `startsWithVowelSound` was previously imported from
+// another file (e.g. `import { startsWithVowelSound } from './utils'`),
+// either delete that import and use this local version, or move this
+// function into that shared utils file instead. A naive "starts with
+// a/e/i/o/u letter" check misfires constantly on words like
+// "university" (consonant "y" sound), "one" (consonant "w" sound),
+// "hour" (silent h, vowel sound), and on acronyms like "MBA" or "SUV"
+// (spelled out letter-by-letter, vowel sound) — all extremely common
+// in ordinary prose. This version handles those cases and, critically,
+// returns null (meaning "skip, don't flag") for ALL-CAPS acronyms of
+// 2+ letters, since correctly guessing how an arbitrary acronym is
+// pronounced ("an SUV" vs "a NASA") isn't reliably doable by regex.
+// ════════════════════════════════════════════════════════════
+function startsWithVowelSound(word) {
+  if (!word) return false
+
+  // All-caps acronyms (SUV, MBA, FBI, NASA...) are pronounced in ways
+  // that can't be reliably guessed from spelling alone — skip judging
+  // them rather than risk a wrong "a"/"an" suggestion.
+  if (/^[A-Z]{2,}$/.test(word)) return null
+
+  const w = word.toLowerCase()
+
+  // Words that START with a vowel LETTER but a CONSONANT sound
+  // ("a university", "a one-time offer", "a European").
+  const consonantSoundPrefixes = [
+    'university', 'universal', 'unique', 'unicorn', 'union', 'unit',
+    'united', 'useful', 'user', 'usual', 'utopia', 'utensil',
+    'european', 'eucalyptus', 'euro', 'one', 'once', 'uniform'
+  ]
+
+  // Words that START with a CONSONANT LETTER but a VOWEL sound
+  // (silent h: "an hour", "an honest mistake").
+  const vowelSoundWords = [
+    'hour', 'hourly', 'honest', 'honestly', 'honesty', 'honor',
+    'honors', 'honorable', 'honorary', 'heir', 'heiress', 'herb',
+    'herbal'
+  ]
+
+  if (vowelSoundWords.includes(w)) return true
+  if (consonantSoundPrefixes.some((ex) => w.startsWith(ex))) return false
+
+  return /^[aeiou]/i.test(word)
+}
 
 const rules = [
   // ──────────────────────────────────────────────────────────
@@ -488,15 +537,18 @@ const rules = [
   // INTRODUCTORY COMMA
   // ──────────────────────────────────────────────────────────
 
-  // Comma after common introductory adverbs at sentence start
-  // Note: smartReplace anchors on the introductory word only to avoid
-  // misfiring when a preceding sentence ending is captured by the lookahead.
+  // Comma after common introductory adverbs at sentence start.
+  // "However" and "Instead" were pulled out of this list into their
+  // own rules below because they each have a very common non-comma
+  // use ("However you look at it...", "Instead of asking...") that
+  // this generic list-based match can't tell apart from the
+  // transitional-adverb use.
   {
     type: 'punctuation',
     category: 'punctuation',
     severity: 'warning',
     pattern:
-      /(?:^|[.!?]\s+)(However|Therefore|Furthermore|Moreover|Nevertheless|Nonetheless|Meanwhile|Otherwise|Consequently|Additionally|Unfortunately|Fortunately|Apparently|Obviously|Clearly|Certainly|Indeed|Instead|Likewise|Similarly|Accordingly|Finally|Ultimately|Ironically|Surprisingly|Honestly|Frankly|Personally|Generally|Typically|Basically|Essentially|Naturally|Hopefully|Sadly|Thankfully|Admittedly|Undoubtedly|Incidentally|Remarkably|Notably|Importantly|Significantly|Understandably|Predictably|Inevitably|Regrettably|Curiously|Strangely|Oddly|Technically|Theoretically|Realistically|Ideally|Arguably|Coincidentally)\s+([a-z])/gm,
+      /(?:^|[.!?]\s+)(Therefore|Furthermore|Moreover|Nevertheless|Nonetheless|Meanwhile|Otherwise|Consequently|Additionally|Unfortunately|Fortunately|Apparently|Obviously|Clearly|Certainly|Indeed|Likewise|Similarly|Accordingly|Finally|Ultimately|Ironically|Surprisingly|Honestly|Frankly|Personally|Generally|Typically|Basically|Essentially|Naturally|Hopefully|Sadly|Thankfully|Admittedly|Undoubtedly|Incidentally|Remarkably|Notably|Importantly|Significantly|Understandably|Predictably|Inevitably|Regrettably|Curiously|Strangely|Oddly|Technically|Theoretically|Realistically|Ideally|Arguably|Coincidentally)\s+([a-z])/gm,
     suggestion: null,
     message: 'Add comma after introductory word',
     hasCapture: true,
@@ -504,23 +556,67 @@ const rules = [
       // Anchor replace to the introductory word only — avoids misfiring
       // on the preceding sentence fragment captured by the lookahead
       return match.replace(
-        /(However|Therefore|Furthermore|Moreover|Nevertheless|Nonetheless|Meanwhile|Otherwise|Consequently|Additionally|Unfortunately|Fortunately|Apparently|Obviously|Clearly|Certainly|Indeed|Instead|Likewise|Similarly|Accordingly|Finally|Ultimately|Ironically|Surprisingly|Honestly|Frankly|Personally|Generally|Typically|Basically|Essentially|Naturally|Hopefully|Sadly|Thankfully|Admittedly|Undoubtedly|Incidentally|Remarkably|Notably|Importantly|Significantly|Understandably|Predictably|Inevitably|Regrettably|Curiously|Strangely|Oddly|Technically|Theoretically|Realistically|Ideally|Arguably|Coincidentally)\s+([a-z])/,
+        /(Therefore|Furthermore|Moreover|Nevertheless|Nonetheless|Meanwhile|Otherwise|Consequently|Additionally|Unfortunately|Fortunately|Apparently|Obviously|Clearly|Certainly|Indeed|Likewise|Similarly|Accordingly|Finally|Ultimately|Ironically|Surprisingly|Honestly|Frankly|Personally|Generally|Typically|Basically|Essentially|Naturally|Hopefully|Sadly|Thankfully|Admittedly|Undoubtedly|Incidentally|Remarkably|Notably|Importantly|Significantly|Understandably|Predictably|Inevitably|Regrettably|Curiously|Strangely|Oddly|Technically|Theoretically|Realistically|Ideally|Arguably|Coincidentally)\s+([a-z])/,
         '$1, $2'
       )
     }
   },
 
-  // Comma after Yes/No/interjections at sentence start
+  // "However" — excludes the "in whatever way" sense ("However you
+  // look at it, ...", "However this turns out, ...") which must NOT
+  // get a comma, since that would change/break the sentence.
   {
     type: 'punctuation',
     category: 'punctuation',
     severity: 'warning',
-    pattern: /(?:^|[.!?]\s+)(Yes|No|Yeah|Nah|Nope|Yep|Sure|Well|Ok|Okay)\s+([a-zA-Z])/gm,
+    pattern: /(?:^|[.!?]\s+)(However)\s+(?!(?:you|we|I|he|she|it|they|this|that)\b)([a-z])/gm,
+    suggestion: null,
+    message: 'Add comma after introductory "However"',
+    hasCapture: true,
+    smartReplace: (match) => {
+      return match.replace(
+        /(However)\s+(?!(?:you|we|I|he|she|it|they|this|that)\b)([a-z])/,
+        '$1, $2'
+      )
+    }
+  },
+
+  // "Instead" — excludes "instead of ..." (prepositional phrase,
+  // never takes a comma).
+  {
+    type: 'punctuation',
+    category: 'punctuation',
+    severity: 'warning',
+    pattern: /(?:^|[.!?]\s+)(Instead)\s+(?!of\b)([a-z])/gm,
+    suggestion: null,
+    message: 'Add comma after introductory "Instead"',
+    hasCapture: true,
+    smartReplace: (match) => {
+      return match.replace(/(Instead)\s+(?!of\b)([a-z])/, '$1, $2')
+    }
+  },
+
+  // Comma after Yes/Yeah/etc. at sentence start.
+  // REMOVED "No", "Well", "Sure", "Ok"/"Okay" from this list —
+  // reason: each has an extremely common non-interjection use right
+  // where this rule would insert a comma: "No one/wonder/matter/doubt
+  // came" (no as part of a fixed phrase, not a standalone answer),
+  // "Well done/known/aware/over/past/worth..." (well as an ordinary
+  // adverb), "Sure thing/enough" (fixed phrases), "Okay then/so"
+  // (informal, comma optional and often deliberately dropped in
+  // dialogue pacing). Inserting a comma in any of these breaks the
+  // sentence or fights the writer's intended rhythm, so those five
+  // triggers were dropped rather than patched.
+  {
+    type: 'punctuation',
+    category: 'punctuation',
+    severity: 'warning',
+    pattern: /(?:^|[.!?]\s+)(Yes|Yeah|Nah|Nope|Yep)\s+([a-zA-Z])/gm,
     suggestion: null,
     message: 'Add comma after introductory "$1"',
     hasCapture: true,
     smartReplace: (match) => {
-      return match.replace(/(Yes|No|Yeah|Nah|Nope|Yep|Sure|Well|Ok|Okay)\s+/, '$1, ')
+      return match.replace(/(Yes|Yeah|Nah|Nope|Yep)\s+/, '$1, ')
     }
   },
 
@@ -601,15 +697,15 @@ const rules = [
     message: 'Missing apostrophe in contraction'
   },
 
-  {
-    type: 'apostrophe',
-    category: 'punctuation',
-    severity: 'error',
-    pattern:
-      /\bwe\s+were\b(?=\s+(?:going|not|never|just|still|already|also|always|about|supposed|told|asked|trying|looking|hoping|thinking|planning|wondering|waiting|coming|leaving|getting|doing|making|having|being|all|so|really|very|quite))/gi,
-    suggestion: "we're",
-    message: 'Missing apostrophe in contraction'
-  },
+  // REMOVED: "we were" (+ lookahead list) → "we're"
+  // Reason: "we were" is ordinary past-tense grammar ("We were going
+  // to the market when it started raining"). Past tense is the
+  // dominant tense in fiction narration, so this rule would have
+  // flagged huge amounts of completely correct prose. There's no
+  // reliable way to tell "we were" (valid past tense) from a garbled
+  // "we're" apart from full sentence understanding, so it's removed
+  // rather than patched.
+
   {
     type: 'apostrophe',
     category: 'punctuation',
@@ -628,12 +724,15 @@ const rules = [
     message: 'Missing apostrophe in contraction',
     skipCasePreservation: true // "I" should always be capitalized
   },
+  // "hes"/"shes" are never real words on their own, so (unlike "shed"
+  // below) no context check is needed — simplified from a
+  // lookahead-guarded "warning" to a plain unconditional "error",
+  // which also catches more real cases than the old restricted list did.
   {
     type: 'apostrophe',
     category: 'punctuation',
     severity: 'error',
-    pattern:
-      /\bhes\b(?=\s+(?:going|not|never|just|been|a|the|always|still|already|also|here|there|gone|coming|right|wrong|doing|trying|getting|making|leaving|running|being|having|so|very|really|quite|probably|definitely|certainly|actually|basically))/gi,
+    pattern: /\bhes\b/gi,
     suggestion: "he's",
     message: 'Missing apostrophe in contraction'
   },
@@ -641,8 +740,7 @@ const rules = [
     type: 'apostrophe',
     category: 'punctuation',
     severity: 'error',
-    pattern:
-      /\bshes\b(?=\s+(?:going|not|never|just|been|a|the|always|still|already|also|here|there|gone|coming|right|wrong|doing|trying|getting|making|leaving|running|being|having|so|very|really|quite|probably|definitely|certainly|actually|basically))/gi,
+    pattern: /\bshes\b/gi,
     suggestion: "she's",
     message: 'Missing apostrophe in contraction'
   },
@@ -655,24 +753,26 @@ const rules = [
     suggestion: "they'd",
     message: 'Missing apostrophe in contraction'
   },
+  // "hed" is not a standard English word on its own, so — like
+  // "hes"/"shes" above — it doesn't need a context guard and is
+  // safe to flag unconditionally.
   {
     type: 'apostrophe',
     category: 'punctuation',
-    severity: 'warning',
-    pattern:
-      /\bhed\b(?=\s+(?:be|have|had|go|do|say|make|take|know|think|see|want|leave|never|always|just|probably|only|already|really|definitely|certainly|better|rather|soon|finally|been|done|gone|said|known|thought|felt|seen|heard|told|asked|tried|left|found|wanted|needed|hoped|planned|decided|chosen|forgotten|lost|won|kept|made|taken|given|written|read|bought|sold|built|broken|hidden|shown|spoken|run|come|fallen|risen|grown|become|begun|brought|caught|fought|taught|sat|stood|lay|woken|worn|eaten|drunk|slept|dreamt|cried|smiled|laughed|walked|talked|stayed|waited|watched|worked|played|lived|died|loved|hated|feared|trusted|promised|refused|agreed|moved|changed|started|stopped|finished|continued|returned|arrived|called|believed|understood|remembered|learned|realized|wondered|worried|wished|imagined|expected|accepted|admitted|allowed|appeared|avoided|caused|considered|created|described|developed|discovered|discussed|enjoyed|entered|existed|experienced|explained|expressed|followed|formed|happened|helped|included|increased|indicated|involved|led|managed|mentioned|noticed|occurred|offered|opened|paid|picked|pointed|provided|received|recognized|reduced|referred|remained|required|showed|suggested|supported|turned|used))/gi,
+    severity: 'error',
+    pattern: /\bhed\b/gi,
     suggestion: "he'd",
-    message: 'Possibly meant "he\'d" (he had/would)'
+    message: 'Missing apostrophe in contraction'
   },
-  {
-    type: 'apostrophe',
-    category: 'punctuation',
-    severity: 'warning',
-    pattern:
-      /\bshed\b(?=\s+(?:be|have|had|go|do|say|make|take|know|think|see|want|leave|never|always|just|probably|only|already|really|definitely|certainly|better|rather|soon|finally|been|done|gone|said|known|thought|felt|seen|heard|told|asked|tried|left|found|wanted|needed|hoped|planned|decided|chosen|forgotten|lost|won|kept|made|taken|given|written|read|bought|sold|built|broken|hidden|shown|spoken|run|come|fallen|risen|grown|become|begun|brought|caught|fought|taught|sat|stood|lay|woken|worn|eaten|drunk|slept|dreamt|cried|smiled|laughed|walked|talked|stayed|waited|watched|worked|played|lived|died|loved|hated|feared|trusted|promised|refused|agreed|moved|changed|started|stopped|finished|continued|returned|arrived|called|believed|understood|remembered|learned|realized|wondered|worried|wished|imagined|expected|accepted|admitted|allowed|appeared|avoided|caused|considered|created|described|developed|discovered|discussed|enjoyed|entered|existed|experienced|explained|expressed|followed|formed|happened|helped|included|increased|indicated|involved|led|managed|mentioned|noticed|occurred|offered|opened|paid|picked|pointed|provided|received|recognized|reduced|referred|remained|required|showed|suggested|supported|turned|used))/gi,
-    suggestion: "she'd",
-    message: 'Possibly meant "she\'d" (she had/would)'
-  },
+  // REMOVED: "shed" (+ lookahead list) → "she'd"
+  // Reason: "shed" is a common real word (garden shed; to shed tears/
+  // weight/light/skin), and the verb-list lookahead this used
+  // ("stood", "sat", "fallen", "grown", "moved", "changed", "always",
+  // etc.) collides with completely ordinary sentences like "The shed
+  // stood in the corner of the yard" or "She shed her coat and sat
+  // down," which would get mangled into "the she'd stood..." /
+  // "she she'd her coat...". Not safely fixable with a short verb
+  // list, so removed.
 
   {
     type: 'apostrophe',
@@ -855,45 +955,68 @@ const rules = [
     suggestion: "he'll",
     message: 'Possibly meant "he\'ll" (he will)'
   },
-  {
-    type: 'apostrophe',
-    category: 'punctuation',
-    severity: 'warning',
-    pattern:
-      /\bshell\b(?=\s+(?:be|have|do|get|never|just|probably|likely|always|definitely|certainly|soon|eventually|finally|also|need|want|try|come|go|see|know|think|make|take|find|give|tell|ask|use|seem|leave|call|keep|let|begin|show|hear|play|run|move|pay|meet|include|continue|set|learn|change|lead|understand|watch|follow|stop|create|speak|read|allow|add|spend|grow|open|walk|win|offer|remember|love|consider|appear|buy|wait|serve|die|send|expect|build|stay|fall|cut|reach|kill|remain|suggest|raise|pass|sell|require|report|decide|pull))/gi,
-    suggestion: "she'll",
-    message: 'Possibly meant "she\'ll" (she will)'
-  },
-  {
-    type: 'apostrophe',
-    category: 'punctuation',
-    severity: 'warning',
-    pattern:
-      /\bwell\b(?=\s+(?:be|have|do|get|see|never|just|all|need|probably|definitely|certainly|soon|eventually|finally|also))/gi,
-    suggestion: "we'll",
-    message: 'Possibly meant "we\'ll" (we will)'
-  },
+
+  // REMOVED: "shell" (+ lookahead list) → "she'll"
+  // Reason: "shell" is a very common real word (seashell, eggshell,
+  // artillery shell, shell company, shell game, "shell out"), and it
+  // collides with the lookahead list in plausible sentences like
+  // "he cracked the shell open" or "he watched the shell fall to the
+  // ground" (both read as "she'll open"/"she'll fall" instead). Not
+  // safely fixable with a short verb list — especially risky for a
+  // novel-writing tool where both descriptive prose and war/military
+  // scenes could easily contain these phrases — so removed.
+
+  // REMOVED: "well" (+ lookahead list) → "we'll"
+  // Reason: "well" is one of the most common words in English (plain
+  // adverb, interjection, water well) and collides badly with common
+  // idioms this list's lookahead would trigger on — most importantly
+  // "might as well be" / "might as well have", both extremely common
+  // constructions that would get mangled into "might as we'll be" /
+  // "might as we'll have". Removed rather than patched.
 
   // Context-sensitive contractions (its/lets)
+  // Trimmed to just "raining"/"snowing" — these are the only two
+  // continuations from the old list where "its X" essentially can
+  // never be a legitimate possessive (you don't have "its raining
+  // gear" without a following noun). The old list included dozens of
+  // ordinary adjectives (cold, dark, strange, true, good, likely,
+  // necessary, etc.) that are commonly used in completely valid
+  // possessive constructions like "its cold surface," "its strange
+  // behavior," "its true nature," "its early stages" — exactly the
+  // kind of descriptive phrase a novel is full of. Suggesting "it's
+  // cold surface" for that would be a serious grammar-breaking false
+  // positive, so the list was cut down to the two genuinely safe,
+  // near-universal weather idioms instead of patched.
   {
     type: 'apostrophe',
     category: 'punctuation',
     severity: 'warning',
-    pattern:
-      /\bits\s+(a|an|the|raining|snowing|going|been|not|never|always|just|really|so|very|quite|about|getting|coming|time|possible|impossible|important|clear|obvious|true|false|hard|easy|fine|okay|ok|nice|good|bad|great|terrible|wonderful|awful|strange|funny|sad|cold|hot|warm|cool|dark|light|late|early|better|worse|best|worst|too|also|only|already|still|now|here|there|necessary|unlikely|likely|certain|uncertain|obvious|unclear|fair|unfair|safe|unsafe|legal|illegal|normal|unusual|expected|unexpected)\b/gi,
+    pattern: /\bits\s+(raining|snowing)\b/gi,
     suggestion: "it's $1",
-    message: 'Likely meant "it\'s" (it is/it has) instead of possessive "its"',
+    message: 'Likely meant "it\'s" (it is) — weather expressions like this are almost always the contraction',
     hasCapture: true
   },
+  // "lets" → "let's": anchored to the start of a sentence or clause.
+  // Without this anchor, the rule fired on ordinary third-person
+  // sentences like "He lets go of the rope" or "The teacher lets
+  // students test their ideas" (a valid verb "lets," not a missing
+  // apostrophe), because "go"/"test" etc. were in the trigger-verb
+  // list. Requiring the match to sit at a sentence/clause boundary
+  // keeps almost all of the real "let's" catches (which are
+  // suggestions/imperatives, and so naturally start a sentence or
+  // clause) while dropping the third-person-subject false positives.
   {
     type: 'apostrophe',
     category: 'punctuation',
     severity: 'warning',
     pattern:
-      /\blets\s+(go|see|try|do|make|get|take|find|start|begin|talk|say|move|figure|work|play|eat|drink|look|think|wait|hope|plan|discuss|meet|celebrate|not|just|all|check|ask|consider|assume|suppose|pretend|imagine|focus|keep|continue|stop|avoid|call|grab|head|run|walk|dance|sing|watch|listen|read|write|build|create|explore|discover|review|examine|analyze|test|finish|complete|wrap|end)\b/gi,
-    suggestion: "let's $1",
+      /(?:^|[.!?]\s+|,\s+)(lets)\s+(go|see|try|do|make|get|take|find|start|begin|talk|say|move|figure|work|play|eat|drink|look|think|wait|hope|plan|discuss|meet|celebrate|not|just|all|check|ask|consider|assume|suppose|pretend|imagine|focus|keep|continue|stop|avoid|call|grab|head|run|walk|dance|sing|watch|listen|read|write|build|create|explore|discover|review|examine|analyze|test|finish|complete|wrap|end)\b/gi,
+    suggestion: null,
     message: 'Likely meant "let\'s" (let us) instead of verb "lets"',
-    hasCapture: true
+    hasCapture: true,
+    smartReplace: (match) => {
+      return match.replace(/lets(\s+)/i, "let's$1")
+    }
   },
 
   // ──────────────────────────────────────────────────────────
@@ -2129,10 +2252,10 @@ const rules = [
   {
     type: 'word-confusion',
     category: 'grammar',
-    severity: 'error',
+    severity: 'warning',
     pattern: /\birregardless\b/gi,
     suggestion: 'regardless',
-    message: '"irregardless" should be "regardless"'
+    message: '"irregardless" should be "regardless" (nonstandard, though widely used informally)'
   },
   {
     type: 'word-confusion',
@@ -2158,7 +2281,7 @@ const rules = [
     severity: 'warning',
     pattern: /\bon\s+accident\b/gi,
     suggestion: 'by accident',
-    message: '"on accident" should be "by accident"'
+    message: '"on accident" should be "by accident" (regional/informal variant)'
   },
   {
     type: 'word-confusion',
@@ -2441,11 +2564,19 @@ const rules = [
   // ──────────────────────────────────────────────────────────
   // SENTENCE START CAPITALIZATION
   // ──────────────────────────────────────────────────────────
+  // Excludes: (1) common abbreviations ("e.g. water", "i.e. the plan",
+  // "Mr. smith" [name still needs its own fix, but this rule
+  // shouldn't fire on the word AFTER "e.g."/"i.e."/"etc." since that
+  // period usually isn't a sentence boundary at all], and (2) a
+  // continuation after an ellipsis ("wait... then he left"), which is
+  // frequently a deliberate lowercase continuation of the same
+  // sentence after a trailing-off pause, not a new sentence.
   {
     type: 'capitalization',
     category: 'formatting',
     severity: 'warning',
-    pattern: /([.!?]\s+)([a-z])/g,
+    pattern:
+      /(?<!\b(?:Mr|Mrs|Ms|Dr|Jr|Sr|St|Prof|Rev|Gen|Sgt|Col|Lt|Capt|vs|etc|approx|dept|est|vol|fig|ed|eds|trans|cf|e\.g|i\.e|a\.m|p\.m|U\.S|U\.K))(?<!\.\.)([.!?])\s+([a-z])/g,
     suggestion: null,
     message: 'Capitalize the first word of a sentence',
     hasCapture: true,
@@ -2491,7 +2622,7 @@ const rules = [
     severity: 'warning',
     pattern: /\balright\b/gi,
     suggestion: 'all right',
-    message: 'Consider "all right" (more formal)'
+    message: 'Consider "all right" (more formal) — "alright" is common and accepted informally/in dialogue'
   },
   {
     type: 'spelling',
@@ -2526,13 +2657,16 @@ const rules = [
     suggestion: 'cannot',
     message: '"canot" should be "cannot"'
   },
+  // Excludes "can not only ... (but also)", a very common and entirely
+  // correct construction ("He can not only sing but dance too") that
+  // must not be merged into "cannot only".
   {
     type: 'spelling',
     category: 'spelling',
-    severity: 'error',
-    pattern: /\bcan\s+not\b/gi,
+    severity: 'warning',
+    pattern: /\bcan\s+not\b(?!\s+only\b)/gi,
     suggestion: 'cannot',
-    message: '"can not" should be "cannot"'
+    message: '"can not" is usually written as one word, "cannot"'
   },
   {
     type: 'spelling',
@@ -2593,10 +2727,10 @@ const rules = [
   {
     type: 'spelling',
     category: 'spelling',
-    severity: 'error',
+    severity: 'warning',
     pattern: /\banyways\b/gi,
     suggestion: 'anyway',
-    message: '"anyways" should be "anyway"'
+    message: '"anyway" is the more formal choice — "anyways" is common and accepted in casual dialogue'
   },
 
   // ──────────────────────────────────────────────────────────
@@ -2655,52 +2789,76 @@ const rules = [
   },
 
   // more/better/rather/other/larger/smaller/faster etc. then → than
-  {
-    type: 'word-confusion',
-    category: 'grammar',
-    severity: 'error',
-    pattern:
-      /\b(more|better|rather|other|less|larger|smaller|bigger|faster|slower|higher|lower|greater|fewer|worse|longer|shorter|older|newer|easier|harder|further|farther|sooner|later|smarter|dumber|richer|poorer|stronger|weaker|taller|younger|nicer|meaner|happier|sadder|angrier|calmer|louder|quieter|brighter|darker|heavier|lighter|thicker|thinner|wider|narrower|deeper|shallower|cleaner|dirtier|safer|riskier|healthier|sicker)\s+then\b/gi,
-    suggestion: '$1 than',
-    message: 'Use "than" for comparisons, not "then"',
-    hasCapture: true
-  },
-
-  // different then → different than/from
-  {
-    type: 'word-confusion',
-    category: 'grammar',
-    severity: 'error',
-    pattern: /\bdifferent\s+then\b/gi,
-    suggestion: 'different than',
-    message: '"different then" should be "different than" or "different from"'
-  },
-
-  // to much/many/few/little/fast/slow etc. → too
-  {
-    type: 'word-confusion',
-    category: 'grammar',
-    severity: 'error',
-    pattern:
-      /\bto\s+(much|many|few|little|fast|slow|big|small|hard|easy|late|early|soon|often|far|long|short|high|low|hot|cold|loud|quiet|bright|dark|heavy|light|old|young|strong|weak|busy|tired|quick|close|large|thin|thick|deep|wide|narrow|tall|soft|tough|bad|good|great|nice|expensive|cheap|dangerous|risky|aggressive|ambitious|severe|strict|lenient|vague|specific|general|basic|advanced|simple|complex|obvious|subtle|common|rare|frequent|seldom|important|trivial|skilled|proud|afraid|frightened|scared|nervous|embedded|clinical|different|similar|familiar|distant|attached|involved|sensitive|stubborn|rigid|cautious|careful|careless|reckless|abstract|proud|fragile|harsh|blunt|direct|indirect|formal|informal|personal|professional|political|practical|technical|emotional|rational|logical|physical|mental|social|cultural|historical|traditional|modern|conservative|liberal|radical|extreme|moderate|intense|mild|gentle|rough|smooth|sharp|dull|flat|steep|loose|tight|dense|sparse|clear|vague|pure|mixed|raw|refined|crude|polished|fresh|stale|warm|cool|dry|wet|clean|dirty|safe|dangerous|open|closed|full|empty|rich|poor|free|restricted|public|private|local|global|new|old|recent|ancient)\b/gi,
-    suggestion: 'too $1',
-    message: '"to" should be "too" (meaning excessively)',
-    hasCapture: true
-  },
-
-  // me to → me too (common mistake)
+  // Only fires when "then" is followed by more text (a comparison
+  // object), not when it's at the end of the clause. "She was happier
+  // then." / "It was better then, before things changed." are valid,
+  // ordinary temporal uses of "then" ("at that time") and are common
+  // in narration that looks back at the past — those are now excluded.
   {
     type: 'word-confusion',
     category: 'grammar',
     severity: 'warning',
     pattern:
-      /\bme\s+to\b(?!\s+(?:go|do|be|get|have|make|take|see|come|give|find|know|think|want|tell|ask|use|try|leave|call|keep|let|put|seem|help|show|hear|play|run|move|live|believe|bring|happen|write|provide|sit|stand|lose|pay|meet|include|continue|set|learn|change|lead|understand|watch|follow|stop|create|speak|read|allow|add|spend|grow|open|walk|win|offer|remember|love|consider|appear|buy|wait|serve|send|expect|build|stay|fall|cut|reach|remain|suggest|raise|pass|sell|require|report|decide|pull|hold))/gi,
+      /\b(more|better|rather|other|less|larger|smaller|bigger|faster|slower|higher|lower|greater|fewer|worse|longer|shorter|older|newer|easier|harder|further|farther|sooner|later|smarter|dumber|richer|poorer|stronger|weaker|taller|younger|nicer|meaner|happier|sadder|angrier|calmer|louder|quieter|brighter|darker|heavier|lighter|thicker|thinner|wider|narrower|deeper|shallower|cleaner|dirtier|safer|riskier|healthier|sicker)\s+then\b(?=\s+\w)/gi,
+    suggestion: '$1 than',
+    message: 'Use "than" for comparisons, not "then"',
+    hasCapture: true
+  },
+
+  // different then → than/from — same clause-final exclusion as above
+  // ("it was different then" = valid temporal meaning).
+  {
+    type: 'word-confusion',
+    category: 'grammar',
+    severity: 'warning',
+    pattern: /\bdifferent\s+then\b(?=\s+\w)/gi,
+    suggestion: 'different than',
+    message: '"different then" should be "different than" or "different from"'
+  },
+
+  // to much/many/few/little → too. Trimmed from a much larger
+  // adjective list (old/new/good/bad/direct/formal/safe/rich/poor/
+  // clean/warm/open/full/local/global and dozens more) because "to +
+  // [adjective] + [noun]" is one of the most common structures in
+  // English ("due to strict policies," "back to basic training,"
+  // "similar to modern designs," "thanks to careful planning") and
+  // every one of those adjectives would have collided with it. The
+  // four quantifiers kept here ("much/many/few/little") are the
+  // classic real-world to/too typos and are far less likely to appear
+  // as an ordinary preposition + adjective + noun phrase — except
+  // right before a comparative ("to much greater heights," "to much
+  // better results"), which is excluded below.
+  {
+    type: 'word-confusion',
+    category: 'grammar',
+    severity: 'warning',
+    pattern:
+      /\bto\s+(much|many|few|little)\b(?!\s+(?:more|greater|better|larger|higher|longer|further|faster|stronger|worse|bigger|smaller|older|newer|easier|harder))/gi,
+    suggestion: 'too $1',
+    message: '"to" should be "too" (meaning excessively)',
+    hasCapture: true
+  },
+
+  // me to → me too. Restricted to the end of a sentence/clause. The
+  // previous version tried to blacklist verbs that could follow "me
+  // to" (go/do/be/get/have/...), but virtually ANY verb can follow
+  // "me to" in an infinitive construction ("asked me to marry him,"
+  // "told me to relax," "wants me to explain") — an unbounded set no
+  // blacklist can cover, so it kept misfiring on verbs it didn't
+  // list. Restricting to clause-final position instead ("I loved it.
+  // Me to!") is small in scope but has no false-positive risk, since
+  // a genuine infinitive always has a verb after "to".
+  {
+    type: 'word-confusion',
+    category: 'grammar',
+    severity: 'warning',
+    pattern: /\bme\s+to\b(?=\s*[.!?]|$)/gi,
     suggestion: 'me too',
     message: 'Possibly meant "me too" (also)'
   },
 
   // ──────────────────────────────────────────────────────────
-  // FIX #1: A/AN with Acronym Phonetic Detection
+  // A/AN with phonetic detection (see startsWithVowelSound at top of file)
   // ──────────────────────────────────────────────────────────
 
   // General a → an rule using phonetic detection
@@ -2713,8 +2871,9 @@ const rules = [
     message: 'Use "an" before words starting with a vowel sound',
     hasCapture: true,
     validate: (match, captured) => {
-      // Only suggest change if the word starts with a vowel sound
-      return startsWithVowelSound(captured)
+      // Only suggest the change when we're confident it starts with a
+      // vowel sound. Acronyms return null (unknown) and are skipped.
+      return startsWithVowelSound(captured) === true
     }
   },
 
@@ -2728,8 +2887,9 @@ const rules = [
     message: 'Use "a" before words starting with a consonant sound',
     hasCapture: true,
     validate: (match, captured) => {
-      // Only suggest change if the word does NOT start with a vowel sound
-      return !startsWithVowelSound(captured)
+      // Only suggest the change when we're confident it starts with a
+      // consonant sound. Acronyms return null (unknown) and are skipped.
+      return startsWithVowelSound(captured) === false
     }
   },
 
@@ -2769,13 +2929,22 @@ const rules = [
     hasCapture: true
   },
 
-  // your + adjective indicating "you're"
+  // your + adjective indicating "you're" — restricted to clause-final
+  // position (not immediately followed by another word). Without
+  // this, the rule matched "your great idea," "your beautiful home,"
+  // "your strange obsession," "your correct answer," and any other
+  // ordinary possessive + adjective + noun phrase — descriptive
+  // constructions that are everywhere in narrative prose — and
+  // would have "corrected" them into broken grammar ("you're great
+  // idea"). Requiring the matched word to end the clause preserves
+  // detection of the real error ("Your welcome!", "Your right.")
+  // while dropping the false positives.
   {
     type: 'word-confusion',
     category: 'grammar',
     severity: 'error',
     pattern:
-      /\byour\s+(welcome|right|wrong|correct|incorrect|mistaken|sure|crazy|amazing|beautiful|wonderful|awesome|great|good|bad|terrible|horrible|nice|smart|stupid|dumb|funny|silly|weird|strange|odd|late|early|ready|done|finished|fired|hired|invited|lost|found|going|coming|being|doing|making|getting|trying|leaving|running|kidding|joking|telling|saying|looking|killing|acting|talking|lying|blowing|not|so|very|too|really|truly|absolutely|definitely|probably|certainly|obviously|clearly|seriously|literally|actually|basically|honestly|hopefully)\b/gi,
+      /\byour\s+(welcome|right|wrong|correct|incorrect|mistaken|sure|crazy|amazing|beautiful|wonderful|awesome|great|good|bad|terrible|horrible|nice|smart|stupid|dumb|funny|silly|weird|strange|odd|late|early|ready|done|finished|fired|hired|invited|lost|found|going|coming|being|doing|making|getting|trying|leaving|running|kidding|joking|telling|saying|looking|killing|acting|talking|lying|blowing|not|so|very|too|really|truly|absolutely|definitely|probably|certainly|obviously|clearly|seriously|literally|actually|basically|honestly|hopefully)\b(?!\s*[a-zA-Z])/gi,
     suggestion: "you're $1",
     message: '"your" (possessive) should be "you\'re" (you are)',
     hasCapture: true
@@ -2793,25 +2962,32 @@ const rules = [
     hasCapture: true
   },
 
-  // effect when meaning affect (verb)
+  // effect when meaning affect (verb) — excludes "effect a change/
+  // reform/transformation/cure/solution," the classic legitimate use
+  // of "effect" as a formal verb meaning "to bring about," common in
+  // political/formal prose ("the new policy will effect real reform").
   {
     type: 'word-confusion',
     category: 'grammar',
     severity: 'warning',
     pattern:
-      /\b(will|would|could|should|may|might|can|does|did|doesn't|didn't|won't|wouldn't|couldn't|shouldn't|to|not)\s+effect\b/gi,
+      /\b(will|would|could|should|may|might|can|does|did|doesn't|didn't|won't|wouldn't|couldn't|shouldn't|to|not)\s+effect\b(?!\s+(?:a\s+)?(?:change|changes|reform|reforms|transformation|transformations|transition|transitions|cure|cures|solution|solutions|repair|repairs))/gi,
     suggestion: '$1 affect',
-    message: '"affect" (verb) vs "effect" (noun/result)',
+    message: '"affect" (verb) vs "effect" (noun/result, or formally "to bring about")',
     hasCapture: true
   },
 
-  // accept vs except confusion
+  // accept vs except confusion — trimmed the noun list to remove
+  // "terms," "conditions," "fate," "reality," "truth," and "fact,"
+  // since "except the fact that...," "except the terms of the deal,"
+  // and similar are common, entirely legitimate uses of "except"
+  // (meaning "excluding"), not typos for "accept."
   {
     type: 'word-confusion',
     category: 'grammar',
     severity: 'warning',
     pattern:
-      /\bexcept\s+(the|this|that|my|your|his|her|our|their|an?)\s+(offer|invitation|proposal|gift|award|prize|challenge|responsibility|position|job|apology|terms|conditions|defeat|fate|reality|truth|fact|answer|solution|explanation|help|assistance|advice)\b/gi,
+      /\bexcept\s+(the|this|that|my|your|his|her|our|their|an?)\s+(offer|invitation|proposal|gift|award|prize|challenge|responsibility|position|job|apology|answer|solution|explanation|help|assistance|advice)\b/gi,
     suggestion: 'accept $1 $2',
     message: '"except" (exclude) vs "accept" (receive/agree)',
     hasCapture: true
@@ -2998,11 +3174,15 @@ const rules = [
     suggestion: 'exact revenge',
     message: '"extract revenge" should be "exact revenge"'
   },
+  // "shoe in" restricted to "shoe in for" (the idiomatic "shoo-in for
+  // a role/award/job"). Without the "for" requirement this matched
+  // ordinary physical descriptions like "she wedged her shoe in the
+  // door" or "stuck his shoe in the mud."
   {
     type: 'eggcorn',
     category: 'phrase',
-    severity: 'error',
-    pattern: /\bshoe[\s\-]+in\b/gi,
+    severity: 'warning',
+    pattern: /\bshoe[\s\-]+in(?=\s+for\b)/gi,
     suggestion: 'shoo-in',
     message: '"shoe in" should be "shoo-in"'
   },
@@ -3114,10 +3294,10 @@ const rules = [
   {
     type: 'eggcorn',
     category: 'phrase',
-    severity: 'error',
+    severity: 'warning',
     pattern: /\bpassive[\s\-]+time\b/gi,
     suggestion: 'pastime',
-    message: '"passive time" should be "pastime"'
+    message: '"passive time" may be intended as "pastime" — check context'
   },
   {
     type: 'eggcorn',
@@ -3168,14 +3348,14 @@ const rules = [
     suggestion: 'statute of limitations',
     message: '"statue of limitations" should be "statute of limitations"'
   },
-  {
-    type: 'eggcorn',
-    category: 'phrase',
-    severity: 'error',
-    pattern: /\bintensive[\s\-]+purposes\b/gi,
-    suggestion: 'intents and purposes',
-    message: '"intensive purposes" should be "intents and purposes"'
-  },
+  // REMOVED: standalone "intensive purposes" → "intents and purposes"
+  // Reason: this fired on any occurrence of "intensive purposes"
+  // without requiring the "for all" prefix, so it collided with
+  // legitimate uses like "a course designed for intensive study
+  // purposes" or "used for intensive research purposes." The fuller
+  // "for all intensive purposes" rule above already catches the real
+  // eggcorn, so this redundant/riskier duplicate was removed.
+
   {
     type: 'eggcorn',
     category: 'phrase',
@@ -3331,12 +3511,14 @@ const rules = [
     hasCapture: true
   },
 
-  // Missing space after semicolon or colon
+  // Missing space after semicolon or colon — excludes common emoticon
+  // continuations (":)", ":(", ":D", ":P", ":-)", ":3", ":o") so
+  // casual/texting-style dialogue doesn't get its emoticons broken.
   {
     type: 'punctuation',
     category: 'punctuation',
     severity: 'error',
-    pattern: /([;:])([^\s\d/\n])/g,
+    pattern: /([;:])(?![\s\d/)(DPO3o\-])([^\s\d/\n])/g,
     suggestion: '$1 $2',
     message: 'Add space after punctuation',
     hasCapture: true
@@ -3349,8 +3531,7 @@ const rules = [
     severity: 'error',
     pattern: /(?<!\s)([,;])\1+/g,
     suggestion: '$1',
-    message: 'Remove duplicate punctuation',
-    hasCapture: true
+    message: 'Remove duplicate punctuation'
   },
 
   // Excessive question marks (without space before)
@@ -3412,6 +3593,7 @@ const rules = [
         'had', // "had had" - past perfect
         'that', // "that that" - demonstrative + relative pronoun
         'out', // "out out" - emphatic
+        'far', // "far far away" - fairy-tale idiom
         'very', // "very very" - emphatic
         'really', // "really really" - emphatic
         'so', // "so so" - meaning mediocre

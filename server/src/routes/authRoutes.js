@@ -18,4 +18,7 @@ router.get('/callback', authController.handleCallback.bind(authController))
 router.post('/email-login', requireClientSecret, authController.handleEmailLogin.bind(authController))
 router.post('/email-signup', requireClientSecret, authController.handleEmailSignup.bind(authController))
 
+// Token / Session Refresh (30-day window)
+router.post('/refresh', requireClientSecret, authController.handleRefresh.bind(authController))
+
 module.exports = router

@@ -62,18 +62,28 @@ class SyncManager {
       }
     })
 
-    safeHandle('auth:status', () => ({
-      isAuthenticated: SupabaseAuthService.isAuthenticated,
-      token: SupabaseAuthService.getToken(),
-      profile: SupabaseAuthService.getProfile()
-    }))
+    safeHandle('auth:status', async () => {
+      await SupabaseAuthService.ensureValidToken()
+      return {
+        isAuthenticated: SupabaseAuthService.isAuthenticated,
+        token: SupabaseAuthService.getToken(),
+        profile: SupabaseAuthService.getProfile()
+      }
+    })
 
     safeHandle('auth:logout', async () => {
       await this.logout()
       return { success: true }
     })
 
-    safeHandle('auth:getToken', () => SupabaseAuthService.getToken())
+    safeHandle('auth:getToken', async () => {
+      await SupabaseAuthService.ensureValidToken()
+      return SupabaseAuthService.getToken()
+    })
+
+    safeHandle('auth:refreshSession', async () => {
+      return await SupabaseAuthService.refreshSession()
+    })
 
     safeHandle('auth:saveSession', async (event, sessionData) => {
       await SupabaseAuthService.saveSession(sessionData)
