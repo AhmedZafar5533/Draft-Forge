@@ -35,6 +35,7 @@ let saveTimeout = null
 function cleanTopicTitle(text) {
   if (!text || typeof text !== 'string') return 'New Conversation'
   let cleaned = text.trim()
+    .replace(/^\[Attached File:[^\]]+\][\s\S]*?"""[\s\S]*?"""\s*/gi, '')
     .replace(/```[\s\S]*?```/g, '')
     .replace(/<[^>]*>/g, '')
     .replace(/^#+\s*/gm, '')
@@ -44,8 +45,8 @@ function cleanTopicTitle(text) {
   const firstLine = cleaned.split('\n').map((l) => l.trim()).filter(Boolean)[0] || ''
   if (!firstLine) return 'New Conversation'
 
-  let result = firstLine.replace(/^(hey|hi|hello|dear ai|muse|so|okay|ok)\b[\s,!]*/i, '').trim()
-  const fillerRegex = /^(can you|could you|would you|please|kindly|i want to|i'd like to|i would like to|let's|help me|tell me about|give me|write a|write|create a|create|generate a|generate|draft a|draft|critique my|critique|check my|check|review my|review|analyze my|analyze|how to|how do i|what is a|what is|what are|which one of them|which one of|why is|why does|why did|reason for|cause of|can we|can i)\s+/i
+  let result = firstLine.replace(/^(hey|hi|hello|dear ai|dear muse|muse|so|okay|ok)\b[\s,!]*/i, '').trim()
+  const fillerRegex = /^(can you|could you|would you|please|kindly|i want to|i'd like to|i would like to|let's|help me|tell me about|give me|write a|write|create a|create|generate a|generate|draft a|draft|critique my|critique|check my|check|review my|review|analyze my|analyze|how to|how do i|what is a|what is|what are|what has been|what have been|which one of them|which one of|why is|why does|why did|where do you think|where is|where are|can we|can i)\s+/i
 
   let prev = ''
   while (result !== prev) {
@@ -62,9 +63,8 @@ function cleanTopicTitle(text) {
   }
 
   if (!words.length) {
-    words = firstLine.replace(/[^a-zA-Z0-9\s]/g, '').split(/\s+/).filter(Boolean)
+    return 'New Conversation'
   }
-  if (!words.length) return 'New Conversation'
 
   let titleWords = words.slice(0, 5)
   while (titleWords.length > 1 && stopWords.has(titleWords[titleWords.length - 1].toLowerCase())) {
@@ -509,6 +509,7 @@ export const useAIStore = create((set, get) => ({
         body: JSON.stringify({
           userMessage: userMessageContent,
           mode,
+          title: freshSession.title || '',
           project_id: freshSession.project_id || '',
           messageHistory: freshSession.messageHistory || [],
           turnCount: freshSession.turnCount || 0,
@@ -622,10 +623,15 @@ export const useAIStore = create((set, get) => ({
             }
 
             const currentSession = get().chatSessions[sessionId]
-            if (currentSession && topic) {
+            if (
+              currentSession &&
+              topic &&
+              topic !== 'New Chat' &&
+              topic !== 'New Conversation'
+            ) {
               const updatedSession = {
                 ...currentSession,
-                title: topic || currentSession.title
+                title: topic
               }
               set((state) => ({
                 chatSessions: { ...state.chatSessions, [sessionId]: updatedSession }

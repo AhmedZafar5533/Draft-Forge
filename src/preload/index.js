@@ -176,6 +176,10 @@ const api = {
     wipe: (projectId) => ipcRenderer.invoke('consistency:wipe', { projectId }),
     readState: (projectId) => ipcRenderer.invoke('consistency:readState', { projectId }),
     writeState: (projectId, state) => ipcRenderer.invoke('consistency:writeState', { projectId, state }),
+    queryHistory: (projectId, entityId) =>
+      ipcRenderer.invoke('consistency:queryHistory', { projectId, entityId }),
+    queryNeedle: (projectId, entityNames) =>
+      ipcRenderer.invoke('consistency:queryNeedle', { projectId, entityNames }),
     writeExtraction: (projectId, filename, content) =>
       ipcRenderer.invoke('consistency:writeExtraction', { projectId, filename, content }),
     writeReport: (projectId, report) => ipcRenderer.invoke('consistency:writeReport', { projectId, report })

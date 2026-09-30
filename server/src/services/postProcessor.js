@@ -12,22 +12,23 @@
 const aiService = require('./aiService')
 const { compressBibleFull } = require('./contextBuilder')
 
-// ── Topic Extraction (Instant Heuristic — 0 LLM Tokens, 0ms Latency) ──────────
+// ── Topic Extraction ──────────────────────────────────────────────────────────
 
-/**
- * Extract a concise 2-5 word topic/title suitable for a chat conversation tab.
- * Heuristic-based: extracts key subject from first non-empty line of user message or assistant response.
- * Completely eliminates the extra LLM request that previously burned ~263 tokens on turn 0.
- *
- * @param {string} content     - Assistant response or user message text
- * @param {string} userMessage - Optional original user prompt
- * @returns {string|null}
- */
-function extractTopic(content, userMessage = '') {
+const TOPIC_SYSTEM = `You are an expert conversation title generator for a creative writing app.
+Generate a concise, engaging, and accurate 2-5 word title for this conversation in Title Case.
+Rules:
+- Output ONLY the title itself.
+- Do NOT use punctuation (no periods, colons, or quotes).
+- Do NOT use generic words like "Chat", "Conversation", "Discussion", "AI", "Assistant".
+- Focus on the main story topic, character, scene, or creative question.`
+
+function extractFallbackTopic(content, userMessage = '') {
   const source = (userMessage && userMessage.trim().length > 0) ? userMessage : content
-  if (!source || typeof source !== 'string') return 'New Chat'
+  if (!source || typeof source !== 'string') return 'New Conversation'
 
+  // Strip file attachments, markdown, html
   let text = source.trim()
+    .replace(/^\[Attached File:[^\]]+\][\s\S]*?"""[\s\S]*?"""\s*/gi, '')
     .replace(/```[\s\S]*?```/g, '')
     .replace(/<[^>]*>/g, '')
     .replace(/^#+\s*/gm, '')
@@ -35,12 +36,13 @@ function extractTopic(content, userMessage = '') {
     .trim()
 
   const firstLine = text.split('\n').map((l) => l.trim()).filter(Boolean)[0] || ''
-  if (!firstLine) return 'New Chat'
+  if (!firstLine) return 'New Conversation'
 
-  let cleaned = firstLine
-  cleaned = cleaned.replace(/^(hey|hi|hello|dear ai|muse|so|okay|ok)\b[\s,!]*/i, '').trim()
+  // Strip greetings
+  let cleaned = firstLine.replace(/^(hey|hi|hello|dear ai|dear muse|muse|so|okay|ok)\b[\s,!]*/i, '').trim()
 
-  const fillerRegex = /^(can you|could you|would you|please|kindly|i want to|i'd like to|i would like to|let's|help me|tell me about|give me|write a|write|create a|create|generate a|generate|draft a|draft|critique my|critique|check my|check|review my|review|analyze my|analyze|how to|how do i|what is a|what is|what are|which one of them|which one of|why is|why does|why did|reason for|cause of|can we|can i)\s+/i
+  // Strip question fillers
+  const fillerRegex = /^(can you|could you|would you|please|kindly|i want to|i'd like to|i would like to|let's|help me|tell me about|give me|write a|write|create a|create|generate a|generate|draft a|draft|critique my|critique|check my|check|review my|review|analyze my|analyze|how to|how do i|what is a|what is|what are|what has been|what have been|which one of them|which one of|why is|why does|why did|where do you think|where is|where are|can we|can i)\s+/i
 
   let prev = ''
   while (cleaned !== prev) {
@@ -49,22 +51,18 @@ function extractTopic(content, userMessage = '') {
   }
 
   cleaned = cleaned.replace(/^[^a-zA-Z0-9]+/, '').replace(/[^a-zA-Z0-9]+$/, '')
-
   const stopWords = new Set(['a', 'an', 'the', 'in', 'on', 'at', 'of', 'to', 'for', 'with', 'by', 'about', 'and', 'or', 'is', 'are', 'was', 'were', 'my', 'your', 'his', 'her', 'their', 'our', 'this', 'that', 'as', 'from', 'it', 'could', 'be'])
 
   let words = cleaned.split(/\s+/).filter(Boolean)
-
   while (words.length > 1 && stopWords.has(words[0].toLowerCase())) {
     words.shift()
   }
 
   if (!words.length) {
-    words = firstLine.replace(/[^a-zA-Z0-9\s]/g, '').split(/\s+/).filter(Boolean)
+    return 'New Conversation'
   }
-  if (!words.length) return 'New Chat'
 
   let titleWords = words.slice(0, 5)
-
   while (titleWords.length > 1 && stopWords.has(titleWords[titleWords.length - 1].toLowerCase())) {
     titleWords.pop()
   }
@@ -82,7 +80,73 @@ function extractTopic(content, userMessage = '') {
     title = title.slice(0, 42).trim() + '...'
   }
 
-  return title || 'New Chat'
+  return title || 'New Conversation'
+}
+
+/**
+ * Extract a concise 2-5 word title suitable for a chat conversation tab.
+ * Uses fast LLM generation with graceful timeout and smart heuristic fallback.
+ *
+ * @param {string} content     - Assistant response text
+ * @param {string} userMessage - User prompt text
+ * @returns {Promise<string>}
+ */
+async function extractTopic(content, userMessage = '') {
+  let cleanUserMsg = (userMessage || '')
+    .replace(/^\[Attached File:[^\]]+\][\s\S]*?"""[\s\S]*?"""\s*/gi, '')
+    .trim()
+  if (!cleanUserMsg) cleanUserMsg = userMessage || ''
+
+  const fallback = extractFallbackTopic(content, cleanUserMsg)
+
+  if (!process.env.DEEPSEEK_API_KEY) {
+    return fallback
+  }
+
+  try {
+    const promptSnippet = `User Inquiry: "${cleanUserMsg.slice(0, 300)}"\nResponse Context: "${(content || '').slice(0, 350)}"`
+    const completionPromise = aiService.getChatCompletion(
+      [
+        { role: 'system', content: TOPIC_SYSTEM },
+        { role: 'user', content: promptSnippet }
+      ],
+      'topic-extractor',
+      1,
+      500,
+      { max_tokens: 25 }
+    )
+
+    const timeoutPromise = new Promise((_, reject) =>
+      setTimeout(() => reject(new Error('Topic extraction timeout')), 3500)
+    )
+
+    const result = await Promise.race([completionPromise, timeoutPromise])
+    if (result && result.content) {
+      let rawTitle = result.content
+        .trim()
+        .replace(/^["'`#*]+|["'`#*]+$/g, '')
+        .replace(/^(title|topic):\s*/i, '')
+        .replace(/[\r\n\t]+/g, ' ')
+        .replace(/[.]+$/, '')
+        .trim()
+
+      if (rawTitle.length > 45) {
+        rawTitle = rawTitle.slice(0, 42).trim() + '...'
+      }
+
+      if (
+        rawTitle &&
+        rawTitle.length >= 3 &&
+        !/^new (chat|conversation)$/i.test(rawTitle)
+      ) {
+        return rawTitle
+      }
+    }
+  } catch (err) {
+    console.warn('[postProcessor] LLM extractTopic failed, using fallback:', err.message)
+  }
+
+  return fallback
 }
 
 // ── Contradiction Check ───────────────────────────────────────────────────────

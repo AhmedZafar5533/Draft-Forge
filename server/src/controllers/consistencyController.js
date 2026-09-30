@@ -117,6 +117,24 @@ function scanEntities(chapterText, entityLedger) {
   return Array.from(hits)
 }
 
+function segmentScenes(chapterText) {
+  if (!chapterText || typeof chapterText !== 'string') return chapterText
+
+  // Common scene break patterns: ***, * * *, ---, - - -, ###, ~~~, or multi-newlines with divider symbols
+  const sceneBreakRegex = /(?:\r?\n\s*){2,}(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:#\s*){3,}|~{3,}|_{3,})(?:\s*\r?\n){1,}/g
+
+  if (sceneBreakRegex.test(chapterText)) {
+    let sceneIndex = 1
+    const segmented = chapterText.replace(sceneBreakRegex, () => {
+      sceneIndex += 1
+      return `\n\n[SCENE ${sceneIndex}]\n\n`
+    })
+    return `[SCENE 1]\n\n${segmented}`
+  }
+
+  return chapterText
+}
+
 function pullSlices(hits, masterFile) {
   const slices = {
     characters: {},
@@ -150,6 +168,34 @@ function pullSlices(hits, masterFile) {
     }
     if (masterFile.key_objects_items && masterFile.key_objects_items[canonical]) {
       slices.key_items[canonical] = masterFile.key_objects_items[canonical]
+    }
+  }
+
+  // ── Co-Presence Expansion ──────────────────────────────────────────────────
+  // 1. Pull key items held by or associated with any matched character
+  const allItems = masterFile.key_items || masterFile.key_objects_items || {}
+  for (const [itemName, itemData] of Object.entries(allItems)) {
+    if (slices.key_items[itemName]) continue
+    const holder = typeof itemData === 'object'
+      ? (itemData.current_holder || itemData.holder || itemData.state || '')
+      : String(itemData)
+    for (const charName of Object.keys(slices.characters)) {
+      if (typeof holder === 'string' && holder.toLowerCase().includes(charName.toLowerCase())) {
+        slices.key_items[itemName] = itemData
+      }
+    }
+  }
+
+  // 2. Pull closely bound companions/relationships if mentioned or actively linked
+  for (const [charName, charData] of Object.entries(slices.characters)) {
+    if (Array.isArray(charData.relationships)) {
+      for (const rel of charData.relationships) {
+        for (const [otherName, otherData] of Object.entries(masterFile.characters || {})) {
+          if (!slices.characters[otherName] && typeof rel === 'string' && rel.toLowerCase().includes(otherName.toLowerCase())) {
+            slices.characters[otherName] = otherData
+          }
+        }
+      }
     }
   }
 
@@ -615,7 +661,7 @@ class ConsistencyController {
       const {
         chapterIndex,
         chapterName,
-        chapterContent,
+        chapterContent: rawChapterContent,
         isFirst,
         isLast,
         masterFile: inputMasterFile,
@@ -623,9 +669,11 @@ class ConsistencyController {
         contradictionsLog: inputContradictionsLog
       } = req.body
 
-      if (!chapterContent) {
+      if (!rawChapterContent) {
         return res.status(400).json({ error: 'chapterContent is required' })
       }
+
+      const chapterContent = segmentScenes(rawChapterContent)
 
       const hasMasterFile = inputMasterFile && Object.keys(inputMasterFile).length > 0
       const isFirstChapterFlow = isFirst || !hasMasterFile

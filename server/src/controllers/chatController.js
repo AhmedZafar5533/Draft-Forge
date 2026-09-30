@@ -66,17 +66,17 @@ class ChatController {
       // ── 1. Fetch bible (server-side) ────────────────────────────────────────
       const bible = getStoryBible(project_id)
 
-      // ── 1b. Load Story Brain from Master File (Read-Only) ────────────────────
-      // Master file is exclusively updated via chapter consistency analysis.
-      // Injected into chat context ONLY when the user enables the project memory switch.
-      let storyBrainText = ''
+      // ── 1b. Load Story Brain from Master File (Two-Tier: Crown + Needle) ─────
+      let storyCrownText = ''
+      let dynamicNeedleText = ''
+      let cachedMasterFile = null
       if (includeProjectMemory && project_id) {
         try {
           const masterFilePath = path.join(project_id, '.consistency', 'master_file.json')
           if (fs.existsSync(masterFilePath)) {
             const raw = fs.readFileSync(masterFilePath, 'utf-8')
-            const masterFile = JSON.parse(raw)
-            storyBrainText = contextBuilder.formatStoryBrainForPrompt(masterFile)
+            cachedMasterFile = JSON.parse(raw)
+            storyCrownText = contextBuilder.formatStoryCrown(cachedMasterFile)
           }
         } catch (err) {
           console.warn('[Chat] Failed to load story brain from master_file.json:', err.message)
@@ -112,6 +112,15 @@ class ChatController {
       console.log(
         `[Chat] mode=${resolvedMode} | intent=${routerResult.intent} | commit=${commitDetection.action}`
       )
+
+      // ── 2b. Extract Dynamic Needle from Master File for Mentioned Entities ──
+      if (cachedMasterFile) {
+        dynamicNeedleText = contextBuilder.extractDynamicNeedle(
+          cachedMasterFile,
+          userMessage,
+          routerResult.entities
+        )
+      }
 
       // ── 3. Contradiction Check (Non-blocking / Parallel) ────────────────────
       // Only runs if the story bible actually has established entries.
@@ -155,7 +164,8 @@ class ChatController {
           pinnedContext,
           sessionMemory,
           entities: routerResult.entities,
-          storyBrainText
+          storyCrownText,
+          dynamicNeedleText
         })
 
         if (commitDetection.action === 'show_modal') {
@@ -169,7 +179,12 @@ class ChatController {
           const checkResult = await contradictionPromise
           contradictions = checkResult?.contradictions || []
         }
-        const topic = turnCount === 0 ? extractTopic(result.content, userMessage) : null
+        const needsTitle =
+          turnCount === 0 ||
+          !req.body.title ||
+          req.body.title === 'New Conversation' ||
+          req.body.title === 'New Chat'
+        const topic = needsTitle ? await extractTopic(result.content, userMessage) : null
         return res.json({
           content: result.content,
           topic,
@@ -195,7 +210,12 @@ class ChatController {
           sseWrite(res, { content: word + ' ' })
           await new Promise((r) => setTimeout(r, 20))
         }
-        const topic = turnCount === 0 ? extractTopic(clarification, userMessage) : null
+        const needsTitle =
+          turnCount === 0 ||
+          !req.body.title ||
+          req.body.title === 'New Conversation' ||
+          req.body.title === 'New Chat'
+        const topic = needsTitle ? await extractTopic(clarification, userMessage) : null
         sseWrite(res, {
           type: 'metadata',
           topic,
@@ -226,7 +246,8 @@ class ChatController {
         pinnedContext,
         sessionMemory,
         entities: routerResult.entities,
-        storyBrainText
+        storyCrownText,
+        dynamicNeedleText
       })
 
       if (commitDetection.action === 'show_modal') {
@@ -293,8 +314,13 @@ class ChatController {
         })
       }
 
-      // ── 11. Instant Non-LLM Topic Extraction (0 extra API calls) ─────────────
-      const topic = turnCount === 0 ? extractTopic(fullContent, userMessage) : null
+      // ── 11. Topic Extraction (AI Title Generator with Fallback) ─────────────
+      const needsTitle =
+        turnCount === 0 ||
+        !req.body.title ||
+        req.body.title === 'New Conversation' ||
+        req.body.title === 'New Chat'
+      const topic = needsTitle ? await extractTopic(fullContent, userMessage) : null
 
       // ── 12. Send SSE metadata packet to frontend ────────────────────────────
       sseWrite(res, {

@@ -707,7 +707,8 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
 
   const handleSend = useCallback(
     async (customValue) => {
-      const finalValue = typeof customValue === 'string' ? customValue : inputRef.current || ''
+      const isCustom = typeof customValue === 'string'
+      const finalValue = isCustom ? customValue : inputRef.current || ''
       if (!finalValue.trim()) return
       if (isGenerating) return
 
@@ -719,7 +720,7 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
       }
 
       let content = finalValue
-      if (attachedFileId) {
+      if (!isCustom && attachedFileId) {
         const fileName = items[attachedFileId]?.name || 'Unknown File'
         try {
           const fileData = await window.api.file.read(attachedFileId)
@@ -745,16 +746,18 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
       const userMessage = { id: Date.now(), role: 'user', content, timestamp: Date.now() }
       addChatMessage(userMessage, chatIdToUse)
 
-      inputRef.current = ''
-      if (textareaRef.current) {
-        textareaRef.current.value = ''
-        textareaRef.current.style.height = 'auto'
-      }
-      setHasText(false)
-      setAttachedFileId(null)
+      if (!isCustom) {
+        inputRef.current = ''
+        if (textareaRef.current) {
+          textareaRef.current.value = ''
+          textareaRef.current.style.height = 'auto'
+        }
+        setHasText(false)
+        setAttachedFileId(null)
 
-      useAIStore.getState().setDraftChatInput(chatIdToUse, '')
-      useAIStore.getState().setDraftChatInput(activeChatId, '')
+        useAIStore.getState().setDraftChatInput(chatIdToUse, '')
+        useAIStore.getState().setDraftChatInput(activeChatId, '')
+      }
 
       setTimeout(() => scrollToBottom(), 30)
 
@@ -923,7 +926,8 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
             await window.api.consistency.writeState(projectId, {
               masterFile: data.masterFile,
               entityLedger: data.entityLedger,
-              contradictionsLog: data.contradictionsLog
+              contradictionsLog: data.contradictionsLog,
+              chapterInfo: { chapterIndex: i, chapterName: ch.name, chapterId: ch.id }
             })
 
             const filename =
@@ -1232,6 +1236,8 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
                           isGenerating={isGenerating && idx === messages.length - 1}
                           sessionId={activeChatId}
                           allMessages={messages}
+                          msgIndex={idx}
+                          onSend={handleSend}
                         />
                       </div>
                     )

@@ -33,6 +33,7 @@ import { importScrivenerProject } from './services/scrivenerImporter.js'
 import { saveSessionState, getSessionState } from './sessionStore.js'
 import { recordDailyStats, incrementSessionCount, getWritingStats } from './writingStatsStore.js'
 import { processChapterMentions } from './services/characterExtractor.js'
+import StoryBrainManager from './services/StoryBrainManager.js'
 
 // Store current project path in memory
 let currentProjectPath = null
@@ -902,54 +903,25 @@ function registerIPCHandlers() {
     return getSnapshots(sessionId)
   })
 
-  // Consistency File Handlers
+  // Consistency SQLite Story Brain Handlers
   safeHandle('consistency:wipe', async (event, { projectId }) => {
-    const dir = join(projectId, '.consistency')
-    if (existsSync(dir)) {
-      rmSync(dir, { recursive: true, force: true })
-    }
-    return { success: true }
+    return await StoryBrainManager.wipe(projectId)
   })
 
   safeHandle('consistency:readState', async (event, { projectId }) => {
-    const dir = join(projectId, '.consistency')
-    const masterFilePath = join(dir, 'master_file.json')
-    const ledgerPath = join(dir, 'entity_ledger.json')
-    const contradictionsPath = join(dir, 'contradictions_log.json')
-
-    let masterFile = {}
-    let entityLedger = {}
-    let contradictionsLog = []
-
-    if (existsSync(masterFilePath)) {
-      try { masterFile = JSON.parse(readFileSync(masterFilePath, 'utf-8')) } catch (e) { console.error(e) }
-    }
-    if (existsSync(ledgerPath)) {
-      try { entityLedger = JSON.parse(readFileSync(ledgerPath, 'utf-8')) } catch (e) { console.error(e) }
-    }
-    if (existsSync(contradictionsPath)) {
-      try { contradictionsLog = JSON.parse(readFileSync(contradictionsPath, 'utf-8')) } catch (e) { console.error(e) }
-    }
-
-    return { masterFile, entityLedger, contradictionsLog }
+    return await StoryBrainManager.getState(projectId)
   })
 
   safeHandle('consistency:writeState', async (event, { projectId, state }) => {
-    const dir = join(projectId, '.consistency')
-    if (!existsSync(dir)) {
-      mkdirSync(dir, { recursive: true })
-    }
-    const { masterFile, entityLedger, contradictionsLog } = state
-    if (masterFile) {
-      writeFileSync(join(dir, 'master_file.json'), JSON.stringify(masterFile, null, 2), 'utf-8')
-    }
-    if (entityLedger) {
-      writeFileSync(join(dir, 'entity_ledger.json'), JSON.stringify(entityLedger, null, 2), 'utf-8')
-    }
-    if (contradictionsLog) {
-      writeFileSync(join(dir, 'contradictions_log.json'), JSON.stringify(contradictionsLog, null, 2), 'utf-8')
-    }
-    return { success: true }
+    return await StoryBrainManager.commitState(projectId, state)
+  })
+
+  safeHandle('consistency:queryHistory', async (event, { projectId, entityId }) => {
+    return await StoryBrainManager.queryHistory(projectId, entityId)
+  })
+
+  safeHandle('consistency:queryNeedle', async (event, { projectId, entityNames }) => {
+    return await StoryBrainManager.queryDynamicNeedle(projectId, entityNames)
   })
 
   safeHandle('consistency:writeExtraction', async (event, { projectId, filename, content }) => {

@@ -1,0 +1,1105 @@
+/**
+ * StoryBrainManager.js
+ * Embedded SQLite Story Brain engine for novel continuity, character tracking,
+ * temporal delta snapshots, and relation-aware alias matching.
+ * Uses sql.js (pure JavaScript/WASM SQLite).
+ */
+
+import initSqlJs from 'sql.js'
+import { join } from 'path'
+import {
+  readFileSync,
+  writeFileSync,
+  existsSync,
+  mkdirSync,
+  rmSync
+} from 'fs'
+
+let SQL = null
+const openDbs = new Map() // projectId -> SQL.Database
+
+/**
+ * Lazy-load sql.js engine
+ */
+async function getSql() {
+  if (!SQL) {
+    SQL = await initSqlJs()
+  }
+  return SQL
+}
+
+// ── File Path Helpers ────────────────────────────────────────────────────────
+
+const getConsistencyDir = (projectId) => join(projectId, '.consistency')
+const getDbPath = (projectId) => join(getConsistencyDir(projectId), 'story_brain.db')
+const getBakPath = (projectId) => join(getConsistencyDir(projectId), 'story_brain.db.bak')
+const getMasterFilePath = (projectId) => join(getConsistencyDir(projectId), 'master_file.json')
+const getLedgerPath = (projectId) => join(getConsistencyDir(projectId), 'entity_ledger.json')
+const getContradictionsPath = (projectId) =>
+  join(getConsistencyDir(projectId), 'contradictions_log.json')
+
+// ── Schema Initialization ────────────────────────────────────────────────────
+
+function initSchema(db) {
+  db.run(`PRAGMA foreign_keys = ON;`)
+
+  // 1. Story Framework / High-Level Metadata
+  db.run(`
+    CREATE TABLE IF NOT EXISTS story_framework (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      premise TEXT,
+      themes TEXT,
+      tone_and_style TEXT,
+      setting_overview TEXT,
+      genre TEXT,
+      pov TEXT,
+      narrative_tense TEXT,
+      updated_at TEXT
+    );
+  `)
+
+  // 2. Canonical Entities Directory
+  db.run(`
+    CREATE TABLE IF NOT EXISTS entities (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      type TEXT NOT NULL,
+      role TEXT,
+      importance TEXT,
+      physical_traits TEXT,
+      psychology_and_motivation TEXT,
+      current_status TEXT DEFAULT 'alive',
+      inventory TEXT,
+      active_injuries TEXT,
+      details_json TEXT,
+      created_at TEXT,
+      updated_at TEXT
+    );
+  `)
+
+  // 3. Entity Aliases (for whole-word matching)
+  db.run(`
+    CREATE TABLE IF NOT EXISTS entity_aliases (
+      alias TEXT PRIMARY KEY,
+      entity_id TEXT NOT NULL,
+      confidence REAL DEFAULT 1.0,
+      created_at TEXT,
+      FOREIGN KEY (entity_id) REFERENCES entities(id) ON DELETE CASCADE
+    );
+  `)
+
+  // 4. Temporal Chapter State Deltas (Time-Travel per Chapter)
+  db.run(`
+    CREATE TABLE IF NOT EXISTS entity_state_deltas (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_id TEXT NOT NULL,
+      chapter_index INTEGER NOT NULL,
+      chapter_name TEXT,
+      scene_index INTEGER DEFAULT 0,
+      status TEXT,
+      location TEXT,
+      active_injuries TEXT,
+      inventory TEXT,
+      motivation TEXT,
+      delta_summary TEXT,
+      timestamp TEXT,
+      FOREIGN KEY (entity_id) REFERENCES entities(id) ON DELETE CASCADE
+    );
+  `)
+
+  // 5. Plot Threads & Arcs
+  db.run(`
+    CREATE TABLE IF NOT EXISTS plot_threads (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      description TEXT,
+      status TEXT DEFAULT 'active',
+      urgency TEXT,
+      clues_and_payoffs TEXT,
+      introduced_chapter TEXT,
+      resolved_chapter TEXT,
+      updated_at TEXT
+    );
+  `)
+
+  // 6. Timeline Beats
+  db.run(`
+    CREATE TABLE IF NOT EXISTS timeline_beats (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      chapter_index INTEGER,
+      chapter_name TEXT,
+      order_index INTEGER,
+      event_id TEXT,
+      time_of_day TEXT,
+      location TEXT,
+      participants TEXT,
+      event_summary TEXT NOT NULL,
+      timestamp TEXT
+    );
+  `)
+
+  // 7. Contradictions Log
+  db.run(`
+    CREATE TABLE IF NOT EXISTS contradictions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      chapter_name TEXT,
+      severity TEXT NOT NULL,
+      category TEXT,
+      entity TEXT,
+      established_fact TEXT,
+      chapter_evidence TEXT,
+      explanation TEXT,
+      suggested_fix TEXT,
+      resolved_status TEXT DEFAULT 'unresolved',
+      timestamp TEXT
+    );
+  `)
+
+  // Indices
+  db.run(`CREATE INDEX IF NOT EXISTS idx_entity_type ON entities(type);`)
+  db.run(`CREATE INDEX IF NOT EXISTS idx_alias_entity ON entity_aliases(entity_id);`)
+  db.run(`CREATE INDEX IF NOT EXISTS idx_deltas_entity ON entity_state_deltas(entity_id, chapter_index);`)
+  db.run(`CREATE INDEX IF NOT EXISTS idx_timeline_ch ON timeline_beats(chapter_index);`)
+  db.run(`CREATE INDEX IF NOT EXISTS idx_contradictions_sev ON contradictions(severity);`)
+}
+
+// ── Persistence Helpers ──────────────────────────────────────────────────────
+
+function saveDbSync(projectId, db) {
+  try {
+    const consistencyDir = getConsistencyDir(projectId)
+    if (!existsSync(consistencyDir)) {
+      mkdirSync(consistencyDir, { recursive: true })
+    }
+
+    const dbPath = getDbPath(projectId)
+    const bakPath = getBakPath(projectId)
+
+    if (existsSync(dbPath)) {
+      try {
+        writeFileSync(bakPath, readFileSync(dbPath))
+      } catch (e) {
+        console.warn('[StoryBrain] Backup write error:', e.message)
+      }
+    }
+
+    const data = db.export()
+    const buffer = Buffer.from(data)
+    const tempPath = dbPath + `.tmp_${Date.now()}`
+
+    writeFileSync(tempPath, buffer)
+    try {
+      const { renameSync } = require('fs')
+      renameSync(tempPath, dbPath)
+    } catch {
+      writeFileSync(dbPath, buffer)
+    }
+  } catch (err) {
+    console.error('[StoryBrain] saveDbSync error:', err)
+  }
+}
+
+// ── Seed from existing master_file.json (Auto-Migration) ──────────────────────
+
+function seedFromMasterFile(projectId, db) {
+  const masterFilePath = getMasterFilePath(projectId)
+  const ledgerPath = getLedgerPath(projectId)
+  const contradictionsPath = getContradictionsPath(projectId)
+
+  if (!existsSync(masterFilePath)) return false
+
+  console.log(`[StoryBrain] Migrating legacy master_file.json into SQLite for project: ${projectId}`)
+  let masterFile = {}
+  let entityLedger = {}
+  let contradictionsLog = []
+
+  try {
+    masterFile = JSON.parse(readFileSync(masterFilePath, 'utf-8'))
+  } catch (e) {
+    console.error('[StoryBrain] Failed to read master_file.json for migration:', e)
+    return false
+  }
+
+  if (existsSync(ledgerPath)) {
+    try {
+      entityLedger = JSON.parse(readFileSync(ledgerPath, 'utf-8'))
+    } catch (e) {}
+  }
+  if (existsSync(contradictionsPath)) {
+    try {
+      contradictionsLog = JSON.parse(readFileSync(contradictionsPath, 'utf-8'))
+    } catch (e) {}
+  }
+
+  const now = new Date().toISOString()
+
+  db.run('BEGIN TRANSACTION;')
+  try {
+    // 1. Framework
+    const sf = masterFile.story_framework || {}
+    db.run(
+      `INSERT OR REPLACE INTO story_framework 
+       (id, premise, themes, tone_and_style, setting_overview, genre, pov, narrative_tense, updated_at)
+       VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        sf.premise || '',
+        JSON.stringify(sf.themes || []),
+        sf.tone_and_style || '',
+        sf.setting_overview || '',
+        sf.genre || '',
+        sf.pov || '',
+        sf.narrative_tense || '',
+        now
+      ]
+    )
+
+    // 2. Entities
+    const insertEntity = (id, name, type, role, imp, phys, psych, status, inv, inj, details) => {
+      db.run(
+        `INSERT OR REPLACE INTO entities 
+         (id, name, type, role, importance, physical_traits, psychology_and_motivation, current_status, inventory, active_injuries, details_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          id,
+          name,
+          type,
+          role || '',
+          imp || 'supporting',
+          phys || '',
+          psych || '',
+          status || 'alive',
+          typeof inv === 'object' ? JSON.stringify(inv) : inv || '',
+          typeof inj === 'object' ? JSON.stringify(inj) : inj || '',
+          JSON.stringify(details || {}),
+          now,
+          now
+        ]
+      )
+    }
+
+    if (masterFile.characters) {
+      for (const [name, c] of Object.entries(masterFile.characters)) {
+        insertEntity(
+          name,
+          c.name || name,
+          'characters',
+          c.role || c.role_or_faction,
+          c.importance,
+          c.physical_traits,
+          c.psychology_and_motivation || c.motivation,
+          c.status,
+          c.inventory || c.inventory_and_weapons,
+          c.active_injuries,
+          c
+        )
+      }
+    }
+
+    const locations = masterFile.locations || masterFile.locations_settings || {}
+    for (const [name, loc] of Object.entries(locations)) {
+      insertEntity(
+        name,
+        loc.name || name,
+        'locations',
+        'location',
+        'supporting',
+        '',
+        '',
+        loc.status || 'intact',
+        '',
+        '',
+        loc
+      )
+    }
+
+    const lore = masterFile.lore_rules || masterFile.power_systems || {}
+    for (const [name, rule] of Object.entries(lore)) {
+      insertEntity(
+        name,
+        rule.name || name,
+        'lore_rules',
+        rule.type || 'lore',
+        'supporting',
+        '',
+        '',
+        'established',
+        '',
+        '',
+        rule
+      )
+    }
+
+    const items = masterFile.key_items || masterFile.key_objects_items || {}
+    for (const [name, item] of Object.entries(items)) {
+      insertEntity(
+        name,
+        item.name || name,
+        'key_items',
+        'item',
+        'supporting',
+        '',
+        '',
+        item.state || 'intact',
+        '',
+        '',
+        item
+      )
+    }
+
+    // 3. Aliases
+    for (const [alias, data] of Object.entries(entityLedger)) {
+      if (data && data.canonical) {
+        db.run(
+          `INSERT OR REPLACE INTO entity_aliases (alias, entity_id, confidence, created_at) VALUES (?, ?, 1.0, ?)`,
+          [alias, data.canonical, now]
+        )
+      }
+    }
+
+    // 4. Plot Threads
+    const pa = masterFile.plot_architecture || {}
+    const addThreads = (arr, status) => {
+      if (!Array.isArray(arr)) return
+      arr.forEach((item, idx) => {
+        const id = `${status}_${idx}_${Date.now()}`
+        const title = typeof item === 'string' ? item : item.title || item.setup || item.question || `Thread ${idx + 1}`
+        const desc = typeof item === 'object' ? JSON.stringify(item) : ''
+        db.run(
+          `INSERT OR REPLACE INTO plot_threads (id, title, description, status, updated_at) VALUES (?, ?, ?, ?, ?)`,
+          [id, title, desc, status, now]
+        )
+      })
+    }
+    addThreads(pa.active_plot_threads, 'active')
+    addThreads(pa.resolved_plot_threads, 'resolved')
+    addThreads(pa.unresolved_mysteries || pa.open_mysteries, 'mystery')
+    addThreads(pa.foreshadowing_and_setups, 'foreshadowing')
+
+    // 5. Timeline Beats
+    if (Array.isArray(masterFile.timeline)) {
+      masterFile.timeline.forEach((ev, idx) => {
+        const summary = typeof ev === 'string' ? ev : ev.summary || ev.event || ev.description || ''
+        const eventId = typeof ev === 'object' ? ev.event_id || '' : ''
+        const timeOfDay = typeof ev === 'object' ? ev.time_of_day || '' : ''
+        const loc = typeof ev === 'object' ? ev.location || '' : ''
+        const parts = typeof ev === 'object' && Array.isArray(ev.participants) ? JSON.stringify(ev.participants) : '[]'
+        db.run(
+          `INSERT INTO timeline_beats (chapter_index, chapter_name, order_index, event_id, time_of_day, location, participants, event_summary, timestamp)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [idx, ev.chapter || '', idx, eventId, timeOfDay, loc, parts, summary, now]
+        )
+      })
+    }
+
+    // 6. Contradictions
+    if (Array.isArray(contradictionsLog)) {
+      contradictionsLog.forEach((c) => {
+        db.run(
+          `INSERT INTO contradictions (chapter_name, severity, category, entity, established_fact, chapter_evidence, explanation, suggested_fix, resolved_status, timestamp)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'unresolved', ?)`,
+          [
+            c.chapter || '',
+            c.severity || 'warning',
+            c.type || '',
+            c.entity || '',
+            c.established_fact || '',
+            c.chapter_evidence || '',
+            c.explanation || '',
+            c.suggested_fix || '',
+            c.timestamp || now
+          ]
+        )
+      })
+    }
+
+    db.run('COMMIT;')
+    console.log('[StoryBrain] Successfully migrated master_file.json to SQLite story_brain.db!')
+    saveDbSync(projectId, db)
+    return true
+  } catch (err) {
+    db.run('ROLLBACK;')
+    console.error('[StoryBrain] Migration failed, rolling back:', err)
+    return false
+  }
+}
+
+// ── Open Database Connection ─────────────────────────────────────────────────
+
+export async function open(projectId) {
+  if (openDbs.has(projectId)) {
+    return openDbs.get(projectId)
+  }
+
+  const SQL = await getSql()
+  const consistencyDir = getConsistencyDir(projectId)
+  if (!existsSync(consistencyDir)) {
+    mkdirSync(consistencyDir, { recursive: true })
+  }
+
+  const dbPath = getDbPath(projectId)
+  const bakPath = getBakPath(projectId)
+  let db = null
+
+  if (existsSync(dbPath)) {
+    try {
+      const buffer = readFileSync(dbPath)
+      db = new SQL.Database(buffer)
+      db.exec('SELECT count(*) FROM sqlite_master;')
+    } catch (err) {
+      console.warn('[StoryBrain] Primary DB failed, attempting .bak restore:', err.message)
+      if (existsSync(bakPath)) {
+        try {
+          const bakBuffer = readFileSync(bakPath)
+          db = new SQL.Database(bakBuffer)
+          db.exec('SELECT count(*) FROM sqlite_master;')
+          writeFileSync(dbPath, bakBuffer)
+        } catch (bakErr) {
+          console.error('[StoryBrain] .bak recovery failed, initializing fresh DB:', bakErr.message)
+          db = new SQL.Database()
+        }
+      } else {
+        db = new SQL.Database()
+      }
+    }
+  } else {
+    db = new SQL.Database()
+  }
+
+  initSchema(db)
+
+  // Check if this was a fresh DB and if legacy master_file.json exists to migrate
+  const countRes = db.exec('SELECT count(*) FROM entities;')
+  const entityCount = countRes.length && countRes[0].values.length ? countRes[0].values[0][0] : 0
+  if (entityCount === 0 && existsSync(getMasterFilePath(projectId))) {
+    seedFromMasterFile(projectId, db)
+  }
+
+  openDbs.set(projectId, db)
+  return db
+}
+
+// ── Export Projections (Synchronized JSON files) ─────────────────────────────
+
+export function exportProjections(projectId, db) {
+  try {
+    const consistencyDir = getConsistencyDir(projectId)
+    if (!existsSync(consistencyDir)) {
+      mkdirSync(consistencyDir, { recursive: true })
+    }
+
+    const state = getStateFromDb(db)
+
+    writeFileSync(
+      getMasterFilePath(projectId),
+      JSON.stringify(state.masterFile, null, 2),
+      'utf-8'
+    )
+    writeFileSync(
+      getLedgerPath(projectId),
+      JSON.stringify(state.entityLedger, null, 2),
+      'utf-8'
+    )
+    writeFileSync(
+      getContradictionsPath(projectId),
+      JSON.stringify(state.contradictionsLog, null, 2),
+      'utf-8'
+    )
+  } catch (err) {
+    console.error('[StoryBrain] exportProjections error:', err)
+  }
+}
+
+// ── Get State from SQLite ───────────────────────────────────────────────────
+
+function getStateFromDb(db) {
+  // 1. Framework
+  let story_framework = {
+    premise: '',
+    themes: [],
+    tone_and_style: '',
+    setting_overview: '',
+    genre: '',
+    pov: '',
+    narrative_tense: ''
+  }
+
+  const fwRes = db.exec('SELECT * FROM story_framework WHERE id = 1;')
+  if (fwRes.length && fwRes[0].values.length) {
+    const cols = fwRes[0].columns
+    const row = fwRes[0].values[0]
+    const fwObj = {}
+    cols.forEach((c, i) => (fwObj[c] = row[i]))
+    try {
+      fwObj.themes = fwObj.themes ? JSON.parse(fwObj.themes) : []
+    } catch {
+      fwObj.themes = []
+    }
+    story_framework = { ...story_framework, ...fwObj }
+  }
+
+  // 2. Entities
+  const characters = {}
+  const locations = {}
+  const lore_rules = {}
+  const key_items = {}
+
+  const entityStmt = db.prepare('SELECT * FROM entities;')
+  while (entityStmt.step()) {
+    const e = entityStmt.getAsObject()
+    let details = {}
+    try {
+      details = e.details_json ? JSON.parse(e.details_json) : {}
+    } catch {}
+
+    let injuries = []
+    try {
+      injuries = e.active_injuries ? JSON.parse(e.active_injuries) : []
+    } catch {
+      injuries = e.active_injuries ? [e.active_injuries] : []
+    }
+
+    let inventory = []
+    try {
+      inventory = e.inventory ? JSON.parse(e.inventory) : []
+    } catch {
+      inventory = e.inventory ? [e.inventory] : []
+    }
+
+    if (e.type === 'characters') {
+      characters[e.name] = {
+        name: e.name,
+        role: e.role,
+        importance: e.importance,
+        status: e.current_status,
+        physical_traits: e.physical_traits,
+        motivation: e.psychology_and_motivation,
+        inventory,
+        active_injuries: injuries,
+        ...details
+      }
+    } else if (e.type === 'locations') {
+      locations[e.name] = {
+        name: e.name,
+        status: e.current_status,
+        ...details
+      }
+    } else if (e.type === 'lore_rules') {
+      lore_rules[e.name] = {
+        name: e.name,
+        type: e.role,
+        ...details
+      }
+    } else if (e.type === 'key_items') {
+      key_items[e.name] = {
+        name: e.name,
+        state: e.current_status,
+        ...details
+      }
+    }
+  }
+  entityStmt.free()
+
+  // 3. Aliases -> Entity Ledger & Character Aliases
+  const entityLedger = {}
+  const aliasStmt = db.prepare(
+    'SELECT a.alias, a.entity_id, e.type FROM entity_aliases a JOIN entities e ON a.entity_id = e.id;'
+  )
+  while (aliasStmt.step()) {
+    const a = aliasStmt.getAsObject()
+    entityLedger[a.alias] = { canonical: a.entity_id, type: a.type }
+    if (a.type === 'characters' && characters[a.entity_id]) {
+      if (!Array.isArray(characters[a.entity_id].aliases)) {
+        characters[a.entity_id].aliases = []
+      }
+      if (!characters[a.entity_id].aliases.includes(a.alias) && a.alias !== a.entity_id) {
+        characters[a.entity_id].aliases.push(a.alias)
+      }
+    }
+  }
+  aliasStmt.free()
+
+  // Ensure canonical names are in entityLedger
+  for (const name of Object.keys(characters)) {
+    if (!entityLedger[name]) entityLedger[name] = { canonical: name, type: 'characters', aliases: characters[name].aliases || [] }
+  }
+  for (const name of Object.keys(locations)) {
+    if (!entityLedger[name]) entityLedger[name] = { canonical: name, type: 'locations' }
+  }
+  for (const name of Object.keys(lore_rules)) {
+    if (!entityLedger[name]) entityLedger[name] = { canonical: name, type: 'lore_rules' }
+  }
+  for (const name of Object.keys(key_items)) {
+    if (!entityLedger[name]) entityLedger[name] = { canonical: name, type: 'key_items' }
+  }
+
+  // 4. Plot Threads
+  const plot_architecture = {
+    active_plot_threads: [],
+    resolved_plot_threads: [],
+    unresolved_mysteries: [],
+    foreshadowing_and_setups: []
+  }
+
+  const threadStmt = db.prepare('SELECT * FROM plot_threads;')
+  while (threadStmt.step()) {
+    const t = threadStmt.getAsObject()
+    if (t.status === 'active') plot_architecture.active_plot_threads.push(t.title)
+    else if (t.status === 'resolved') plot_architecture.resolved_plot_threads.push(t.title)
+    else if (t.status === 'mystery') plot_architecture.unresolved_mysteries.push(t.title)
+    else if (t.status === 'foreshadowing') plot_architecture.foreshadowing_and_setups.push(t.title)
+  }
+  threadStmt.free()
+
+  // 5. Timeline
+  const timeline = []
+  const timeStmt = db.prepare('SELECT * FROM timeline_beats ORDER BY chapter_index ASC, order_index ASC, id ASC;')
+  while (timeStmt.step()) {
+    const b = timeStmt.getAsObject()
+    let participants = []
+    try {
+      participants = b.participants ? JSON.parse(b.participants) : []
+    } catch {}
+    timeline.push({
+      event_id: b.event_id,
+      chapter: b.chapter_name,
+      time_of_day: b.time_of_day,
+      location: b.location,
+      participants,
+      summary: b.event_summary
+    })
+  }
+  timeStmt.free()
+
+  // 6. Contradictions
+  const contradictionsLog = []
+  const contStmt = db.prepare('SELECT * FROM contradictions ORDER BY id ASC;')
+  while (contStmt.step()) {
+    const c = contStmt.getAsObject()
+    contradictionsLog.push({
+      id: c.id,
+      chapter: c.chapter_name,
+      severity: c.severity,
+      type: c.category,
+      entity: c.entity,
+      established_fact: c.established_fact,
+      chapter_evidence: c.chapter_evidence,
+      explanation: c.explanation,
+      suggested_fix: c.suggested_fix,
+      resolved_status: c.resolved_status,
+      timestamp: c.timestamp
+    })
+  }
+  contStmt.free()
+
+  const masterFile = {
+    story_framework,
+    plot_architecture,
+    characters,
+    locations,
+    lore_rules,
+    key_items,
+    timeline
+  }
+
+  return { masterFile, entityLedger, contradictionsLog }
+}
+
+// ── Public State Read API ────────────────────────────────────────────────────
+
+export async function getState(projectId) {
+  const db = await open(projectId)
+  return getStateFromDb(db)
+}
+
+// ── Public State Commit API ──────────────────────────────────────────────────
+
+export async function commitState(projectId, { masterFile, entityLedger, contradictionsLog, chapterInfo }) {
+  const db = await open(projectId)
+  const now = new Date().toISOString()
+
+  db.run('BEGIN TRANSACTION;')
+  try {
+    // 1. Update Framework
+    if (masterFile?.story_framework) {
+      const sf = masterFile.story_framework
+      db.run(
+        `INSERT OR REPLACE INTO story_framework 
+         (id, premise, themes, tone_and_style, setting_overview, genre, pov, narrative_tense, updated_at)
+         VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          sf.premise || '',
+          JSON.stringify(sf.themes || []),
+          sf.tone_and_style || '',
+          sf.setting_overview || '',
+          sf.genre || '',
+          sf.pov || '',
+          sf.narrative_tense || '',
+          now
+        ]
+      )
+    }
+
+    // 2. Upsert Entities
+    const upsertEntity = (id, name, type, role, imp, phys, psych, status, inv, inj, details) => {
+      db.run(
+        `INSERT OR REPLACE INTO entities 
+         (id, name, type, role, importance, physical_traits, psychology_and_motivation, current_status, inventory, active_injuries, details_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT created_at FROM entities WHERE id = ?), ?), ?)`,
+        [
+          id,
+          name,
+          type,
+          role || '',
+          imp || 'supporting',
+          phys || '',
+          psych || '',
+          status || 'alive',
+          typeof inv === 'object' ? JSON.stringify(inv) : inv || '',
+          typeof inj === 'object' ? JSON.stringify(inj) : inj || '',
+          JSON.stringify(details || {}),
+          id,
+          now,
+          now
+        ]
+      )
+    }
+
+    if (masterFile?.characters) {
+      for (const [name, c] of Object.entries(masterFile.characters)) {
+        upsertEntity(
+          name,
+          c.name || name,
+          'characters',
+          c.role || c.role_or_faction,
+          c.importance,
+          c.physical_traits,
+          c.psychology_and_motivation || c.motivation,
+          c.status,
+          c.inventory || c.inventory_and_weapons,
+          c.active_injuries,
+          c
+        )
+      }
+    }
+
+    const locations = masterFile?.locations || masterFile?.locations_settings || {}
+    for (const [name, loc] of Object.entries(locations)) {
+      upsertEntity(
+        name,
+        loc.name || name,
+        'locations',
+        'location',
+        'supporting',
+        '',
+        '',
+        loc.status || 'intact',
+        '',
+        '',
+        loc
+      )
+    }
+
+    const lore = masterFile?.lore_rules || masterFile?.power_systems || {}
+    for (const [name, rule] of Object.entries(lore)) {
+      upsertEntity(
+        name,
+        rule.name || name,
+        'lore_rules',
+        rule.type || 'lore',
+        'supporting',
+        '',
+        '',
+        'established',
+        '',
+        '',
+        rule
+      )
+    }
+
+    const items = masterFile?.key_items || masterFile?.key_objects_items || {}
+    for (const [name, item] of Object.entries(items)) {
+      upsertEntity(
+        name,
+        item.name || name,
+        'key_items',
+        'item',
+        'supporting',
+        '',
+        '',
+        item.state || 'intact',
+        '',
+        '',
+        item
+      )
+    }
+
+    // 3. Upsert Aliases
+    if (entityLedger && typeof entityLedger === 'object') {
+      for (const [alias, data] of Object.entries(entityLedger)) {
+        if (data && data.canonical) {
+          db.run(
+            `INSERT OR REPLACE INTO entity_aliases (alias, entity_id, confidence, created_at) VALUES (?, ?, 1.0, ?)`,
+            [alias, data.canonical, now]
+          )
+        }
+      }
+    }
+
+    // 4. Temporal Chapter State Deltas
+    // Record temporal snapshot for entities when chapterInfo is present
+    if (chapterInfo && masterFile?.characters) {
+      const chIdx = chapterInfo.chapterIndex ?? 0
+      const chName = chapterInfo.chapterName || `Chapter ${chIdx + 1}`
+
+      for (const [name, c] of Object.entries(masterFile.characters)) {
+        const invStr = typeof c.inventory === 'object' ? JSON.stringify(c.inventory) : c.inventory || ''
+        const injStr = typeof c.active_injuries === 'object' ? JSON.stringify(c.active_injuries) : c.active_injuries || ''
+        const loc = c.current_location || ''
+        const mot = c.psychology_and_motivation || c.motivation || ''
+
+        // Delete previous delta for same entity & chapter to keep deltas idempotent
+        db.run(
+          'DELETE FROM entity_state_deltas WHERE entity_id = ? AND chapter_index = ?;',
+          [name, chIdx]
+        )
+
+        db.run(
+          `INSERT INTO entity_state_deltas 
+           (entity_id, chapter_index, chapter_name, scene_index, status, location, active_injuries, inventory, motivation, delta_summary, timestamp)
+           VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            name,
+            chIdx,
+            chName,
+            c.status || 'alive',
+            loc,
+            injStr,
+            invStr,
+            mot,
+            c.delta_summary || '',
+            now
+          ]
+        )
+      }
+    }
+
+    // 5. Plot Threads
+    if (masterFile?.plot_architecture) {
+      const pa = masterFile.plot_architecture
+      const upsertThreads = (arr, status) => {
+        if (!Array.isArray(arr)) return
+        arr.forEach((item, idx) => {
+          const title = typeof item === 'string' ? item : item.title || item.setup || item.question || `Thread ${idx + 1}`
+          const id = typeof item === 'object' && item.id ? item.id : `${status}_${title.slice(0, 30).toLowerCase().replace(/[^a-z0-9]+/g, '_')}`
+          const desc = typeof item === 'object' ? JSON.stringify(item) : ''
+          db.run(
+            `INSERT OR REPLACE INTO plot_threads (id, title, description, status, updated_at) VALUES (?, ?, ?, ?, ?)`,
+            [id, title, desc, status, now]
+          )
+        })
+      }
+      upsertThreads(pa.active_plot_threads, 'active')
+      upsertThreads(pa.resolved_plot_threads, 'resolved')
+      upsertThreads(pa.unresolved_mysteries || pa.open_mysteries, 'mystery')
+      upsertThreads(pa.foreshadowing_and_setups, 'foreshadowing')
+    }
+
+    // 6. Timeline Beats
+    if (Array.isArray(masterFile?.timeline)) {
+      db.run('DELETE FROM timeline_beats;')
+      masterFile.timeline.forEach((ev, idx) => {
+        const summary = typeof ev === 'string' ? ev : ev.summary || ev.event || ev.description || ''
+        const eventId = typeof ev === 'object' ? ev.event_id || '' : ''
+        const timeOfDay = typeof ev === 'object' ? ev.time_of_day || '' : ''
+        const loc = typeof ev === 'object' ? ev.location || '' : ''
+        const parts = typeof ev === 'object' && Array.isArray(ev.participants) ? JSON.stringify(ev.participants) : '[]'
+        db.run(
+          `INSERT INTO timeline_beats (chapter_index, chapter_name, order_index, event_id, time_of_day, location, participants, event_summary, timestamp)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [idx, ev.chapter || '', idx, eventId, timeOfDay, loc, parts, summary, now]
+        )
+      })
+    }
+
+    // 7. Contradictions
+    if (Array.isArray(contradictionsLog)) {
+      db.run('DELETE FROM contradictions;')
+      contradictionsLog.forEach((c) => {
+        db.run(
+          `INSERT INTO contradictions (chapter_name, severity, category, entity, established_fact, chapter_evidence, explanation, suggested_fix, resolved_status, timestamp)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            c.chapter || '',
+            c.severity || 'warning',
+            c.type || '',
+            c.entity || '',
+            c.established_fact || '',
+            c.chapter_evidence || '',
+            c.explanation || '',
+            c.suggested_fix || '',
+            c.resolved_status || 'unresolved',
+            c.timestamp || now
+          ]
+        )
+      })
+    }
+
+    db.run('COMMIT;')
+
+    // Persist SQLite DB and export synchronized projections
+    saveDbSync(projectId, db)
+    exportProjections(projectId, db)
+
+    return { success: true }
+  } catch (err) {
+    db.run('ROLLBACK;')
+    console.error('[StoryBrain] commitState failed, rolling back:', err)
+    throw err
+  }
+}
+
+// ── Query Temporal History (Time-Travel Audit) ───────────────────────────────
+
+export async function queryHistory(projectId, entityIdOrName) {
+  const db = await open(projectId)
+
+  // Resolve alias if needed
+  let canonicalId = entityIdOrName
+  const aliasStmt = db.prepare('SELECT entity_id FROM entity_aliases WHERE alias = ?;')
+  aliasStmt.bind([entityIdOrName])
+  if (aliasStmt.step()) {
+    canonicalId = aliasStmt.getAsObject().entity_id
+  }
+  aliasStmt.free()
+
+  const history = []
+  const stmt = db.prepare(
+    `SELECT d.*, e.name, e.type, e.role 
+     FROM entity_state_deltas d 
+     JOIN entities e ON d.entity_id = e.id 
+     WHERE d.entity_id = ? 
+     ORDER BY d.chapter_index ASC, d.id ASC;`
+  )
+  stmt.bind([canonicalId])
+  while (stmt.step()) {
+    const row = stmt.getAsObject()
+    try {
+      row.active_injuries = row.active_injuries ? JSON.parse(row.active_injuries) : []
+    } catch {}
+    try {
+      row.inventory = row.inventory ? JSON.parse(row.inventory) : []
+    } catch {}
+    history.push(row)
+  }
+  stmt.free()
+
+  return history
+}
+
+// ── Query Dynamic Needle (On-demand Targeted Context) ─────────────────────────
+
+export async function queryDynamicNeedle(projectId, entityNames = []) {
+  if (!Array.isArray(entityNames) || entityNames.length === 0) {
+    return { entities: [] }
+  }
+
+  const db = await open(projectId)
+  const canonicalSet = new Set()
+
+  // Match canonical IDs directly or via aliases
+  for (const token of entityNames) {
+    if (!token || typeof token !== 'string') continue
+    const trimmed = token.trim()
+
+    // 1. Direct entity match
+    const entStmt = db.prepare('SELECT id FROM entities WHERE id = ? OR name = ?;')
+    entStmt.bind([trimmed, trimmed])
+    if (entStmt.step()) {
+      canonicalSet.add(entStmt.getAsObject().id)
+    }
+    entStmt.free()
+
+    // 2. Alias match
+    const aliasStmt = db.prepare('SELECT entity_id FROM entity_aliases WHERE alias = ?;')
+    aliasStmt.bind([trimmed])
+    if (aliasStmt.step()) {
+      canonicalSet.add(aliasStmt.getAsObject().entity_id)
+    }
+    aliasStmt.free()
+  }
+
+  const needleResults = []
+  for (const id of canonicalSet) {
+    const entStmt = db.prepare('SELECT * FROM entities WHERE id = ?;')
+    entStmt.bind([id])
+    if (entStmt.step()) {
+      const e = entStmt.getAsObject()
+      let injuries = []
+      try { injuries = e.active_injuries ? JSON.parse(e.active_injuries) : [] } catch {}
+      let inventory = []
+      try { inventory = e.inventory ? JSON.parse(e.inventory) : [] } catch {}
+      let details = {}
+      try { details = e.details_json ? JSON.parse(e.details_json) : {} } catch {}
+
+      // Get latest delta if available
+      let latestDelta = null
+      const deltaStmt = db.prepare(
+        'SELECT * FROM entity_state_deltas WHERE entity_id = ? ORDER BY chapter_index DESC, id DESC LIMIT 1;'
+      )
+      deltaStmt.bind([id])
+      if (deltaStmt.step()) {
+        latestDelta = deltaStmt.getAsObject()
+        try { latestDelta.active_injuries = latestDelta.active_injuries ? JSON.parse(latestDelta.active_injuries) : [] } catch {}
+        try { latestDelta.inventory = latestDelta.inventory ? JSON.parse(latestDelta.inventory) : [] } catch {}
+      }
+      deltaStmt.free()
+
+      needleResults.push({
+        id: e.id,
+        name: e.name,
+        type: e.type,
+        role: e.role,
+        importance: e.importance,
+        current_status: e.current_status,
+        physical_traits: e.physical_traits,
+        psychology_and_motivation: e.psychology_and_motivation,
+        active_injuries: injuries,
+        inventory,
+        details,
+        latest_chapter_delta: latestDelta
+      })
+    }
+    entStmt.free()
+  }
+
+  return { entities: needleResults }
+}
+
+// ── Wipe Consistency Data ────────────────────────────────────────────────────
+
+export async function wipe(projectId) {
+  if (openDbs.has(projectId)) {
+    const db = openDbs.get(projectId)
+    try {
+      db.close()
+    } catch {}
+    openDbs.delete(projectId)
+  }
+
+  const dir = getConsistencyDir(projectId)
+  if (existsSync(dir)) {
+    rmSync(dir, { recursive: true, force: true })
+  }
+
+  return { success: true }
+}
+
+export default {
+  open,
+  getState,
+  commitState,
+  queryHistory,
+  queryDynamicNeedle,
+  wipe,
+  exportProjections
+}

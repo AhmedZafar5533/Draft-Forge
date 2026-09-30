@@ -10,7 +10,7 @@
  * - User messages: attached file rendered as a separate chip above the text bubble
  */
 
-import { useState, useEffect, useRef, memo, useCallback } from 'react'
+import { useState, useEffect, useRef, memo, useCallback, useMemo } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter'
@@ -26,7 +26,9 @@ import {
   Lock,
   Compass,
   Archive,
-  FileText
+  FileText,
+  RotateCcw,
+  Pencil
 } from 'lucide-react'
 import { useAIStore } from '../../store/aiStore'
 import BibleUpdateSummary from './BibleUpdateSummary'
@@ -42,7 +44,10 @@ function stripRoboticHeaders(text) {
     /^(?:\s*|#+\s*)*(?:\d+\.?\s*)?YOUR\s+RESPONSE(?:\s*[:\-]*\s*)*\n+/gi,
     /\n+(?:\s*|#+\s*)*(?:\d+\.?\s*)?YOUR\s+RESPONSE(?:\s*[:\-]*\s*)*\n+/gi,
     /\n+(?:\s*|#+\s*)*(?:\d+\.?\s*)?CONSEQUENCE(?:\s*FLAGS)?(?:\s*[:\-]*\s*)*\n+/gi,
-    /\n+(?:\s*|#+\s*)*(?:\d+\.?\s*)?STATUS\s+SNAPSHOT(?:\s*[:\-]*\s*)*\n*/gi
+    /\n+(?:\s*|#+\s*)*(?:\d+\.?\s*)?STATUS\s+SNAPSHOT(?:\s*[:\-]*\s*)*\n*/gi,
+    /\s*\(\s*LOCKED\s*\)/gi,
+    /\[\s*Suggested\s*\]\s*/gi,
+    /\[\s*Yours\s*\]\s*/gi
   ]
 
   for (const pattern of patterns) {
@@ -127,25 +132,25 @@ function cleanMessageContent(content) {
  */
 function parseUserMessage(rawContent) {
   if (typeof rawContent !== 'string') {
-    return { fileName: null, prompt: rawContent }
+    return { fileName: null, prompt: rawContent || '', attachmentHeader: '' }
   }
 
   const fileRegex =
-    /^\[Attached File: ([^\]]+)\]\nFile Content:\n"""[\s\S]*?"""\n\n([\s\S]*)$/
+    /^(\[Attached File: ([^\]]+)\]\nFile Content:\n"""[\s\S]*?"""\n\n)([\s\S]*)$/
 
   const match = rawContent.match(fileRegex)
   if (match) {
-    return { fileName: match[1], prompt: match[2] }
+    return { attachmentHeader: match[1], fileName: match[2], prompt: match[3] }
   }
 
   // Attachment with no trailing prompt (edge case)
-  const fileOnlyRegex = /^\[Attached File: ([^\]]+)\]\nFile Content:\n"""[\s\S]*?"""\s*$/
+  const fileOnlyRegex = /^(\[Attached File: ([^\]]+)\]\nFile Content:\n"""[\s\S]*?"""\s*)$/
   const fileOnlyMatch = rawContent.match(fileOnlyRegex)
   if (fileOnlyMatch) {
-    return { fileName: fileOnlyMatch[1], prompt: '' }
+    return { attachmentHeader: fileOnlyMatch[1] + '\n\n', fileName: fileOnlyMatch[2], prompt: '' }
   }
 
-  return { fileName: null, prompt: rawContent }
+  return { attachmentHeader: '', fileName: null, prompt: rawContent }
 }
 
 /* ─── Status Snapshot — inline disclosure, no card ────────────────────────── */
@@ -616,93 +621,233 @@ const AttachedFileChip = memo(({ fileName }) => (
 ))
 AttachedFileChip.displayName = 'AttachedFileChip'
 
-/* ─── StreamingBubble ─────────────────────────────────────────────────────── */
-export const StreamingBubble = memo(({ msg, isGenerating, allMessages = [] }) => {
-  ensureCSS()
+/* ─── User Message Bubble ─────────────────────────────────────────────────── */
+const UserMessageBubble = memo(({ msg, isGenerating, onSend }) => {
+  const [isEditing, setIsEditing] = useState(false)
+  const { fileName, prompt, attachmentHeader } = useMemo(
+    () => parseUserMessage(msg.content),
+    [msg.content]
+  )
 
-  const isUser = msg.role === 'user'
-  const isBibleUpdate = msg.role === 'system' && msg.type === 'bible_update'
+  const [editText, setEditText] = useState(prompt)
+  const textareaRef = useRef(null)
 
-  // ── Bible update card ───────────────────────────────────────────────────
-  if (isBibleUpdate) {
-    return (
-      <div className="flex gap-3 msg-enter">
-        <div className="shrink-0 w-6 h-6 rounded-md border border-amber-200/50 dark:border-amber-800/30 bg-amber-50/70 dark:bg-amber-950/20 flex items-center justify-center mt-0.5">
-          <BookOpen size={11} className="text-amber-500" />
-        </div>
-        <div className="flex-1 min-w-0">
-          <BibleUpdateSummary patch={msg.patch} extractedIdea={msg.extractedIdea} />
-        </div>
-      </div>
-    )
+  useEffect(() => {
+    setEditText(prompt)
+  }, [prompt])
+
+  useEffect(() => {
+    if (isEditing && textareaRef.current) {
+      textareaRef.current.focus()
+      const len = textareaRef.current.value.length
+      textareaRef.current.setSelectionRange(len, len)
+      textareaRef.current.style.height = 'auto'
+      textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 260)}px`
+    }
+  }, [isEditing])
+
+  const handleEditChange = (e) => {
+    setEditText(e.target.value)
+    e.target.style.height = 'auto'
+    e.target.style.height = `${Math.min(e.target.scrollHeight, 260)}px`
   }
 
-  if (isUser) {
-    const { fileName, prompt } = parseUserMessage(msg.content)
-    const hasPrompt = Boolean(prompt && prompt.trim().length > 0)
-    // What the copy button puts on the clipboard — just the prompt text
-    const copyText = hasPrompt ? prompt : fileName ? `📎 ${fileName}` : ''
-
-    return (
-      <div className="flex gap-2.5 msg-enter flex-row-reverse">
-        <div className="shrink-0 w-6 h-6 rounded-md border border-[var(--border)] bg-[var(--surface-2)] flex items-center justify-center mt-0.5">
-          <User size={11} className="text-[var(--muted)]" />
-        </div>
-        <div className="flex flex-col gap-1.5 max-w-[76%] items-end">
-          {/* Attachment chip — sits above the text bubble, right-aligned */}
-          {fileName && <AttachedFileChip fileName={fileName} />}
-
-          {/* Text bubble — only if the user actually typed something */}
-          {hasPrompt && (
-            <div className="px-3.5 py-2.5 rounded-2xl rounded-tr-md border bg-[var(--surface-1)] border-[var(--border-strong)] shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
-              <p className="text-[13.5px] leading-relaxed text-[var(--text)] whitespace-pre-wrap break-words m-0">
-                {prompt}
-              </p>
-            </div>
-          )}
-
-          {/* Footer: timestamp + copy */}
-          <div className="flex items-center gap-1.5 px-1">
-            <span className="text-[10px] text-[var(--muted)]/80">
-              {new Date(msg.timestamp).toLocaleTimeString([], {
-                hour: '2-digit',
-                minute: '2-digit'
-              })}
-            </span>
-            <CopyButton text={copyText} />
-          </div>
-        </div>
-      </div>
-    )
+  const handleCancel = () => {
+    setEditText(prompt)
+    setIsEditing(false)
   }
 
-  // Assistant: full-width, no container
+  const handleSaveAndSend = () => {
+    const trimmed = editText.trim()
+    if (!trimmed && !fileName) return
+    const finalContent = attachmentHeader ? `${attachmentHeader}${trimmed}` : trimmed
+    setIsEditing(false)
+    if (onSend) {
+      onSend(finalContent)
+    }
+  }
+
+  const handleKeyDown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      handleSaveAndSend()
+    } else if (e.key === 'Escape') {
+      e.preventDefault()
+      handleCancel()
+    }
+  }
+
+  const hasPrompt = Boolean(prompt && prompt.trim().length > 0)
+  const copyText = hasPrompt ? prompt : fileName ? `📎 ${fileName}` : ''
+
   return (
-    <div className="flex gap-3 msg-enter flex-row">
-      <div className="shrink-0 w-6 h-6 rounded-md bg-purple-50/80 dark:bg-purple-950/30 border border-purple-200/40 dark:border-purple-800/40 flex items-center justify-center mt-0.5">
-        <Feather size={11} className="text-purple-600 dark:text-purple-400" />
+    <div className="flex gap-2.5 msg-enter flex-row-reverse w-full">
+      <div className="shrink-0 w-6 h-6 rounded-md border border-[var(--border)] bg-[var(--surface-2)] flex items-center justify-center mt-0.5">
+        <User size={11} className="text-[var(--muted)]" />
       </div>
+      <div
+        className={`flex flex-col gap-1.5 ${
+          isEditing ? 'w-[85%]' : 'max-w-[76%]'
+        } items-end min-w-0`}
+      >
+        {/* Attachment chip — sits above the text bubble, right-aligned */}
+        {fileName && <AttachedFileChip fileName={fileName} />}
 
-      <div className="flex-1 min-w-0 flex flex-col gap-2">
-        <AssistantBubbleContent
-          msg={msg}
-          isGenerating={isGenerating}
-          allMessages={allMessages}
-        />
-        {!isGenerating && msg.content && (
-          <div className="flex items-center gap-1.5 -ml-0.5">
-            <CopyButton text={cleanMessageContent(msg.content).text} />
-            <span className="text-[10px] text-[var(--muted)]/70">
-              {new Date(msg.timestamp).toLocaleTimeString([], {
-                hour: '2-digit',
-                minute: '2-digit'
-              })}
-            </span>
+        {isEditing ? (
+          <div className="w-full flex flex-col gap-2 p-3 rounded-2xl rounded-tr-md border bg-[var(--surface-1)] border-[var(--border-strong)] shadow-[0_2px_8px_rgba(0,0,0,0.06)]">
+            <textarea
+              ref={textareaRef}
+              value={editText}
+              onChange={handleEditChange}
+              onKeyDown={handleKeyDown}
+              rows={2}
+              className="w-full text-[13.5px] leading-relaxed bg-transparent resize-none border-none outline-none text-[var(--text)] placeholder-[var(--muted)]"
+              placeholder="Edit your message... (Enter to send, Shift+Enter for newline, Esc to cancel)"
+            />
+            <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-[var(--border)]">
+              <button
+                type="button"
+                onClick={handleCancel}
+                className="px-2.5 py-1 text-xs text-[var(--muted)] hover:text-[var(--text)] rounded hover:bg-[var(--surface-2)] transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveAndSend}
+                disabled={!editText.trim() && !fileName}
+                className="px-3 py-1 text-xs font-medium text-white bg-[var(--accent)] hover:opacity-90 disabled:opacity-40 disabled:pointer-events-none rounded-lg shadow-sm transition-all cursor-pointer"
+              >
+                Send
+              </button>
+            </div>
           </div>
+        ) : (
+          <>
+            {hasPrompt && (
+              <div className="px-3.5 py-2.5 rounded-2xl rounded-tr-md border bg-[var(--surface-1)] border-[var(--border-strong)] shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
+                <p className="text-[13.5px] leading-relaxed text-[var(--text)] whitespace-pre-wrap break-words m-0">
+                  {prompt}
+                </p>
+              </div>
+            )}
+
+            {/* Footer: edit + copy + timestamp */}
+            <div className="flex items-center gap-1.5 px-1">
+              {onSend && (
+                <button
+                  type="button"
+                  onClick={() => setIsEditing(true)}
+                  disabled={isGenerating}
+                  className="p-1 rounded hover:bg-[var(--surface-3)] text-[var(--muted)] hover:text-[var(--text)] transition-all active:scale-90 flex items-center justify-center disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                  title="Edit message"
+                >
+                  <Pencil size={11} />
+                </button>
+              )}
+              <CopyButton text={copyText} />
+              <span className="text-[10px] text-[var(--muted)]/80">
+                {new Date(msg.timestamp).toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit'
+                })}
+              </span>
+            </div>
+          </>
         )}
       </div>
     </div>
   )
 })
+
+UserMessageBubble.displayName = 'UserMessageBubble'
+
+/* ─── StreamingBubble ─────────────────────────────────────────────────────── */
+export const StreamingBubble = memo(
+  ({ msg, isGenerating, allMessages = [], msgIndex, onSend }) => {
+    ensureCSS()
+
+    const isUser = msg.role === 'user'
+    const isBibleUpdate = msg.role === 'system' && msg.type === 'bible_update'
+
+    // ── Bible update card ───────────────────────────────────────────────────
+    if (isBibleUpdate) {
+      return (
+        <div className="flex gap-3 msg-enter">
+          <div className="shrink-0 w-6 h-6 rounded-md border border-amber-200/50 dark:border-amber-800/30 bg-amber-50/70 dark:bg-amber-950/20 flex items-center justify-center mt-0.5">
+            <BookOpen size={11} className="text-amber-500" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <BibleUpdateSummary patch={msg.patch} extractedIdea={msg.extractedIdea} />
+          </div>
+        </div>
+      )
+    }
+
+    if (isUser) {
+      return (
+        <UserMessageBubble
+          msg={msg}
+          isGenerating={isGenerating}
+          onSend={onSend}
+        />
+      )
+    }
+
+    const handleRetry = useCallback(() => {
+      if (isGenerating || !onSend) return
+      const myIdx =
+        typeof msgIndex === 'number'
+          ? msgIndex
+          : allMessages.findIndex((m) => m === msg || (m.id && m.id === msg.id))
+      const searchFrom = myIdx >= 0 ? myIdx - 1 : allMessages.length - 1
+      for (let i = searchFrom; i >= 0; i--) {
+        if (allMessages[i]?.role === 'user' && allMessages[i]?.content) {
+          onSend(allMessages[i].content)
+          break
+        }
+      }
+    }, [isGenerating, onSend, msgIndex, allMessages, msg])
+
+    // Assistant: full-width, no container
+    return (
+      <div className="flex gap-3 msg-enter flex-row">
+        <div className="shrink-0 w-6 h-6 rounded-md bg-purple-50/80 dark:bg-purple-950/30 border border-purple-200/40 dark:border-purple-800/40 flex items-center justify-center mt-0.5">
+          <Feather size={11} className="text-purple-600 dark:text-purple-400" />
+        </div>
+
+        <div className="flex-1 min-w-0 flex flex-col gap-2">
+          <AssistantBubbleContent
+            msg={msg}
+            isGenerating={isGenerating}
+            allMessages={allMessages}
+          />
+          {!isGenerating && msg.content && (
+            <div className="flex items-center gap-1.5 -ml-0.5">
+              <CopyButton text={cleanMessageContent(msg.content).text} />
+              {onSend && (
+                <button
+                  type="button"
+                  onClick={handleRetry}
+                  disabled={isGenerating}
+                  className="p-1 rounded hover:bg-[var(--surface-3)] text-[var(--muted)] hover:text-[var(--text)] transition-all active:scale-90 flex items-center justify-center disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                  title="Retry response"
+                >
+                  <RotateCcw size={11} />
+                </button>
+              )}
+              <span className="text-[10px] text-[var(--muted)]/70">
+                {new Date(msg.timestamp).toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit'
+                })}
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
+    )
+  }
+)
 
 StreamingBubble.displayName = 'StreamingBubble'
