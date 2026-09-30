@@ -1,4 +1,3 @@
-import React from 'react'
 import { Palette } from 'lucide-react'
 import { useStore } from '../../store/store'
 

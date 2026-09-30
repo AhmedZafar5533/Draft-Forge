@@ -1,16 +1,5 @@
-import React, { useState } from 'react'
-import {
-  Folder,
-  FileText,
-  Users,
-  MapPin,
-  Book,
-  Lightbulb,
-  Trash,
-  X,
-  Check,
-  Box
-} from 'lucide-react'
+import { useState } from 'react'
+import { Folder, Users, MapPin, Book, Lightbulb, Trash, X, Box } from 'lucide-react'
 import { useStore } from '../../store/store'
 
 const ICONS = [

@@ -1,13 +1,21 @@
-import React, { useState, useCallback, useEffect, useRef, memo, useMemo } from 'react'
+import PropTypes from 'prop-types'
+import { useState, useCallback, useEffect, useRef, memo, useMemo } from 'react'
 import { List } from 'react-window'
-import { SpellCheck, X, RefreshCw, Check, Plus, Loader2, AlertCircle, ArrowRight, ChevronRight } from 'lucide-react'
+import {
+  SpellCheck,
+  X,
+  RefreshCw,
+  Check,
+  Plus,
+  Loader2,
+  AlertCircle,
+  ArrowRight,
+  ChevronRight
+} from 'lucide-react'
 import { useStore } from '../../store/store'
 import spellCheckService from '../../services/SpellCheckService'
-
 const getErrorKey = (error) => `${error.word}-${error.globalStart}`
-
 const MAX_VISIBLE_SUGGESTIONS = 6
-
 const SpellCheckRow = memo(
   ({
     index,
@@ -44,12 +52,10 @@ const SpellCheckRow = memo(
         </div>
       )
     }
-
     const errorKey = getErrorKey(error)
     const isSelected = selectedKey === errorKey
     const { word, context } = error
     const visibleSuggestions = suggestions.slice(0, MAX_VISIBLE_SUGGESTIONS)
-
     return (
       <div style={style}>
         <div className="px-3 py-[3px] h-full">
@@ -76,7 +82,10 @@ const SpellCheckRow = memo(
                 {/* Index — small mono numeral, no box */}
                 <span
                   className="shrink-0 mt-[3px] w-[18px] text-[10px] font-mono font-medium text-right"
-                  style={{ color: 'var(--color-notion-text-dim)', opacity: 0.55 }}
+                  style={{
+                    color: 'var(--color-notion-text-dim)',
+                    opacity: 0.55
+                  }}
                 >
                   {String(index + 1).padStart(2, '0')}
                 </span>
@@ -86,7 +95,9 @@ const SpellCheckRow = memo(
                   <div className="flex items-start justify-between gap-1.5">
                     <div
                       className="text-[13px] leading-relaxed break-words min-w-0"
-                      style={{ color: 'var(--color-notion-text-dim)' }}
+                      style={{
+                        color: 'var(--color-notion-text-dim)'
+                      }}
                     >
                       <span className="opacity-60">…{context.before}</span>
                       <mark className="mx-0.5 inline-block rounded-[3px] px-1 py-[1px] no-underline font-sans font-semibold bg-red-100/70 dark:bg-red-900/25 text-red-700 dark:text-red-300">
@@ -99,10 +110,7 @@ const SpellCheckRow = memo(
                       strokeWidth={2.2}
                       className={`
                         shrink-0 mt-[3px] transition-all duration-200
-                        ${isSelected
-                          ? 'rotate-90 opacity-70 text-stone-500 dark:text-stone-400'
-                          : 'opacity-0 group-hover/row:opacity-40 text-stone-400 dark:text-stone-500'
-                        }
+                        ${isSelected ? 'rotate-90 opacity-70 text-stone-500 dark:text-stone-400' : 'opacity-0 group-hover/row:opacity-40 text-stone-400 dark:text-stone-500'}
                       `}
                     />
                   </div>
@@ -115,12 +123,16 @@ const SpellCheckRow = memo(
               <div className="pl-3 pr-3.5 pb-3">
                 <div
                   className="border-t pt-2.5 ml-[30px]"
-                  style={{ borderColor: 'var(--color-notion-border)' }}
+                  style={{
+                    borderColor: 'var(--color-notion-border)'
+                  }}
                 >
                   {loadingSuggestions ? (
                     <div
                       className="flex items-center gap-2 py-1.5 text-[11.5px]"
-                      style={{ color: 'var(--color-notion-text-dim)' }}
+                      style={{
+                        color: 'var(--color-notion-text-dim)'
+                      }}
                     >
                       <Loader2
                         size={11}
@@ -133,7 +145,10 @@ const SpellCheckRow = memo(
                     <div className="mb-2.5">
                       <div
                         className="text-[9.5px] uppercase tracking-[0.14em] font-semibold mb-1.5"
-                        style={{ color: 'var(--color-notion-text-dim)', opacity: 0.55 }}
+                        style={{
+                          color: 'var(--color-notion-text-dim)',
+                          opacity: 0.55
+                        }}
                       >
                         Suggestions
                       </div>
@@ -147,7 +162,9 @@ const SpellCheckRow = memo(
                               rounded transition-colors duration-150
                               hover:bg-[var(--color-notion-hover)]
                             "
-                            style={{ color: 'var(--color-notion-text)' }}
+                            style={{
+                              color: 'var(--color-notion-text)'
+                            }}
                             onClick={(e) => {
                               e.stopPropagation()
                               onSuggestionClick(error, suggestion)
@@ -165,7 +182,10 @@ const SpellCheckRow = memo(
                       {suggestions.length > MAX_VISIBLE_SUGGESTIONS && (
                         <div
                           className="text-[10px] px-2.5 pt-1 font-mono"
-                          style={{ color: 'var(--color-notion-text-dim)', opacity: 0.5 }}
+                          style={{
+                            color: 'var(--color-notion-text-dim)',
+                            opacity: 0.5
+                          }}
                         >
                           +{suggestions.length - MAX_VISIBLE_SUGGESTIONS} more
                         </div>
@@ -174,7 +194,10 @@ const SpellCheckRow = memo(
                   ) : (
                     <div
                       className="flex items-center gap-2 py-1.5 text-[11.5px] italic mb-2.5"
-                      style={{ color: 'var(--color-notion-text-dim)', opacity: 0.7 }}
+                      style={{
+                        color: 'var(--color-notion-text-dim)',
+                        opacity: 0.7
+                      }}
                     >
                       <AlertCircle size={11} className="shrink-0" />
                       No suggestions available
@@ -188,7 +211,9 @@ const SpellCheckRow = memo(
                       rounded transition-colors duration-150
                       hover:bg-[var(--color-notion-hover)]
                     "
-                    style={{ color: 'var(--color-notion-text-dim)' }}
+                    style={{
+                      color: 'var(--color-notion-text-dim)'
+                    }}
                     onMouseEnter={(e) => {
                       e.currentTarget.style.color = 'var(--color-notion-text)'
                     }}
@@ -200,13 +225,9 @@ const SpellCheckRow = memo(
                       onAddToDictionary(word)
                     }}
                   >
-                    <Plus
-                      size={11}
-                      strokeWidth={2.2}
-                      className="shrink-0 opacity-70"
-                    />
+                    <Plus size={11} strokeWidth={2.2} className="shrink-0 opacity-70" />
                     <span className="truncate">
-                      Add <span className="font-medium">"{word}"</span> to dictionary
+                      Add <span className="font-medium">&quot;{word}&quot;</span> to dictionary
                     </span>
                   </button>
                 </div>
@@ -218,9 +239,19 @@ const SpellCheckRow = memo(
     )
   }
 )
-
+SpellCheckRow.propTypes = {
+  errors: PropTypes.array,
+  fullTextLength: PropTypes.number,
+  index: PropTypes.number,
+  loadingSuggestions: PropTypes.bool,
+  onAddToDictionary: PropTypes.func,
+  onItemClick: PropTypes.func,
+  onSuggestionClick: PropTypes.func,
+  selectedKey: PropTypes.string,
+  style: PropTypes.object,
+  suggestions: PropTypes.array
+}
 SpellCheckRow.displayName = 'SpellCheckRow'
-
 const SpellCheckSidebar = () => {
   const {
     isSpellCheckSidebarOpen,
@@ -234,11 +265,9 @@ const SpellCheckSidebar = () => {
   const [errors, setErrors] = useState([])
   const [isLoading, setIsLoading] = useState(false)
   const [fullTextLength, setFullTextLength] = useState(0)
-
   const [selectedKey, setSelectedKey] = useState(null)
   const [suggestions, setSuggestions] = useState([])
   const [loadingSuggestions, setLoadingSuggestions] = useState(false)
-
   const [isResizing, setIsResizing] = useState(false)
   const sidebarRef = useRef(null)
   const isOverlayMode = windowWidth < 900
@@ -248,11 +277,9 @@ const SpellCheckSidebar = () => {
     e.preventDefault()
     setIsResizing(true)
   }, [])
-
   const stopResizing = useCallback(() => {
     setIsResizing(false)
   }, [])
-
   const resize = useCallback(
     (e) => {
       if (isResizing && sidebarRef.current) {
@@ -262,7 +289,6 @@ const SpellCheckSidebar = () => {
     },
     [isResizing, setRightSidebarWidth]
   )
-
   useEffect(() => {
     if (isResizing) {
       window.addEventListener('mousemove', resize)
@@ -279,27 +305,22 @@ const SpellCheckSidebar = () => {
     const handleUpdate = (documentId, newErrors, loading) => {
       // Ignore updates for background documents
       if (documentId !== spellCheckService.activeDocumentId) return
-
       setErrors(newErrors || [])
       setIsLoading(loading)
       if (newErrors && newErrors.length > 0) {
         const lastError = newErrors[newErrors.length - 1]
-        setFullTextLength(Math.max(fullTextLength, lastError.globalEnd + 100))
+        setFullTextLength((previous) => Math.max(previous, lastError.globalEnd + 100))
       }
     }
-
     const unsubscribe = spellCheckService.subscribe(handleUpdate)
-
     return unsubscribe
   }, [])
 
   // Auto-select first error when loading completes
   const prevLoadingRef = useRef(false)
-
   useEffect(() => {
     const wasLoading = prevLoadingRef.current
     prevLoadingRef.current = isLoading
-
     if (wasLoading && !isLoading && errors.length > 0 && !selectedKey) {
       const firstError = errors[0]
       const key = getErrorKey(firstError)
@@ -313,7 +334,6 @@ const SpellCheckSidebar = () => {
         .finally(() => setLoadingSuggestions(false))
     }
   }, [isLoading, errors, selectedKey])
-
   const handleItemClick = useCallback(
     async (error) => {
       const key = getErrorKey(error)
@@ -323,13 +343,15 @@ const SpellCheckSidebar = () => {
         return
       }
       setSelectedKey(key)
-
       window.dispatchEvent(
         new CustomEvent('spellcheck:scrollTo', {
-          detail: { globalStart: error.globalStart, globalEnd: error.globalEnd, word: error.word }
+          detail: {
+            globalStart: error.globalStart,
+            globalEnd: error.globalEnd,
+            word: error.word
+          }
         })
       )
-
       setLoadingSuggestions(true)
       setSuggestions([])
       try {
@@ -344,7 +366,6 @@ const SpellCheckSidebar = () => {
     },
     [selectedKey]
   )
-
   const handleSuggestionClick = useCallback((error, suggestion) => {
     setErrors((prev) => prev.filter((e) => e !== error))
     window.dispatchEvent(
@@ -360,7 +381,6 @@ const SpellCheckSidebar = () => {
     setSelectedKey(null)
     setSuggestions([])
   }, [])
-
   const handleAddToDictionary = useCallback(async (word) => {
     setErrors((prev) => prev.filter((e) => e.word !== word))
     try {
@@ -372,15 +392,12 @@ const SpellCheckSidebar = () => {
       setSuggestions([])
     }
   }, [])
-
   const handleRefresh = useCallback(() => {
     spellCheckService.refreshDocument()
   }, [])
-
-  const containerRef = useRef(null)
+  useRef(null)
   const listRef = useRef(null)
   const [listHeight, setListHeight] = useState(500)
-
   useEffect(() => {
     const updateHeight = () => {
       if (sidebarRef.current) {
@@ -399,7 +416,6 @@ const SpellCheckSidebar = () => {
       listRef.current.resetAfterIndex?.(0, false)
     }
   }, [selectedKey, suggestions, loadingSuggestions])
-
   const getRowHeight = useCallback(
     (index) => {
       const error = errors[index]
@@ -408,29 +424,23 @@ const SpellCheckSidebar = () => {
         const divider = 20
         const addBtn = 42
         const buffer = 24
-
         if (loadingSuggestions) {
           return base + divider + 36 + addBtn + buffer
         }
-
         const count = Math.min(suggestions.length, MAX_VISIBLE_SUGGESTIONS)
-
         if (count === 0) {
           return base + divider + 34 + addBtn + buffer
         }
-
         const labelHeight = 28
         const perSuggestion = 36
         const overflow = suggestions.length > MAX_VISIBLE_SUGGESTIONS ? 22 : 0
         const suggestionsBlock = labelHeight + count * perSuggestion + overflow
-
         return base + divider + suggestionsBlock + addBtn + buffer
       }
       return 66
     },
     [selectedKey, errors, suggestions, loadingSuggestions]
   )
-
   const rowProps = useMemo(
     () => ({
       errors,
@@ -453,13 +463,10 @@ const SpellCheckSidebar = () => {
       fullTextLength
     ]
   )
-
   if (!isSpellCheckSidebarOpen) return null
-
   const hasErrors = errors.length > 0 && !isLoading
   const isChecking = isLoading && errors.length === 0
   const isClean = !isLoading && errors.length === 0
-
   return (
     <div
       ref={sidebarRef}
@@ -467,7 +474,13 @@ const SpellCheckSidebar = () => {
       style={{
         width: isOverlayMode ? 320 : rightSidebarWidth,
         ...(isOverlayMode
-          ? { position: 'fixed', right: 0, top: '32px', height: 'calc(100vh - 32px)', zIndex: 50 }
+          ? {
+              position: 'fixed',
+              right: 0,
+              top: '32px',
+              height: 'calc(100vh - 32px)',
+              zIndex: 50
+            }
           : {}),
         background: 'var(--color-notion-sidebar)',
         borderLeftColor: 'var(--color-notion-border)'
@@ -487,10 +500,7 @@ const SpellCheckSidebar = () => {
           <div
             className={`
               w-[3px] h-8 rounded-full transition-all duration-200
-              ${isResizing
-                ? 'bg-blue-500/60 scale-y-100'
-                : 'bg-transparent group-hover/resize:bg-blue-400/40 scale-y-75 group-hover/resize:scale-y-100'
-              }
+              ${isResizing ? 'bg-blue-500/60 scale-y-100' : 'bg-transparent group-hover/resize:bg-blue-400/40 scale-y-75 group-hover/resize:scale-y-100'}
             `}
           />
         </div>
@@ -499,7 +509,9 @@ const SpellCheckSidebar = () => {
       {/* ── Header ── */}
       <div
         className="shrink-0 px-4 pt-3.5 pb-3"
-        style={{ borderBottom: '1px solid var(--color-notion-border)' }}
+        style={{
+          borderBottom: '1px solid var(--color-notion-border)'
+        }}
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -510,7 +522,9 @@ const SpellCheckSidebar = () => {
             />
             <span
               className="text-[10.5px] font-semibold uppercase tracking-[0.14em]"
-              style={{ color: 'var(--color-notion-text-dim)' }}
+              style={{
+                color: 'var(--color-notion-text-dim)'
+              }}
             >
               Spelling
             </span>
@@ -523,7 +537,9 @@ const SpellCheckSidebar = () => {
               <>
                 <span
                   className="text-[10.5px] opacity-40"
-                  style={{ color: 'var(--color-notion-text-dim)' }}
+                  style={{
+                    color: 'var(--color-notion-text-dim)'
+                  }}
                 >
                   ·
                 </span>
@@ -537,7 +553,9 @@ const SpellCheckSidebar = () => {
               <>
                 <span
                   className="text-[10.5px] opacity-40"
-                  style={{ color: 'var(--color-notion-text-dim)' }}
+                  style={{
+                    color: 'var(--color-notion-text-dim)'
+                  }}
                 >
                   ·
                 </span>
@@ -581,8 +599,7 @@ const SpellCheckSidebar = () => {
 
       {/* ── Content ── */}
       <div className="flex-1 min-h-0">
-        {isChecking ? (
-          /* Loading state — quiet, no giant icon */
+        {isChecking /* Loading state — quiet, no giant icon */ ? (
           <div className="h-full flex flex-col items-center justify-center pb-16 px-6">
             <Loader2
               size={16}
@@ -591,7 +608,9 @@ const SpellCheckSidebar = () => {
             />
             <p
               className="text-[12px] mb-0.5"
-              style={{ color: 'var(--color-notion-text-dim)' }}
+              style={{
+                color: 'var(--color-notion-text-dim)'
+              }}
             >
               Checking spelling
             </p>
@@ -612,8 +631,7 @@ const SpellCheckSidebar = () => {
               ))}
             </div>
           </div>
-        ) : errors.length === 0 ? (
-          /* All clear state — subtle, not celebratory */
+        ) : errors.length === 0 /* All clear state — subtle, not celebratory */ ? (
           <div className="h-full flex flex-col items-center justify-center pb-16 px-6">
             <Check
               size={14}
@@ -622,7 +640,9 @@ const SpellCheckSidebar = () => {
             />
             <p
               className="text-[12px] mb-0.5"
-              style={{ color: 'var(--color-notion-text)' }}
+              style={{
+                color: 'var(--color-notion-text)'
+              }}
             >
               Looking great
             </p>
@@ -633,7 +653,9 @@ const SpellCheckSidebar = () => {
         ) : (
           <List
             listRef={listRef}
-            style={{ height: listHeight }}
+            style={{
+              height: listHeight
+            }}
             rowCount={errors.length}
             rowHeight={getRowHeight}
             rowComponent={SpellCheckRow}
@@ -647,11 +669,16 @@ const SpellCheckSidebar = () => {
       {errors.length > 0 && (
         <div
           className="shrink-0 px-4 py-2.5"
-          style={{ borderTop: '1px solid var(--color-notion-border)' }}
+          style={{
+            borderTop: '1px solid var(--color-notion-border)'
+          }}
         >
           <div
             className="flex items-center gap-2 text-[10.5px]"
-            style={{ color: 'var(--color-notion-text-dim)', opacity: 0.6 }}
+            style={{
+              color: 'var(--color-notion-text-dim)',
+              opacity: 0.6
+            }}
           >
             <div className="w-1 h-1 rounded-full bg-red-400/70 dark:bg-red-500/50" />
             <span>Click an error to see suggestions</span>
@@ -661,5 +688,4 @@ const SpellCheckSidebar = () => {
     </div>
   )
 }
-
 export default SpellCheckSidebar

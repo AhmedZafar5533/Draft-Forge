@@ -1,8 +1,8 @@
+import { flushPendingSaves, persistDocument } from '../../utils/pendingSaves'
 import React, { useEffect, useState } from 'react'
 import { useStore } from '../../store/store'
-import { Clock, RotateCcw, X, GitCommit, Trash2, Calendar, Circle } from 'lucide-react'
+import { Clock, RotateCcw, X, Trash2, Calendar } from 'lucide-react'
 import ConfirmationModal from '../ui/ConfirmationModal'
-
 const VersionHistorySidebar = () => {
   const {
     isSnapshotSidebarOpen,
@@ -12,26 +12,27 @@ const VersionHistorySidebar = () => {
     activeTabId,
     viewSnapshot,
     activeSnapshot,
-    items,
     closeSnapshotView,
     pruneSnapshots,
     rightSidebarWidth,
     setRightSidebarWidth,
     windowWidth
   } = useStore()
-
   const fileId = activeTabId
-
   useEffect(() => {
     if (isSnapshotSidebarOpen && fileId) {
       loadSnapshots(fileId)
     }
   }, [isSnapshotSidebarOpen, fileId, loadSnapshots])
-
-  const [confirmRestore, setConfirmRestore] = useState({ isOpen: false, snapshotId: null })
+  const [confirmRestore, setConfirmRestore] = useState({
+    isOpen: false,
+    snapshotId: null
+  })
   const [confirmPrune, setConfirmPrune] = useState(false)
-  const [showSuccess, setShowSuccess] = useState({ isOpen: false, message: '' })
-
+  const [showSuccess, setShowSuccess] = useState({
+    isOpen: false,
+    message: ''
+  })
   const [isResizing, setIsResizing] = useState(false)
   const sidebarRef = React.useRef(null)
   const isOverlayMode = windowWidth < 900
@@ -41,11 +42,9 @@ const VersionHistorySidebar = () => {
     e.preventDefault()
     setIsResizing(true)
   }, [])
-
   const stopResizing = React.useCallback(() => {
     setIsResizing(false)
   }, [])
-
   const resize = React.useCallback(
     (e) => {
       if (isResizing && sidebarRef.current) {
@@ -56,7 +55,6 @@ const VersionHistorySidebar = () => {
     },
     [isResizing, setRightSidebarWidth]
   )
-
   useEffect(() => {
     if (isResizing) {
       window.addEventListener('mousemove', resize)
@@ -67,47 +65,61 @@ const VersionHistorySidebar = () => {
       window.removeEventListener('mouseup', stopResizing)
     }
   }, [isResizing, resize, stopResizing])
-
   if (!isSnapshotSidebarOpen) return null
 
   // Handlers
   const handleRestoreClick = (e, id) => {
     e.stopPropagation()
-    setConfirmRestore({ isOpen: true, snapshotId: id })
+    setConfirmRestore({
+      isOpen: true,
+      snapshotId: id
+    })
   }
-
   const executeRestore = async () => {
     const { snapshotId } = confirmRestore
-    setConfirmRestore({ ...confirmRestore, isOpen: false })
-
+    setConfirmRestore({
+      ...confirmRestore,
+      isOpen: false
+    })
     if (!snapshotId) return
-
     try {
+      await flushPendingSaves()
       const result = await window.api.snapshot.get(fileId, snapshotId)
+      if (!result.success) throw new Error(result.error || 'Unable to read snapshot')
       if (result.success) {
         const currentTitle = useStore.getState().items[fileId]?.content?.title || ''
-        const restoredContent = { ...result.content, title: currentTitle }
-        await window.api.file.write(fileId, restoredContent, { isRestore: true })
-        useStore.getState().updateItemContent(fileId, restoredContent)
+        const restoredContent = {
+          ...result.content,
+          title: currentTitle
+        }
+        const saved = await persistDocument(fileId, () =>
+          window.api.file.write(fileId, restoredContent, { isRestore: true, allowEmpty: true })
+        )
+        if (!saved.success) throw new Error(saved.error || 'Unable to save restored snapshot')
+        useStore.getState().setItemContentInMemory(fileId, restoredContent)
         closeSnapshotView()
-        setShowSuccess({ isOpen: true, message: 'Version restored successfully.' })
+        setShowSuccess({
+          isOpen: true,
+          message: 'Version restored successfully.'
+        })
       }
     } catch (e) {
       console.error('Restore failed', e)
       useStore.getState().addNotification('error', `Restore failed: ${e.message}`)
     }
   }
-
   const handlePruneClick = () => {
     setConfirmPrune(true)
   }
-
   const executePrune = async () => {
     setConfirmPrune(false)
     if (!fileId) return
     const result = await pruneSnapshots(fileId)
     if (result) {
-      setShowSuccess({ isOpen: true, message: 'History cleaned. Duplicate versions removed.' })
+      setShowSuccess({
+        isOpen: true,
+        message: 'History cleaned. Duplicate versions removed.'
+      })
     }
   }
 
@@ -116,20 +128,28 @@ const VersionHistorySidebar = () => {
     const date = new Date(ts)
     const now = new Date()
     const diffMins = Math.floor((now - date) / 60000)
-
     if (diffMins < 1) return 'Just now'
     if (diffMins < 60) return `${diffMins}m ago`
-    if (diffMins < 1440) return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    if (diffMins < 1440)
+      return date.toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit'
+      })
     return date.toLocaleDateString()
   }
-
   return (
     <div
       ref={sidebarRef}
       style={{
         width: isOverlayMode ? 320 : rightSidebarWidth,
         ...(isOverlayMode
-          ? { position: 'fixed', right: 0, top: '32px', height: 'calc(100vh - 32px)', zIndex: 50 }
+          ? {
+              position: 'fixed',
+              right: 0,
+              top: '32px',
+              height: 'calc(100vh - 32px)',
+              zIndex: 50
+            }
           : {}),
         background: 'var(--color-notion-sidebar)',
         borderLeftColor: 'var(--color-notion-border)'
@@ -150,11 +170,7 @@ const VersionHistorySidebar = () => {
           <div
             className={`
               w-[3px] h-8 rounded-full transition-all duration-200
-              ${
-                isResizing
-                  ? 'bg-blue-500/60 scale-y-100'
-                  : 'bg-transparent group-hover/resize:bg-blue-400/40 scale-y-75 group-hover/resize:scale-y-100'
-              }
+              ${isResizing ? 'bg-blue-500/60 scale-y-100' : 'bg-transparent group-hover/resize:bg-blue-400/40 scale-y-75 group-hover/resize:scale-y-100'}
             `}
           />
         </div>
@@ -170,7 +186,9 @@ const VersionHistorySidebar = () => {
         <div className="flex flex-col">
           <h2
             className="font-bold flex items-center gap-2"
-            style={{ color: 'var(--color-notion-text)' }}
+            style={{
+              color: 'var(--color-notion-text)'
+            }}
           >
             <Clock size={18} className="text-blue-600 dark:text-blue-400" />
             Version History
@@ -208,16 +226,17 @@ const VersionHistorySidebar = () => {
             {/* Timeline Line */}
             <div
               className="absolute left-[1.35rem] top-2 bottom-2 w-px"
-              style={{ background: 'var(--color-notion-border)' }}
+              style={{
+                background: 'var(--color-notion-border)'
+              }}
             />
 
             {(Array.isArray(snapshots) ? snapshots : [])
               .slice()
               .reverse()
-              .map((snap, idx) => {
+              .map((snap, _idx) => {
                 const isActive = activeSnapshot?.id === snap.id
                 const isManual = snap.type === 'manual'
-
                 return (
                   <div key={snap.id} className="relative pl-6 group">
                     {/* Dot */}
@@ -241,11 +260,7 @@ const VersionHistorySidebar = () => {
                       onClick={() => viewSnapshot(fileId, snap.id)}
                       className={`
                            p-3 rounded-lg border cursor-pointer transition-all duration-200
-                           ${
-                             isActive
-                               ? 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800 shadow-sm'
-                               : 'hover:shadow-sm'
-                           }
+                           ${isActive ? 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800 shadow-sm' : 'hover:shadow-sm'}
                         `}
                       style={
                         !isActive
@@ -270,7 +285,9 @@ const VersionHistorySidebar = () => {
                       <div className="flex items-start justify-between mb-1">
                         <span
                           className="font-semibold text-sm truncate"
-                          style={{ color: isActive ? undefined : 'var(--color-notion-text)' }}
+                          style={{
+                            color: isActive ? undefined : 'var(--color-notion-text)'
+                          }}
                         >
                           {snap.label || (isManual ? 'Manual Version' : 'Auto-Snapshot')}
                         </span>
@@ -292,11 +309,7 @@ const VersionHistorySidebar = () => {
                           onClick={(e) => handleRestoreClick(e, snap.id)}
                           className={`
                                    flex items-center gap-1 text-[10px] px-2 py-1 rounded border font-medium transition-all
-                                   ${
-                                     isActive
-                                       ? 'bg-blue-600 text-white border-blue-600 shadow-sm hover:bg-blue-700'
-                                       : 'bg-white dark:bg-neutral-700 border-gray-200 dark:border-neutral-600 text-gray-600 dark:text-gray-300 opacity-0 group-hover:opacity-100 hover:text-blue-600 hover:border-blue-300'
-                                   }
+                                   ${isActive ? 'bg-blue-600 text-white border-blue-600 shadow-sm hover:bg-blue-700' : 'bg-white dark:bg-neutral-700 border-gray-200 dark:border-neutral-600 text-gray-600 dark:text-gray-300 opacity-0 group-hover:opacity-100 hover:text-blue-600 hover:border-blue-300'}
                                 `}
                         >
                           <RotateCcw size={10} />
@@ -318,7 +331,12 @@ const VersionHistorySidebar = () => {
         message="Are you sure? This will overwrite your current document with this version."
         confirmText="Restore"
         onConfirm={executeRestore}
-        onCancel={() => setConfirmRestore({ ...confirmRestore, isOpen: false })}
+        onCancel={() =>
+          setConfirmRestore({
+            ...confirmRestore,
+            isOpen: false
+          })
+        }
       />
 
       {/* CONFIRM PRUNE */}
@@ -340,11 +358,20 @@ const VersionHistorySidebar = () => {
         confirmText="OK"
         confirmStyle="primary"
         showCancel={false}
-        onConfirm={() => setShowSuccess({ isOpen: false, message: '' })}
-        onCancel={() => setShowSuccess({ isOpen: false, message: '' })}
+        onConfirm={() =>
+          setShowSuccess({
+            isOpen: false,
+            message: ''
+          })
+        }
+        onCancel={() =>
+          setShowSuccess({
+            isOpen: false,
+            message: ''
+          })
+        }
       />
     </div>
   )
 }
-
 export default VersionHistorySidebar

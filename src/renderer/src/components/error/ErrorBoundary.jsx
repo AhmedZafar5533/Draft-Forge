@@ -1,3 +1,4 @@
+import PropTypes from 'prop-types'
 import React from 'react'
 import { AlertTriangle, RotateCw, ChevronDown } from 'lucide-react'
 
@@ -15,7 +16,9 @@ class ErrorBoundary extends React.Component {
     console.error('ErrorBoundary caught an error:', error, errorInfo)
     try {
       window.dispatchEvent(new CustomEvent('emergency-save'))
-    } catch (e) {}
+    } catch {
+      /* Optional operation; failure leaves the current state unchanged. */
+    }
   }
 
   handleReload = () => {
@@ -26,7 +29,9 @@ class ErrorBoundary extends React.Component {
     try {
       localStorage.clear()
       sessionStorage.clear()
-    } catch (e) { }
+    } catch {
+      /* Optional operation; failure leaves the current state unchanged. */
+    }
     window.location.reload()
   }
 
@@ -80,8 +85,8 @@ class ErrorBoundary extends React.Component {
               className="text-[12.5px] leading-relaxed mb-6"
               style={{ color: 'var(--color-notion-text-dim)' }}
             >
-              The app hit an unexpected error. Your writing was saved before we stopped —
-              reloading should bring you right back.
+              The app hit an unexpected error. Your writing was saved before we stopped — reloading
+              should bring you right back.
             </p>
 
             {/* ── Actions ── */}
@@ -123,10 +128,7 @@ class ErrorBoundary extends React.Component {
             </div>
 
             {/* ── Technical details — matches disclosure pattern elsewhere ── */}
-            <div
-              className="border-t pt-4"
-              style={{ borderColor: 'var(--color-notion-border)' }}
-            >
+            <div className="border-t pt-4" style={{ borderColor: 'var(--color-notion-border)' }}>
               <button
                 onClick={() => this.setState((prev) => ({ showDetails: !prev.showDetails }))}
                 className="
@@ -134,17 +136,14 @@ class ErrorBoundary extends React.Component {
                   transition-colors cursor-pointer
                 "
                 style={{ color: 'var(--color-notion-text-dim)' }}
-                onMouseEnter={(e) =>
-                  (e.currentTarget.style.color = 'var(--color-notion-text)')
-                }
-                onMouseLeave={(e) =>
-                  (e.currentTarget.style.color = 'var(--color-notion-text-dim)')
-                }
+                onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--color-notion-text)')}
+                onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--color-notion-text-dim)')}
               >
                 <ChevronDown
                   size={11}
-                  className={`transition-transform duration-200 ${this.state.showDetails ? 'rotate-180' : ''
-                    }`}
+                  className={`transition-transform duration-200 ${
+                    this.state.showDetails ? 'rotate-180' : ''
+                  }`}
                 />
                 <span className="font-medium">Technical details</span>
               </button>
@@ -173,6 +172,9 @@ class ErrorBoundary extends React.Component {
 
     return this.props.children
   }
+}
+ErrorBoundary.propTypes = {
+  children: PropTypes.node
 }
 
 export default ErrorBoundary

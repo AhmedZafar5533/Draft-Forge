@@ -1,4 +1,6 @@
-import React, { useRef, Suspense, lazy } from 'react'
+import { flushPendingSaves, persistDocument } from '../../utils/pendingSaves'
+import PropTypes from 'prop-types'
+import React, { useRef, Suspense, lazy, useCallback } from 'react'
 import { FileText } from 'lucide-react'
 import { useStore } from '../../store/store'
 import ConfirmationModal from '../ui/ConfirmationModal'
@@ -26,6 +28,8 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
   const titleRef = useRef(null)
   const isDirty = useRef(false)
   const titleTimeoutRef = useRef(null)
+  const titleDraftRef = useRef('')
+  const titleVersionRef = useRef(0)
 
   const contentTitle = useStore((state) => state.items[fileId]?.content?.title)
   const itemName = useStore((state) => state.items[fileId]?.name)
@@ -33,6 +37,7 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
   // Reset dirty state on file switch
   React.useLayoutEffect(() => {
     isDirty.current = false
+    titleDraftRef.current = ''
     setTitle('')
   }, [fileId])
 
@@ -40,8 +45,40 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
   React.useEffect(() => {
     if (!isDirty.current) {
       setTitle(contentTitle || '')
+      titleDraftRef.current = contentTitle || ''
     }
   }, [contentTitle, fileId])
+
+  const saveTitle = useCallback(
+    async function persistTitle() {
+      clearTimeout(titleTimeoutRef.current)
+      if (!isDirty.current) return { success: true }
+      const version = titleVersionRef.current
+      const finalTitle = titleDraftRef.current.trim() || itemName || 'Untitled'
+      const currentContent =
+        useStore.getState().documentContents?.[fileId] || useStore.getState().items[fileId]?.content
+      if (!currentContent || typeof currentContent !== 'object')
+        throw new Error('The document must finish loading before its title can be saved')
+      const result = await updateItemContent(fileId, { ...currentContent, title: finalTitle })
+      if (!result?.success) throw new Error(result?.error || 'The title could not be saved')
+      if (version !== titleVersionRef.current) return persistTitle()
+      titleDraftRef.current = finalTitle
+      setTitle(finalTitle)
+      isDirty.current = false
+      return result
+    },
+    [fileId, itemName, updateItemContent]
+  )
+
+  React.useEffect(() => {
+    const flush = (event) => event.detail.waitUntil(saveTitle())
+    window.addEventListener('writing:flush', flush)
+    return () => {
+      window.removeEventListener('writing:flush', flush)
+      clearTimeout(titleTimeoutRef.current)
+      saveTitle().catch((error) => useStore.getState().addNotification('error', error.message))
+    }
+  }, [saveTitle])
 
   const handleTitleChange = (e) => {
     const val = e.target.value
@@ -49,41 +86,22 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
     e.target.style.height = e.target.scrollHeight + 'px'
 
     setTitle(val)
+    titleDraftRef.current = val
+    titleVersionRef.current++
     isDirty.current = true
+    const currentContent =
+      useStore.getState().documentContents?.[fileId] || useStore.getState().items[fileId]?.content
+    if (currentContent && typeof currentContent === 'object')
+      useStore.getState().setItemContentInMemory(fileId, { ...currentContent, title: val })
 
     if (titleTimeoutRef.current) clearTimeout(titleTimeoutRef.current)
     titleTimeoutRef.current = setTimeout(() => {
-      const currentContent =
-        useStore.getState().documentContents?.[fileId] ||
-        useStore.getState().items[fileId]?.content
-      if (typeof currentContent === 'string' || !currentContent) return
-
-      updateItemContent(fileId, { ...currentContent, title: val })
+      saveTitle().catch((error) => useStore.getState().addNotification('error', error.message))
     }, 500)
   }
 
-  const handleTitleBlur = () => {
-    // Only proceed if the user actually edited the title
-    if (!isDirty.current) return
-
-    let finalTitle = title.trim()
-    if (!finalTitle) {
-      finalTitle = itemName || 'Untitled'
-      setTitle(finalTitle)
-    }
-    const currentContent =
-      useStore.getState().documentContents?.[fileId] ||
-      useStore.getState().items[fileId]?.content
-    if (typeof currentContent === 'string') return
-
-    // CRITICAL: Never overwrite with an empty doc if file content hasn't loaded yet!
-    if (!currentContent) {
-      return
-    }
-
-    updateItemContent(fileId, { ...currentContent, title: finalTitle })
-    isDirty.current = false
-  }
+  const handleTitleBlur = () =>
+    saveTitle().catch((error) => useStore.getState().addNotification('error', error.message))
 
   const handleTitleKeyDown = (e) => {
     if (e.key === 'Enter') {
@@ -100,10 +118,14 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
     const handleConfirmedRestore = async () => {
       setConfirmRestore(false)
       try {
+        await flushPendingSaves()
         const currentTitle = useStore.getState().items[fileId]?.content?.title || title
         const restoredContent = { ...activeSnapshot.content, title: currentTitle }
-        await window.api.file.write(fileId, restoredContent, { isRestore: true })
-        updateItemContent(fileId, restoredContent)
+        const saved = await persistDocument(fileId, () =>
+          window.api.file.write(fileId, restoredContent, { isRestore: true, allowEmpty: true })
+        )
+        if (!saved.success) throw new Error(saved.error || 'Unable to save restored snapshot')
+        useStore.getState().setItemContentInMemory(fileId, restoredContent)
         closeSnapshotView()
         setShowSuccess(true)
       } catch (e) {
@@ -224,6 +246,11 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
       />
     </div>
   )
+}
+EditorPane.propTypes = {
+  fileId: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
+  isActive: PropTypes.bool,
+  onEditorReady: PropTypes.func
 }
 
 export default React.memo(EditorPane)

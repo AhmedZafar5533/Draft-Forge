@@ -1,4 +1,10 @@
-const { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, ListObjectsV2Command } = require('@aws-sdk/client-s3')
+const {
+  S3Client,
+  PutObjectCommand,
+  GetObjectCommand,
+  DeleteObjectCommand,
+  ListObjectsV2Command
+} = require('@aws-sdk/client-s3')
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner')
 
 // ── R2 Credential Validation ──────────────────────────────────────────────────
@@ -9,7 +15,8 @@ const BUCKET = (process.env.R2_BUCKET_NAME || 'zen-writer-backups').trim()
 
 // Detect if the credentials are still placeholder values
 const PLACEHOLDER_PATTERNS = ['your_', '<ACCOUNT_ID>', 'example', 'undefined']
-const isPlaceholder = (val) => !val || !val.trim() || PLACEHOLDER_PATTERNS.some((p) => val.includes(p))
+const isPlaceholder = (val) =>
+  !val || !val.trim() || PLACEHOLDER_PATTERNS.some((p) => val.includes(p))
 
 const _configured =
   !isPlaceholder(R2_ENDPOINT) &&
@@ -27,8 +34,8 @@ console.log('[r2Service] Config check:', {
 if (!_configured) {
   console.warn(
     '[r2Service] ⚠️  R2 credentials are not configured. ' +
-    'Set R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_BUCKET_NAME in server/.env. ' +
-    'Sync operations will fail until these are provided.'
+      'Set R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_BUCKET_NAME in server/.env. ' +
+      'Sync operations will fail until these are provided.'
   )
 }
 
@@ -60,11 +67,10 @@ function requireConfigured() {
   if (!_configured) {
     throw new Error(
       'R2 is not configured. Please set R2_ENDPOINT, R2_ACCESS_KEY_ID, ' +
-      'R2_SECRET_ACCESS_KEY, and R2_BUCKET_NAME in server/.env, then restart the server.'
+        'R2_SECRET_ACCESS_KEY, and R2_BUCKET_NAME in server/.env, then restart the server.'
     )
   }
 }
-
 
 /**
  * Generate a presigned PUT URL so the client can upload a file directly to R2.
@@ -72,14 +78,26 @@ function requireConfigured() {
  * @param {string} [contentType] - Optional MIME type hint
  * @returns {Promise<string>} Presigned upload URL
  */
-async function getPresignedUploadUrl(key, contentType = 'application/octet-stream') {
+async function getPresignedUploadUrl(
+  key,
+  contentType = 'application/octet-stream',
+  expectedETag = undefined
+) {
   requireConfigured()
   const command = new PutObjectCommand({
     Bucket: BUCKET,
     Key: key,
-    ContentType: contentType
+    ContentType: contentType,
+    ...(expectedETag === null
+      ? { IfNoneMatch: '*' }
+      : expectedETag
+        ? { IfMatch: expectedETag }
+        : {})
   })
-  return getSignedUrl(r2Client, command, { expiresIn: PRESIGN_TTL })
+  return getSignedUrl(r2Client, command, {
+    expiresIn: PRESIGN_TTL,
+    unhoistableHeaders: new Set(['if-match', 'if-none-match'])
+  })
 }
 
 /**

@@ -1,3 +1,4 @@
+import PropTypes from 'prop-types'
 /**
  * StreamingMessage.jsx — refined inline edition
  *
@@ -13,7 +14,12 @@
 import { useState, useEffect, useRef, memo, useCallback, useMemo } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter'
+import SyntaxHighlighter from 'react-syntax-highlighter/dist/esm/prism-light'
+import javascript from 'react-syntax-highlighter/dist/esm/languages/prism/javascript'
+import json from 'react-syntax-highlighter/dist/esm/languages/prism/json'
+import python from 'react-syntax-highlighter/dist/esm/languages/prism/python'
+import bash from 'react-syntax-highlighter/dist/esm/languages/prism/bash'
+import markup from 'react-syntax-highlighter/dist/esm/languages/prism/markup'
 import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism'
 import {
   Copy,
@@ -33,6 +39,9 @@ import {
 import { useAIStore } from '../../store/aiStore'
 import BibleUpdateSummary from './BibleUpdateSummary'
 
+for (const [name, grammar] of Object.entries({ javascript, json, python, bash, markup }))
+  SyntaxHighlighter.registerLanguage(name, grammar)
+
 /* ─── Parsing Helpers ─────────────────────────────────────────────────────── */
 
 function stripRoboticHeaders(text) {
@@ -40,11 +49,11 @@ function stripRoboticHeaders(text) {
 
   let cleaned = text
   const patterns = [
-    /^(?:\s*|#+\s*)*(?:\d+\.?\s*)?ACKNOWLEDGMENT(?:\s*[:\-]*\s*)*\n+/gi,
-    /^(?:\s*|#+\s*)*(?:\d+\.?\s*)?YOUR\s+RESPONSE(?:\s*[:\-]*\s*)*\n+/gi,
-    /\n+(?:\s*|#+\s*)*(?:\d+\.?\s*)?YOUR\s+RESPONSE(?:\s*[:\-]*\s*)*\n+/gi,
-    /\n+(?:\s*|#+\s*)*(?:\d+\.?\s*)?CONSEQUENCE(?:\s*FLAGS)?(?:\s*[:\-]*\s*)*\n+/gi,
-    /\n+(?:\s*|#+\s*)*(?:\d+\.?\s*)?STATUS\s+SNAPSHOT(?:\s*[:\-]*\s*)*\n*/gi,
+    /^(?:\s*|#+\s*)*(?:\d+\.?\s*)?ACKNOWLEDGMENT(?:\s*[:-]*\s*)*\n+/gi,
+    /^(?:\s*|#+\s*)*(?:\d+\.?\s*)?YOUR\s+RESPONSE(?:\s*[:-]*\s*)*\n+/gi,
+    /\n+(?:\s*|#+\s*)*(?:\d+\.?\s*)?YOUR\s+RESPONSE(?:\s*[:-]*\s*)*\n+/gi,
+    /\n+(?:\s*|#+\s*)*(?:\d+\.?\s*)?CONSEQUENCE(?:\s*FLAGS)?(?:\s*[:-]*\s*)*\n+/gi,
+    /\n+(?:\s*|#+\s*)*(?:\d+\.?\s*)?STATUS\s+SNAPSHOT(?:\s*[:-]*\s*)*\n*/gi,
     /\s*\(\s*LOCKED\s*\)/gi,
     /\[\s*Suggested\s*\]\s*/gi,
     /\[\s*Yours\s*\]\s*/gi
@@ -135,8 +144,7 @@ function parseUserMessage(rawContent) {
     return { fileName: null, prompt: rawContent || '', attachmentHeader: '' }
   }
 
-  const fileRegex =
-    /^(\[Attached File: ([^\]]+)\]\nFile Content:\n"""[\s\S]*?"""\n\n)([\s\S]*)$/
+  const fileRegex = /^(\[Attached File: ([^\]]+)\]\nFile Content:\n"""[\s\S]*?"""\n\n)([\s\S]*)$/
 
   const match = rawContent.match(fileRegex)
   if (match) {
@@ -155,6 +163,45 @@ function parseUserMessage(rawContent) {
 
 /* ─── Status Snapshot — inline disclosure, no card ────────────────────────── */
 
+const SnapshotSection = ({ icon: Icon, label, items, tone }) => {
+  if (!items.length) return null
+  const toneMap = {
+    locked: 'text-emerald-600 dark:text-emerald-400',
+    exploring: 'text-blue-600 dark:text-blue-400',
+    setAside: 'text-neutral-500 dark:text-neutral-400'
+  }
+  const dotMap = {
+    locked: 'bg-emerald-500',
+    exploring: 'bg-blue-500',
+    setAside: 'bg-neutral-400'
+  }
+  return (
+    <div className="space-y-1">
+      <div className={`flex items-center gap-1.5 ${toneMap[tone]}`}>
+        <Icon size={10.5} className="stroke-[2.25]" />
+        <span className="text-[9.5px] font-semibold uppercase tracking-[0.14em]">{label}</span>
+      </div>
+      <ul className="space-y-1 pl-0.5">
+        {items.map((item, i) => (
+          <li
+            key={i}
+            className="flex items-start gap-2 text-[12px] leading-relaxed text-[var(--muted)]"
+          >
+            <span className={`mt-[7px] shrink-0 h-1 w-1 rounded-full ${dotMap[tone]}`} />
+            <span className={tone === 'setAside' ? 'italic' : ''}>{item}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+SnapshotSection.propTypes = {
+  icon: PropTypes.elementType,
+  items: PropTypes.array,
+  label: PropTypes.node,
+  tone: PropTypes.string
+}
+
 const StatusSnapshotCard = memo(({ snapshot }) => {
   const [isOpen, setIsOpen] = useState(false)
 
@@ -162,39 +209,6 @@ const StatusSnapshotCard = memo(({ snapshot }) => {
 
   const totalItems = snapshot.locked.length + snapshot.exploring.length + snapshot.setAside.length
   if (totalItems === 0) return null
-
-  const Section = ({ icon: Icon, label, items, tone }) => {
-    if (!items.length) return null
-    const toneMap = {
-      locked: 'text-emerald-600 dark:text-emerald-400',
-      exploring: 'text-blue-600 dark:text-blue-400',
-      setAside: 'text-neutral-500 dark:text-neutral-400'
-    }
-    const dotMap = {
-      locked: 'bg-emerald-500',
-      exploring: 'bg-blue-500',
-      setAside: 'bg-neutral-400'
-    }
-    return (
-      <div className="space-y-1">
-        <div className={`flex items-center gap-1.5 ${toneMap[tone]}`}>
-          <Icon size={10.5} className="stroke-[2.25]" />
-          <span className="text-[9.5px] font-semibold uppercase tracking-[0.14em]">{label}</span>
-        </div>
-        <ul className="space-y-1 pl-0.5">
-          {items.map((item, i) => (
-            <li
-              key={i}
-              className="flex items-start gap-2 text-[12px] leading-relaxed text-[var(--muted)]"
-            >
-              <span className={`mt-[7px] shrink-0 h-1 w-1 rounded-full ${dotMap[tone]}`} />
-              <span className={tone === 'setAside' ? 'italic' : ''}>{item}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
-    )
-  }
 
   return (
     <div className="mt-3 select-none">
@@ -210,26 +224,35 @@ const StatusSnapshotCard = memo(({ snapshot }) => {
         </span>
         <ChevronDown
           size={11}
-          className={`opacity-50 group-hover:opacity-100 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''
-            }`}
+          className={`opacity-50 group-hover:opacity-100 transition-transform duration-200 ${
+            isOpen ? 'rotate-180' : ''
+          }`}
         />
       </button>
 
       {isOpen && (
         <div className="mt-2.5 ml-[5px] pl-4 border-l border-[var(--border)]/60 space-y-3.5 py-1 animate-in fade-in duration-200">
-          <Section icon={Lock} label="Locked canon" items={snapshot.locked} tone="locked" />
-          <Section
+          <SnapshotSection icon={Lock} label="Locked canon" items={snapshot.locked} tone="locked" />
+          <SnapshotSection
             icon={Compass}
             label="Active explorations"
             items={snapshot.exploring}
             tone="exploring"
           />
-          <Section icon={Archive} label="Set aside" items={snapshot.setAside} tone="setAside" />
+          <SnapshotSection
+            icon={Archive}
+            label="Set aside"
+            items={snapshot.setAside}
+            tone="setAside"
+          />
         </div>
       )}
     </div>
   )
 })
+StatusSnapshotCard.propTypes = {
+  snapshot: PropTypes.object
+}
 
 StatusSnapshotCard.displayName = 'StatusSnapshotCard'
 
@@ -332,6 +355,11 @@ const CodeBlock = memo(({ language, value }) => {
     </div>
   )
 })
+CodeBlock.propTypes = {
+  language: PropTypes.string,
+  value: PropTypes.oneOfType([PropTypes.string, PropTypes.number, PropTypes.object])
+}
+
 CodeBlock.displayName = 'CodeBlock'
 
 /* ─── Settled Markdown — refined typography ───────────────────────────────── */
@@ -425,6 +453,10 @@ const SettledMarkdown = memo(({ content }) => (
     {content}
   </ReactMarkdown>
 ))
+SettledMarkdown.propTypes = {
+  content: PropTypes.oneOfType([PropTypes.string, PropTypes.number, PropTypes.object])
+}
+
 SettledMarkdown.displayName = 'SettledMarkdown'
 
 /* ─── Helper to extract attached file name from history ───────────────────── */
@@ -461,17 +493,15 @@ const ClaudeProgressLadder = ({
       if (!startTimeRef.current) startTimeRef.current = Date.now()
     } else if (hasContent && startTimeRef.current && !thoughtDuration) {
       const elapsed = Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000))
-      setThoughtDuration(elapsed)
-      msg.thoughtDuration = elapsed
+      const frame = requestAnimationFrame(() => setThoughtDuration(elapsed))
+      return () => cancelAnimationFrame(frame)
     }
   }, [isGenerating, hasContent, thoughtDuration, msg])
 
-  useEffect(() => {
-    if (hasContent !== prevHasContent) {
-      setPrevHasContent(hasContent)
-      if (hasContent && isExpanded) setIsExpanded(false)
-    }
-  }, [hasContent, prevHasContent, isExpanded])
+  if (hasContent !== prevHasContent) {
+    setPrevHasContent(hasContent)
+    if (hasContent && isExpanded) setIsExpanded(false)
+  }
 
   const isReading =
     isGenerating &&
@@ -509,8 +539,9 @@ const ClaudeProgressLadder = ({
         <span className={isThinking ? 'shiny-shimmer-text' : 'font-medium'}>{label}</span>
         <ChevronDown
           size={11}
-          className={`opacity-50 group-hover:opacity-100 transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''
-            }`}
+          className={`opacity-50 group-hover:opacity-100 transition-transform duration-200 ${
+            isExpanded ? 'rotate-180' : ''
+          }`}
         />
       </button>
 
@@ -544,6 +575,13 @@ const ClaudeProgressLadder = ({
     </div>
   )
 }
+ClaudeProgressLadder.propTypes = {
+  activeStatus: PropTypes.string,
+  attachedFileName: PropTypes.string,
+  hasContent: PropTypes.bool,
+  isGenerating: PropTypes.bool,
+  msg: PropTypes.object
+}
 
 /* ─── AssistantBubbleContent ──────────────────────────────────────────────── */
 const AssistantBubbleContent = memo(({ msg, isGenerating, allMessages = [] }) => {
@@ -575,6 +613,11 @@ const AssistantBubbleContent = memo(({ msg, isGenerating, allMessages = [] }) =>
     </div>
   )
 })
+AssistantBubbleContent.propTypes = {
+  allMessages: PropTypes.array,
+  isGenerating: PropTypes.bool,
+  msg: PropTypes.object
+}
 
 AssistantBubbleContent.displayName = 'AssistantBubbleContent'
 
@@ -601,6 +644,10 @@ const CopyButton = memo(({ text }) => {
     </button>
   )
 })
+CopyButton.propTypes = {
+  text: PropTypes.string
+}
+
 CopyButton.displayName = 'CopyButton'
 
 /* ─── Attached File Chip (user message) ───────────────────────────────────── */
@@ -613,12 +660,14 @@ const AttachedFileChip = memo(({ fileName }) => (
       <span className="text-[12px] font-medium text-[var(--text)] truncate leading-tight">
         {fileName}
       </span>
-      <span className="text-[9.5px] text-[var(--muted)] leading-tight mt-[1px]">
-        Attached file
-      </span>
+      <span className="text-[9.5px] text-[var(--muted)] leading-tight mt-[1px]">Attached file</span>
     </div>
   </div>
 ))
+AttachedFileChip.propTypes = {
+  fileName: PropTypes.string
+}
+
 AttachedFileChip.displayName = 'AttachedFileChip'
 
 /* ─── User Message Bubble ─────────────────────────────────────────────────── */
@@ -759,95 +808,95 @@ const UserMessageBubble = memo(({ msg, isGenerating, onSend }) => {
     </div>
   )
 })
+UserMessageBubble.propTypes = {
+  isGenerating: PropTypes.bool,
+  msg: PropTypes.object,
+  onSend: PropTypes.func
+}
 
 UserMessageBubble.displayName = 'UserMessageBubble'
 
 /* ─── StreamingBubble ─────────────────────────────────────────────────────── */
-export const StreamingBubble = memo(
-  ({ msg, isGenerating, allMessages = [], msgIndex, onSend }) => {
-    ensureCSS()
+export const StreamingBubble = memo(({ msg, isGenerating, allMessages = [], msgIndex, onSend }) => {
+  ensureCSS()
 
-    const isUser = msg.role === 'user'
-    const isBibleUpdate = msg.role === 'system' && msg.type === 'bible_update'
+  const isUser = msg.role === 'user'
+  const isBibleUpdate = msg.role === 'system' && msg.type === 'bible_update'
 
-    // ── Bible update card ───────────────────────────────────────────────────
-    if (isBibleUpdate) {
-      return (
-        <div className="flex gap-3 msg-enter">
-          <div className="shrink-0 w-6 h-6 rounded-md border border-amber-200/50 dark:border-amber-800/30 bg-amber-50/70 dark:bg-amber-950/20 flex items-center justify-center mt-0.5">
-            <BookOpen size={11} className="text-amber-500" />
-          </div>
-          <div className="flex-1 min-w-0">
-            <BibleUpdateSummary patch={msg.patch} extractedIdea={msg.extractedIdea} />
-          </div>
-        </div>
-      )
-    }
-
-    if (isUser) {
-      return (
-        <UserMessageBubble
-          msg={msg}
-          isGenerating={isGenerating}
-          onSend={onSend}
-        />
-      )
-    }
-
-    const handleRetry = useCallback(() => {
-      if (isGenerating || !onSend) return
-      const myIdx =
-        typeof msgIndex === 'number'
-          ? msgIndex
-          : allMessages.findIndex((m) => m === msg || (m.id && m.id === msg.id))
-      const searchFrom = myIdx >= 0 ? myIdx - 1 : allMessages.length - 1
-      for (let i = searchFrom; i >= 0; i--) {
-        if (allMessages[i]?.role === 'user' && allMessages[i]?.content) {
-          onSend(allMessages[i].content)
-          break
-        }
+  const handleRetry = useCallback(() => {
+    if (isGenerating || !onSend) return
+    const myIdx =
+      typeof msgIndex === 'number'
+        ? msgIndex
+        : allMessages.findIndex((m) => m === msg || (m.id && m.id === msg.id))
+    const searchFrom = myIdx >= 0 ? myIdx - 1 : allMessages.length - 1
+    for (let i = searchFrom; i >= 0; i--) {
+      if (allMessages[i]?.role === 'user' && allMessages[i]?.content) {
+        onSend(allMessages[i].content)
+        break
       }
-    }, [isGenerating, onSend, msgIndex, allMessages, msg])
+    }
+  }, [isGenerating, onSend, msgIndex, allMessages, msg])
 
-    // Assistant: full-width, no container
+  // ── Bible update card ───────────────────────────────────────────────────
+  if (isBibleUpdate) {
     return (
-      <div className="flex gap-3 msg-enter flex-row">
-        <div className="shrink-0 w-6 h-6 rounded-md bg-purple-50/80 dark:bg-purple-950/30 border border-purple-200/40 dark:border-purple-800/40 flex items-center justify-center mt-0.5">
-          <Feather size={11} className="text-purple-600 dark:text-purple-400" />
+      <div className="flex gap-3 msg-enter">
+        <div className="shrink-0 w-6 h-6 rounded-md border border-amber-200/50 dark:border-amber-800/30 bg-amber-50/70 dark:bg-amber-950/20 flex items-center justify-center mt-0.5">
+          <BookOpen size={11} className="text-amber-500" />
         </div>
-
-        <div className="flex-1 min-w-0 flex flex-col gap-2">
-          <AssistantBubbleContent
-            msg={msg}
-            isGenerating={isGenerating}
-            allMessages={allMessages}
-          />
-          {!isGenerating && msg.content && (
-            <div className="flex items-center gap-1.5 -ml-0.5">
-              <CopyButton text={cleanMessageContent(msg.content).text} />
-              {onSend && (
-                <button
-                  type="button"
-                  onClick={handleRetry}
-                  disabled={isGenerating}
-                  className="p-1 rounded hover:bg-[var(--surface-3)] text-[var(--muted)] hover:text-[var(--text)] transition-all active:scale-90 flex items-center justify-center disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
-                  title="Retry response"
-                >
-                  <RotateCcw size={11} />
-                </button>
-              )}
-              <span className="text-[10px] text-[var(--muted)]/70">
-                {new Date(msg.timestamp).toLocaleTimeString([], {
-                  hour: '2-digit',
-                  minute: '2-digit'
-                })}
-              </span>
-            </div>
-          )}
+        <div className="flex-1 min-w-0">
+          <BibleUpdateSummary patch={msg.patch} extractedIdea={msg.extractedIdea} />
         </div>
       </div>
     )
   }
-)
+
+  if (isUser) {
+    return <UserMessageBubble msg={msg} isGenerating={isGenerating} onSend={onSend} />
+  }
+
+  // Assistant: full-width, no container
+  return (
+    <div className="flex gap-3 msg-enter flex-row">
+      <div className="shrink-0 w-6 h-6 rounded-md bg-purple-50/80 dark:bg-purple-950/30 border border-purple-200/40 dark:border-purple-800/40 flex items-center justify-center mt-0.5">
+        <Feather size={11} className="text-purple-600 dark:text-purple-400" />
+      </div>
+
+      <div className="flex-1 min-w-0 flex flex-col gap-2">
+        <AssistantBubbleContent msg={msg} isGenerating={isGenerating} allMessages={allMessages} />
+        {!isGenerating && msg.content && (
+          <div className="flex items-center gap-1.5 -ml-0.5">
+            <CopyButton text={cleanMessageContent(msg.content).text} />
+            {onSend && (
+              <button
+                type="button"
+                onClick={handleRetry}
+                disabled={isGenerating}
+                className="p-1 rounded hover:bg-[var(--surface-3)] text-[var(--muted)] hover:text-[var(--text)] transition-all active:scale-90 flex items-center justify-center disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                title="Retry response"
+              >
+                <RotateCcw size={11} />
+              </button>
+            )}
+            <span className="text-[10px] text-[var(--muted)]/70">
+              {new Date(msg.timestamp).toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit'
+              })}
+            </span>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+})
+StreamingBubble.propTypes = {
+  allMessages: PropTypes.array,
+  isGenerating: PropTypes.bool,
+  msg: PropTypes.object,
+  msgIndex: PropTypes.number,
+  onSend: PropTypes.func
+}
 
 StreamingBubble.displayName = 'StreamingBubble'

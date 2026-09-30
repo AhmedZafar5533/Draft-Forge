@@ -1,20 +1,6 @@
 'use strict'
 
-const fs = require('fs')
-const path = require('path')
 const aiService = require('../services/aiService')
-
-// ─── File Utilities ────────────────────────────────────────────────────────────
-
-function writeJsonAtomic(filePath, data) {
-  const dir = path.dirname(filePath)
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true })
-  }
-  const tempPath = filePath + '.tmp'
-  fs.writeFileSync(tempPath, JSON.stringify(data, null, 2), 'utf-8')
-  fs.renameSync(tempPath, filePath)
-}
 
 // ─── In-Memory Contradiction Log Helpers ──────────────────────────────────────
 
@@ -31,406 +17,15 @@ function appendContradictionsInMemory(logArray, newContradictions, chapterName) 
 
 // ─── JSON Cleaning and Repair ──────────────────────────────────────────────────
 
-function cleanJsonString(str) {
-  let cleaned = str.trim()
-  if (cleaned.charCodeAt(0) === 0xfeff) cleaned = cleaned.slice(1)
-  if (cleaned.startsWith('```')) {
-    cleaned = cleaned.replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```\s*$/i, '')
-  }
-  cleaned = cleaned.replace(/,(?=\s*[\}\]])/g, '')
-  return cleaned.trim()
-}
+const { parseModelJson, assertSafeJson, fail } = require('../services/validation')
 
-function repairTruncatedJson(str) {
-  let cleaned = str.trim()
-  cleaned = cleaned.replace(/,(?=\s*[\}\]])/g, '')
-
-  let inString = false
-  let escape = false
-  const stack = []
-
-  for (let i = 0; i < cleaned.length; i++) {
-    const char = cleaned[i]
-    if (escape) { escape = false; continue }
-    if (char === '\\') { escape = true; continue }
-    if (char === '"') { inString = !inString; continue }
-    if (!inString) {
-      if (char === '{' || char === '[') stack.push(char)
-      else if (char === '}' && stack[stack.length - 1] === '{') stack.pop()
-      else if (char === ']' && stack[stack.length - 1] === '[') stack.pop()
-    }
-  }
-
-  if (inString) cleaned += '"'
-  cleaned = cleaned.replace(/,\s*$/, '').replace(/:\s*$/, '')
-
-  while (stack.length > 0) {
-    const last = stack.pop()
-    cleaned = cleaned.replace(/,\s*$/, '')
-    cleaned += last === '{' ? '}' : ']'
-  }
-
-  return cleaned
-}
-
-function safeParseJson(str, fallback = {}) {
-  const cleaned = cleanJsonString(str)
-  try {
-    return JSON.parse(cleaned)
-  } catch (e) {
-    console.warn('[Consistency] Standard JSON parse failed, attempting auto-repair...', e.message)
-    try {
-      return JSON.parse(repairTruncatedJson(cleaned))
-    } catch (repairError) {
-      console.error('[Consistency] Auto-repair also failed:', repairError.message)
-      try {
-        const compact = cleaned.replace(/\s+/g, ' ').trim()
-        return JSON.parse(repairTruncatedJson(compact))
-      } catch (finalError) {
-        console.error('[Consistency] All JSON repair attempts failed.')
-        return fallback
-      }
-    }
-  }
-}
-
-// ─── Entity Scanning ───────────────────────────────────────────────────────────
-
-function escapeRegExp(string) {
-  return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-function scanEntities(chapterText, entityLedger) {
-  const hits = new Set()
-  const lowerText = chapterText.toLowerCase()
-
-  for (const [name, info] of Object.entries(entityLedger)) {
-    const regex = new RegExp(`\\b${escapeRegExp(name)}\\b`, 'i')
-    if (regex.test(lowerText)) hits.add(info.canonical)
-    if (info.aliases && Array.isArray(info.aliases)) {
-      for (const alias of info.aliases) {
-        const aliasRegex = new RegExp(`\\b${escapeRegExp(alias)}\\b`, 'i')
-        if (aliasRegex.test(lowerText)) hits.add(info.canonical)
-      }
-    }
-  }
-  return Array.from(hits)
-}
-
-function segmentScenes(chapterText) {
-  if (!chapterText || typeof chapterText !== 'string') return chapterText
-
-  // Common scene break patterns: ***, * * *, ---, - - -, ###, ~~~, or multi-newlines with divider symbols
-  const sceneBreakRegex = /(?:\r?\n\s*){2,}(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:#\s*){3,}|~{3,}|_{3,})(?:\s*\r?\n){1,}/g
-
-  if (sceneBreakRegex.test(chapterText)) {
-    let sceneIndex = 1
-    const segmented = chapterText.replace(sceneBreakRegex, () => {
-      sceneIndex += 1
-      return `\n\n[SCENE ${sceneIndex}]\n\n`
-    })
-    return `[SCENE 1]\n\n${segmented}`
-  }
-
-  return chapterText
-}
-
-function pullSlices(hits, masterFile) {
-  const slices = {
-    characters: {},
-    locations: {},
-    lore_rules: {},
-    key_items: {},
-    recent_timeline: []
-  }
-
-  if (!masterFile || typeof masterFile !== 'object') return slices
-
-  // Pull only the entities that actually matched this chapter's text
-  for (const canonical of hits) {
-    if (masterFile.characters && masterFile.characters[canonical]) {
-      slices.characters[canonical] = masterFile.characters[canonical]
-    }
-    if (masterFile.locations && masterFile.locations[canonical]) {
-      slices.locations[canonical] = masterFile.locations[canonical]
-    }
-    if (masterFile.locations_settings && masterFile.locations_settings[canonical]) {
-      slices.locations[canonical] = masterFile.locations_settings[canonical]
-    }
-    if (masterFile.lore_rules && masterFile.lore_rules[canonical]) {
-      slices.lore_rules[canonical] = masterFile.lore_rules[canonical]
-    }
-    if (masterFile.power_systems && masterFile.power_systems[canonical]) {
-      slices.lore_rules[canonical] = masterFile.power_systems[canonical]
-    }
-    if (masterFile.key_items && masterFile.key_items[canonical]) {
-      slices.key_items[canonical] = masterFile.key_items[canonical]
-    }
-    if (masterFile.key_objects_items && masterFile.key_objects_items[canonical]) {
-      slices.key_items[canonical] = masterFile.key_objects_items[canonical]
-    }
-  }
-
-  // ── Co-Presence Expansion ──────────────────────────────────────────────────
-  // 1. Pull key items held by or associated with any matched character
-  const allItems = masterFile.key_items || masterFile.key_objects_items || {}
-  for (const [itemName, itemData] of Object.entries(allItems)) {
-    if (slices.key_items[itemName]) continue
-    const holder = typeof itemData === 'object'
-      ? (itemData.current_holder || itemData.holder || itemData.state || '')
-      : String(itemData)
-    for (const charName of Object.keys(slices.characters)) {
-      if (typeof holder === 'string' && holder.toLowerCase().includes(charName.toLowerCase())) {
-        slices.key_items[itemName] = itemData
-      }
-    }
-  }
-
-  // 2. Pull closely bound companions/relationships if mentioned or actively linked
-  for (const [charName, charData] of Object.entries(slices.characters)) {
-    if (Array.isArray(charData.relationships)) {
-      for (const rel of charData.relationships) {
-        for (const [otherName, otherData] of Object.entries(masterFile.characters || {})) {
-          if (!slices.characters[otherName] && typeof rel === 'string' && rel.toLowerCase().includes(otherName.toLowerCase())) {
-            slices.characters[otherName] = otherData
-          }
-        }
-      }
-    }
-  }
-
-  // If no characters matched, include the first 2 known main characters for anchor context
-  if (Object.keys(slices.characters).length === 0 && masterFile.characters) {
-    const charEntries = Object.entries(masterFile.characters).slice(0, 2)
-    for (const [name, data] of charEntries) {
-      slices.characters[name] = data
-    }
-  }
-
-  // Include recent timeline events (last 5) for immediate chronological and travel continuity
-  const fullTimeline = masterFile.timeline || []
-  slices.recent_timeline = fullTimeline.slice(-5)
-
-  return slices
-}
-
-// ─── Deep Merge & Deduplication ────────────────────────────────────────────────
-
-function deduplicateArray(arr) {
-  if (!Array.isArray(arr)) return arr
-  const seen = new Set()
-  return arr.filter((item) => {
-    const key = typeof item === 'object' ? JSON.stringify(item) : String(item)
-    if (seen.has(key)) return false
-    seen.add(key)
-    return true
-  })
-}
-
-/**
- * Deep merge two entity objects.
- * Rules:
- * - null value = explicit removal of a field
- * - Arrays are MERGED and deduplicated (not replaced), EXCEPT for 'aliases'
- *   which are union-merged to avoid losing known aliases.
- * - Nested objects are recursively merged.
- * - Scalars: new value wins UNLESS the new value is undefined/empty and the old is not.
- * - SAFETY: A character is NEVER marked as dead unless the update explicitly contains
- *   status: "dead" or alive: false with a non-empty death_details field.
- */
-function deepMergeEntity(existing, update) {
-  if (!existing || typeof existing !== 'object') return update
-  if (!update || typeof update !== 'object') return existing
-
-  const merged = { ...existing }
-
-  // ── Death Safety Guard ──
-  const DEATH_STATUSES = ['dead', 'deceased', 'killed', 'died', 'perished', 'slain']
-  if (update.status && DEATH_STATUSES.includes(String(update.status).toLowerCase())) {
-    if (!update.death_details && !update.death_confirmed) {
-      console.warn(`[Consistency] Blocked implicit death status for "${existing.name || 'unknown'}".`)
-      delete update.status
-    }
-  }
-
-  for (const key of Object.keys(update)) {
-    const val = update[key]
-    if (val === null || val === undefined) continue
-
-    const oldVal = merged[key]
-
-    if (Array.isArray(val)) {
-      if (Array.isArray(oldVal)) {
-        merged[key] = deduplicateArray([...oldVal, ...val])
-      } else {
-        merged[key] = deduplicateArray(val)
-      }
-    } else if (typeof val === 'object' && !Array.isArray(val) && typeof oldVal === 'object' && !Array.isArray(oldVal)) {
-      merged[key] = deepMergeEntity(oldVal, val)
-    } else {
-      if (val !== '' && val !== undefined) {
-        merged[key] = val
-      }
-    }
-  }
-
-  // ── Injury Persistence Guard ──
-  if (Array.isArray(update.new_injuries) && update.new_injuries.length > 0) {
-    const currentInjuries = Array.isArray(merged.active_injuries) ? merged.active_injuries : []
-    merged.active_injuries = deduplicateArray([...currentInjuries, ...update.new_injuries])
-  }
-  if (Array.isArray(update.healed_injuries) && update.healed_injuries.length > 0 && Array.isArray(merged.active_injuries)) {
-    const healedSet = new Set(update.healed_injuries.map((h) => String(h).toLowerCase()))
-    merged.active_injuries = merged.active_injuries.filter(
-      (inj) => !healedSet.has(String(inj.type || inj.injury_type || '').toLowerCase()) &&
-               !healedSet.has(String(inj.location || inj.injury_location || '').toLowerCase())
-    )
-  }
-
-  return merged
-}
-
-function mergeMasterFile(master, extractedData) {
-  const target = {
-    story_framework: {
-      premise: extractedData.story_framework?.premise || master.story_framework?.premise || '',
-      themes: deduplicateArray([...(master.story_framework?.themes || []), ...(extractedData.story_framework?.themes || [])]),
-      tone_and_style: extractedData.story_framework?.tone_and_style || master.story_framework?.tone_and_style || '',
-      setting_overview: extractedData.story_framework?.setting_overview || master.story_framework?.setting_overview || ''
-    },
-    plot_architecture: {
-      active_plot_threads: deduplicateArray([
-        ...(master.plot_architecture?.active_plot_threads || []),
-        ...(extractedData.plot_architecture?.active_plot_threads || [])
-      ]),
-      resolved_plot_threads: deduplicateArray([
-        ...(master.plot_architecture?.resolved_plot_threads || []),
-        ...(extractedData.plot_architecture?.resolved_plot_threads || [])
-      ]),
-      unresolved_mysteries: deduplicateArray([
-        ...(master.plot_architecture?.unresolved_mysteries || []),
-        ...(extractedData.plot_architecture?.unresolved_mysteries || [])
-      ]),
-      foreshadowing_and_setups: deduplicateArray([
-        ...(master.plot_architecture?.foreshadowing_and_setups || []),
-        ...(extractedData.plot_architecture?.foreshadowing_and_setups || [])
-      ])
-    },
-    characters: { ...(master.characters || {}) },
-    locations: { ...(master.locations || master.locations_settings || {}) },
-    lore_rules: { ...(master.lore_rules || master.power_systems || {}) },
-    key_items: { ...(master.key_items || master.key_objects_items || {}) },
-    timeline: [...(master.timeline || [])]
-  }
-
-  // Merge new entities
-  if (extractedData.new_entities) {
-    const { characters, locations, lore_rules, key_items } = extractedData.new_entities
-    if (characters) {
-      for (const [name, data] of Object.entries(characters)) {
-        target.characters[name] = data
-      }
-    }
-    if (locations) {
-      for (const [name, data] of Object.entries(locations)) {
-        target.locations[name] = data
-      }
-    }
-    if (lore_rules) {
-      for (const [name, data] of Object.entries(lore_rules)) {
-        target.lore_rules[name] = data
-      }
-    }
-    if (key_items) {
-      for (const [name, data] of Object.entries(key_items)) {
-        target.key_items[name] = data
-      }
-    }
-  }
-
-  // Merge entity updates
-  if (extractedData.entity_updates) {
-    const { characters, locations, key_items } = extractedData.entity_updates
-    if (characters) {
-      for (const [name, data] of Object.entries(characters)) {
-        target.characters[name] = deepMergeEntity(target.characters[name] || { name }, data)
-      }
-    }
-    if (locations) {
-      for (const [name, data] of Object.entries(locations)) {
-        target.locations[name] = deepMergeEntity(target.locations[name] || { name }, data)
-      }
-    }
-    if (key_items) {
-      for (const [name, data] of Object.entries(key_items)) {
-        target.key_items[name] = deepMergeEntity(target.key_items[name] || { name }, data)
-      }
-    }
-  }
-
-  // Merge timeline events
-  if (Array.isArray(extractedData.timeline_events)) {
-    target.timeline = deduplicateArray([...target.timeline, ...extractedData.timeline_events])
-  }
-
-  // Merge alias discoveries directly into canonical characters / entities
-  if (extractedData.alias_discoveries) {
-    for (const [canonical, aliases] of Object.entries(extractedData.alias_discoveries)) {
-      if (Array.isArray(aliases) && target.characters[canonical]) {
-        const existingAliases = target.characters[canonical].aliases || []
-        target.characters[canonical].aliases = deduplicateArray([...existingAliases, ...aliases])
-      }
-    }
-  }
-
-  return target
-}
-
-function updateEntityLedger(ledger, extractedData) {
-  const target = { ...ledger }
-
-  // Index new entities
-  if (extractedData.new_entities) {
-    const { characters, locations, lore_rules, key_items } = extractedData.new_entities
-    const addEntities = (group, type) => {
-      if (!group) return
-      for (const [name, data] of Object.entries(group)) {
-        if (!target[name]) {
-          target[name] = { canonical: name, type, aliases: data.aliases || [] }
-        }
-        if (Array.isArray(data.aliases)) {
-          for (const alias of data.aliases) {
-            if (!target[alias]) {
-              target[alias] = { canonical: name, type }
-            }
-          }
-        }
-      }
-    }
-    addEntities(characters, 'characters')
-    addEntities(locations, 'locations')
-    addEntities(lore_rules, 'lore_rules')
-    addEntities(key_items, 'key_items')
-  }
-
-  // Index discovered aliases
-  if (extractedData.alias_discoveries) {
-    for (const [canonical, aliases] of Object.entries(extractedData.alias_discoveries)) {
-      if (!Array.isArray(aliases)) continue
-      if (target[canonical]) {
-        target[canonical].aliases = deduplicateArray([...(target[canonical].aliases || []), ...aliases])
-      }
-      for (const alias of aliases) {
-        if (!target[alias]) {
-          const entityType = target[canonical]?.type || 'characters'
-          target[alias] = { canonical, type: entityType }
-        }
-      }
-    }
-  }
-
-  return target
-}
+const {
+  scanEntities,
+  segmentScenes,
+  pullSlices,
+  mergeMasterFile,
+  updateEntityLedger
+} = require('../services/continuityState')
 
 // ─── Prompts ───────────────────────────────────────────────────────────────────
 
@@ -447,6 +42,7 @@ You must identify:
 3. TIMELINE EVENTS: Key chronological beats of this chapter with time-of-day, location, participants, and outcomes.
 4. ALIAS DISCOVERIES: Any titles, honorifics, nicknames, or role designations used to refer to entities (e.g., "the Commander", "Lord Eadric", "Father", "the old hunter").
 5. CONTRADICTIONS: Genuine, undeniable continuity discrepancies between the established facts and this chapter, OR intra-chapter scene-to-scene contradictions within this chapter itself.
+6. CHAPTER SUMMARY: A concise 2-4 sentence narrative synopsis of the core dramatic developments of this chapter, with an evocative scene or chapter title.
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 VITAL CONTINUITY RULES (READ WITH EXTREME CARE)
@@ -491,6 +87,11 @@ OUTPUT FORMAT (STRICT JSON)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 Respond ONLY with a valid JSON object matching this exact structure:
 {
+  "chapter_summary": {
+    "title": "Evocative chapter or scene title",
+    "summary": "2-4 sentence narrative summary of key plot developments and character choices in this chapter",
+    "key_events": ["Key event 1", "Key event 2"]
+  },
   "story_framework": {
     "premise": "Core overarching premise of the novel observed",
     "themes": ["key theme 1", "key theme 2"],
@@ -512,6 +113,8 @@ Respond ONLY with a valid JSON object matching this exact structure:
         "importance": "major/supporting/minor_extra",
         "aliases": ["alias1"],
         "status": "alive/injured/deceased/unknown",
+        "death_confirmed": false,
+        "death_details": "Exact on-page evidence if deceased; otherwise empty",
         "role_or_faction": "Role, title, or faction affiliation",
         "physical_traits": "Key identifying features (eyes, hair, build, marks)",
         "psychology_and_motivation": "Core desires, fears, internal conflict",
@@ -535,6 +138,8 @@ Respond ONLY with a valid JSON object matching this exact structure:
     "characters": {
       "Existing Canonical Name": {
         "status": "alive/injured/deceased/unknown",
+        "death_confirmed": false,
+        "death_details": "Exact on-page evidence if deceased; otherwise empty",
         "physical_traits": "Any newly revealed or changed traits",
         "inventory_and_weapons": "Updated gear state (e.g. 'unarmed after gate search' or 'armed with dagger')",
         "new_injuries": [
@@ -549,7 +154,8 @@ Respond ONLY with a valid JSON object matching this exact structure:
     },
     "key_items": {
       "Item Name": { "state": "new owner, location, or destroyed" }
-    }
+    },
+    "lore_rules": { "Rule Name": { "rule": "explicit revised rule", "limitation": "explicit revised limitation" } }
   },
   "timeline_events": [
     {
@@ -576,9 +182,10 @@ Respond ONLY with a valid JSON object matching this exact structure:
 Leave empty objects/arrays for categories with no additions. Be concise, precise, and objective.`
 
 function getChapterAnalysisPrompt(chapterName, chapterContent, relevantSlices, isFirstChapter) {
-  const contextText = isFirstChapter || !relevantSlices || Object.keys(relevantSlices.characters || {}).length === 0
-    ? 'None yet (Opening Chapter — extract foundational entities, story framework, and check internal scene-to-scene continuity)'
-    : JSON.stringify(relevantSlices, null, 2)
+  const contextText =
+    isFirstChapter || !relevantSlices || Object.keys(relevantSlices.characters || {}).length === 0
+      ? 'None yet (Opening Chapter — extract foundational entities, story framework, and check internal scene-to-scene continuity)'
+      : JSON.stringify(relevantSlices, null, 2)
 
   return [
     {
@@ -653,6 +260,86 @@ A direct, numbered checklist of specific edits the author should make to resolve
   ]
 }
 
+// ─── Rolling Chapter Consolidation Helper ────────────────────────────────────
+
+async function consolidateOlderChaptersIfNeeded(summaries, aiServiceInstance, force = false) {
+  if (!summaries || !Array.isArray(summaries.all_chapters)) return summaries
+
+  if (!Array.isArray(summaries.consolidated_arcs)) summaries.consolidated_arcs = []
+  if (!Array.isArray(summaries.recent_chapters)) summaries.recent_chapters = []
+
+  const lastConsolidated = summaries.consolidated_arcs.reduce(
+    (max, arc) => Math.max(max, arc.end_chapter || 0),
+    0
+  )
+
+  const unconsolidated = summaries.all_chapters
+    .filter((c) => c.chapter_index + 1 > lastConsolidated)
+    .sort((a, b) => a.chapter_index - b.chapter_index)
+
+  // Trigger consolidation when we have at least 6 unconsolidated chapters (moving past a 5-chapter batch),
+  // OR if force=true and we have at least 5 unconsolidated chapters.
+  const threshold = force ? 5 : 6
+  if (unconsolidated.length >= threshold) {
+    const batchToConsolidate = unconsolidated.slice(0, 5)
+    const startNum = batchToConsolidate[0].chapter_index + 1
+    const endNum = batchToConsolidate[batchToConsolidate.length - 1].chapter_index + 1
+    const rangeLabel = `Chapters ${startNum}–${endNum}`
+
+    let arcTitle = `${rangeLabel} Arc`
+    let arcSummary = batchToConsolidate
+      .map((c) => c.summary)
+      .filter(Boolean)
+      .join(' ')
+
+    if (aiServiceInstance) {
+      try {
+        const prompt = [
+          {
+            role: 'system',
+            content:
+              'You are an elite narrative architect. Synthesize the provided 5 individual chapter summaries into a cohesive, evocative, 1-paragraph macro arc synopsis (~100-150 words) and provide a 2-5 word Arc Title capturing the theme/turning point.'
+          },
+          {
+            role: 'user',
+            content: `Synthesize these chapter summaries:\n${batchToConsolidate
+              .map((c) => `Chapter ${c.chapter_index + 1} ("${c.title}"): ${c.summary}`)
+              .join(
+                '\n\n'
+              )}\n\nRespond strictly in valid JSON: {"title": "Arc Title", "summary": "1-paragraph macro synopsis"}`
+          }
+        ]
+        const comp = await aiServiceInstance.getChatCompletion(
+          prompt,
+          `consolidate-${rangeLabel}`,
+          3,
+          400,
+          { response_format: { type: 'json_object' } }
+        )
+        const parsed = JSON.parse(comp.content)
+        if (parsed.summary) arcSummary = parsed.summary
+        if (parsed.title) arcTitle = parsed.title
+      } catch (err) {
+        console.warn(`[Consistency] Consolidation LLM fallback for ${rangeLabel}:`, err.message)
+      }
+    }
+
+    summaries.consolidated_arcs.push({
+      start_chapter: startNum,
+      end_chapter: endNum,
+      range: rangeLabel,
+      title: arcTitle,
+      summary: arcSummary,
+      updated_at: new Date().toISOString()
+    })
+    return consolidateOlderChaptersIfNeeded(summaries, aiServiceInstance, force)
+  }
+
+  // Trailing recent chapters (up to 5)
+  summaries.recent_chapters = summaries.all_chapters.slice(-5)
+  return summaries
+}
+
 // ─── Controller ────────────────────────────────────────────────────────────────
 
 class ConsistencyController {
@@ -666,13 +353,18 @@ class ConsistencyController {
         isLast,
         masterFile: inputMasterFile,
         entityLedger: inputEntityLedger,
-        contradictionsLog: inputContradictionsLog
+        contradictionsLog: inputContradictionsLog,
+        chapterSummaries: inputChapterSummaries
       } = req.body
 
       if (!rawChapterContent) {
         return res.status(400).json({ error: 'chapterContent is required' })
       }
 
+      assertSafeJson(req.body)
+      if (typeof rawChapterContent !== 'string' || rawChapterContent.length > 100000)
+        fail('Chapter is too long; split it into scenes', 413)
+      if (!Number.isInteger(chapterIndex) || chapterIndex < 0) fail('Invalid chapter index')
       const chapterContent = segmentScenes(rawChapterContent)
 
       const hasMasterFile = inputMasterFile && Object.keys(inputMasterFile).length > 0
@@ -681,8 +373,19 @@ class ConsistencyController {
       let currentMasterFile = inputMasterFile || {}
       let currentLedger = inputEntityLedger || {}
       let currentContradictionsLog = inputContradictionsLog || []
+      let currentSummaries = inputChapterSummaries || {
+        consolidated_arcs: [],
+        recent_chapters: [],
+        all_chapters: []
+      }
+      if (!Array.isArray(currentSummaries.all_chapters)) currentSummaries.all_chapters = []
+      if (!Array.isArray(currentSummaries.consolidated_arcs))
+        currentSummaries.consolidated_arcs = []
+      if (!Array.isArray(currentSummaries.recent_chapters)) currentSummaries.recent_chapters = []
 
-      console.log(`[Consistency] Processing Chapter ${chapterIndex + 1}: "${chapterName}" (isFirst: ${isFirstChapterFlow})`)
+      console.log(
+        `[Consistency] Processing Chapter ${chapterIndex + 1}: "${chapterName}" (isFirst: ${isFirstChapterFlow})`
+      )
 
       // ── Step 1: Scan for relevant entity slices ────────────────────────────
       let relevantSlices = {}
@@ -693,7 +396,12 @@ class ConsistencyController {
 
       // ── Step 2: Unified Single-Pass Chapter Analysis ───────────────────────
       // Shares the 100% identical UNIFIED_CONSISTENCY_SYSTEM_PROMPT for prefix cache hitting
-      const prompt = getChapterAnalysisPrompt(chapterName, chapterContent, relevantSlices, isFirstChapterFlow)
+      const prompt = getChapterAnalysisPrompt(
+        chapterName,
+        chapterContent,
+        relevantSlices,
+        isFirstChapterFlow
+      )
 
       const response = await aiService.getChatCompletion(
         prompt,
@@ -703,15 +411,24 @@ class ConsistencyController {
         { response_format: { type: 'json_object' } }
       )
 
-      const extractedData = safeParseJson(response.content, {
-        alias_discoveries: {},
-        new_entities: {},
-        entity_updates: {},
-        timeline_events: [],
-        contradictions: []
-      })
+      const extractedData = parseModelJson(response.content)
+
+      if (
+        !extractedData.chapter_summary ||
+        typeof extractedData.chapter_summary.summary !== 'string' ||
+        !Array.isArray(extractedData.contradictions) ||
+        !extractedData.new_entities ||
+        !extractedData.entity_updates ||
+        !Array.isArray(extractedData.timeline_events)
+      )
+        fail('Incomplete continuity response', 502)
 
       // ── Step 3: Fast Deterministic In-Memory Merging (Zero 2nd LLM Call!) ───
+      extractedData.timeline_events = extractedData.timeline_events.map((event) => ({
+        ...event,
+        chapter_index: chapterIndex,
+        chapter: chapterName
+      }))
       currentMasterFile = mergeMasterFile(currentMasterFile, extractedData)
       currentLedger = updateEntityLedger(currentLedger, extractedData)
 
@@ -724,11 +441,49 @@ class ConsistencyController {
         )
       }
 
+      // ── Step 4: Process Chapter Summary & Rolling Consolidation ────────────
+      const chSum = extractedData.chapter_summary || {}
+      const chEvents =
+        Array.isArray(chSum.key_events) && chSum.key_events.length > 0
+          ? chSum.key_events
+          : (extractedData.timeline_events || []).map((e) => e.summary).filter(Boolean)
+
+      const wordCount = rawChapterContent
+        ? rawChapterContent.split(/\s+/).filter(Boolean).length
+        : 0
+
+      const chEntry = {
+        chapter_index: chapterIndex,
+        chapter_name: chapterName || `Chapter ${chapterIndex + 1}`,
+        title: chSum.title || chapterName || `Chapter ${chapterIndex + 1}`,
+        summary: chSum.summary || `Events of ${chapterName || `Chapter ${chapterIndex + 1}`}`,
+        key_events: chEvents,
+        word_count: wordCount,
+        source_hash: require('crypto').createHash('sha256').update(rawChapterContent).digest('hex'),
+        updated_at: new Date().toISOString()
+      }
+
+      const existingIdx = currentSummaries.all_chapters.findIndex(
+        (c) => c.chapter_index === chapterIndex
+      )
+      if (existingIdx >= 0) {
+        if (currentSummaries.all_chapters[existingIdx].source_hash !== chEntry.source_hash)
+          currentSummaries.consolidated_arcs = currentSummaries.consolidated_arcs.filter(
+            (arc) => arc.end_chapter <= chapterIndex
+          )
+        currentSummaries.all_chapters[existingIdx] = chEntry
+      } else {
+        currentSummaries.all_chapters.push(chEntry)
+        currentSummaries.all_chapters.sort((a, b) => a.chapter_index - b.chapter_index)
+      }
+
+      currentSummaries = await consolidateOlderChaptersIfNeeded(currentSummaries, aiService)
+
       console.log(
         `[Consistency] Chapter ${chapterIndex + 1} finished in 1 pass. New contradictions: ${newContradictions.length}`
       )
 
-      // ── Step 4: Final Executive Report Generation (Only on Last Chapter) ───
+      // ── Step 5: Final Executive Report Generation (Only on Last Chapter) ───
       let reportMarkdown = null
       if (isLast) {
         console.log(`[Consistency] Generating concise final report...`)
@@ -745,12 +500,35 @@ class ConsistencyController {
         masterFile: currentMasterFile,
         entityLedger: currentLedger,
         contradictionsLog: currentContradictionsLog,
+        chapterSummaries: currentSummaries,
         ...(reportMarkdown && { report: reportMarkdown })
       })
-
     } catch (error) {
       console.error('[ConsistencyController] Error:', error)
-      return res.status(500).json({ error: 'Failed to process consistency check: ' + error.message })
+      return res
+        .status(error.status || 500)
+        .json({ error: error.status ? error.message : 'Failed to process consistency check' })
+    }
+  }
+
+  async handleConsolidate(req, res) {
+    try {
+      assertSafeJson(req.body)
+      const { chapterSummaries, force = true } = req.body
+      if (
+        !chapterSummaries ||
+        !Array.isArray(chapterSummaries.all_chapters) ||
+        chapterSummaries.all_chapters.length > 2000
+      )
+        fail('Invalid chapter summaries')
+      if (!chapterSummaries) {
+        return res.status(400).json({ error: 'chapterSummaries is required' })
+      }
+      const updated = await consolidateOlderChaptersIfNeeded(chapterSummaries, aiService, force)
+      return res.json({ success: true, chapterSummaries: updated })
+    } catch (error) {
+      console.error('[ConsistencyController] Consolidate Error:', error)
+      return res.status(500).json({ error: 'Failed to consolidate chapters: ' + error.message })
     }
   }
 }

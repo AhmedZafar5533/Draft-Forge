@@ -1,4 +1,5 @@
-import React, { useEffect, useRef } from 'react'
+import PropTypes from 'prop-types'
+import { useEffect, useRef } from 'react'
 import { BookOpen, Plus, Pencil, Trash2, AlertTriangle, X, ChevronRight } from 'lucide-react'
 import { useAIStore } from '../../store/aiStore'
 
@@ -7,6 +8,9 @@ import { useAIStore } from '../../store/aiStore'
  * Shown when the router detects a high-confidence commit intent.
  * Displays a structured diff of what would change in the story bible.
  */
+const displayValue = (value) =>
+  typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value ?? '')
+
 const BibleDiffModal = ({ sessionId }) => {
   const { pendingBibleDiff, confirmBiblePatch, dismissBibleDiff } = useAIStore()
   const confirmBtnRef = useRef(null)
@@ -63,7 +67,9 @@ const BibleDiffModal = ({ sessionId }) => {
             <div className="flex-1 min-w-0">
               <h3 className="text-sm font-semibold text-[var(--text)]">Update Story Bible?</h3>
               {extractedIdea && (
-                <p className="text-[11px] text-[var(--muted)] truncate mt-0.5">"{extractedIdea}"</p>
+                <p className="text-[11px] text-[var(--muted)] truncate mt-0.5">
+                  &quot;{extractedIdea}&quot;
+                </p>
               )}
             </div>
             <button
@@ -92,7 +98,7 @@ const BibleDiffModal = ({ sessionId }) => {
                 borderColor="border-emerald-200 dark:border-emerald-800/40"
                 items={diff.adding.map((item) =>
                   typeof item === 'object'
-                    ? `${item.field?.split('.').pop() || 'item'}: ${item.value}`
+                    ? `${item.field?.split('.').pop() || 'item'}: ${displayValue(item.value)}`
                     : String(item)
                 )}
                 prefix="+"
@@ -110,7 +116,7 @@ const BibleDiffModal = ({ sessionId }) => {
                 borderColor="border-blue-200 dark:border-blue-800/40"
                 items={diff.modifying.map((m) =>
                   typeof m === 'object'
-                    ? `${m.field?.split('.').pop() || 'field'}: "${m.previous || m.from || ''}" → "${m.updated || m.to || ''}"`
+                    ? `${m.field?.split('.').pop() || 'field'}: "${displayValue(m.previous ?? m.from)}" → "${displayValue(m.updated ?? m.to)}"`
                     : String(m)
                 )}
                 prefix="~"
@@ -179,6 +185,9 @@ const BibleDiffModal = ({ sessionId }) => {
     </>
   )
 }
+BibleDiffModal.propTypes = {
+  sessionId: PropTypes.oneOfType([PropTypes.string, PropTypes.number])
+}
 
 // ── DiffSection subcomponent ──────────────────────────────────────────────────
 const DiffSection = ({
@@ -206,5 +215,15 @@ const DiffSection = ({
     ))}
   </div>
 )
+DiffSection.propTypes = {
+  bgColor: PropTypes.string,
+  borderColor: PropTypes.string,
+  icon: PropTypes.elementType,
+  itemColor: PropTypes.string,
+  items: PropTypes.array,
+  label: PropTypes.node,
+  labelColor: PropTypes.string,
+  prefix: PropTypes.string
+}
 
 export default BibleDiffModal

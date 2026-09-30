@@ -99,9 +99,10 @@ const getDiffsAfter = (snapshotDir, time) => {
  * Core: Ensure Initialized
  */
 const ensureInitialized = (projectPath, fileId) => {
-    if (memoryStore[fileId]) {
-        memoryStore[fileId].lastAccessed = Date.now()
-        return memoryStore[fileId]
+    const cacheKey = JSON.stringify([projectPath, fileId])
+    if (memoryStore[cacheKey]) {
+        memoryStore[cacheKey].lastAccessed = Date.now()
+        return memoryStore[cacheKey]
     }
 
     const snapshotDir = getSnapshotDir(projectPath, fileId)
@@ -142,7 +143,7 @@ const ensureInitialized = (projectPath, fileId) => {
     }
 
     storeEntry.lastAccessed = Date.now()
-    memoryStore[fileId] = storeEntry
+    memoryStore[cacheKey] = storeEntry
 
     // Prune worker in-memory cache to keep at most 3 documents
     const keys = Object.keys(memoryStore)
@@ -165,7 +166,7 @@ const ensureInitialized = (projectPath, fileId) => {
         }
     }
 
-    return memoryStore[fileId]
+    return memoryStore[cacheKey]
 }
 
 /**
@@ -174,6 +175,7 @@ const ensureInitialized = (projectPath, fileId) => {
 
 const handlers = {
     saveDiff: ({ projectPath, fileId, newContent }) => {
+        const cacheKey = JSON.stringify([projectPath, fileId])
         try {
             const snapshotDir = getSnapshotDir(projectPath, fileId)
             if (!existsSync(snapshotDir)) mkdirSync(snapshotDir, { recursive: true })
@@ -193,7 +195,7 @@ const handlers = {
             const logPath = join(snapshotDir, 'commits.log')
             appendFileSync(logPath, JSON.stringify(diffEntry) + '\\n')
 
-            memoryStore[fileId].content = newObj
+            memoryStore[cacheKey].content = newObj
             return { success: true }
         } catch (e) {
             console.error('[Worker] saveDiff error:', e)
@@ -202,15 +204,16 @@ const handlers = {
     },
 
     createSnapshot: ({ projectPath, fileId, content, label, isManual }) => {
+        const cacheKey = JSON.stringify([projectPath, fileId])
         try {
             const snapshotDir = getSnapshotDir(projectPath, fileId)
             if (!existsSync(snapshotDir)) mkdirSync(snapshotDir, { recursive: true })
 
             // Init/Sync memory store
-            if (!memoryStore[fileId]) {
-                memoryStore[fileId] = { content: {}, lastVersionId: 0, lastAccessed: Date.now() }
+            if (!memoryStore[cacheKey]) {
+                memoryStore[cacheKey] = { content: {}, lastVersionId: 0, lastAccessed: Date.now() }
             } else {
-                memoryStore[fileId].lastAccessed = Date.now()
+                memoryStore[cacheKey].lastAccessed = Date.now()
             }
 
             const contentObj = typeof content === 'string' ? tryParse(content) : content
@@ -236,7 +239,7 @@ const handlers = {
             }
 
             const timestamp = Date.now()
-            const versionId = (memoryStore[fileId]?.lastVersionId || 0) + 1
+            const versionId = (memoryStore[cacheKey]?.lastVersionId || 0) + 1
             const snapshotId = \`snap-\${versionId}-\${timestamp}\`
 
             const compressed = gzipSync(Buffer.from(newJsonStr, 'utf-8'))
@@ -252,7 +255,7 @@ const handlers = {
                 compressed: true
             })
 
-            memoryStore[fileId] = { content: contentObj, lastVersionId: versionId, lastAccessed: Date.now() }
+            memoryStore[cacheKey] = { content: contentObj, lastVersionId: versionId, lastAccessed: Date.now() }
 
             // Prune logic
             if (index.length >= MAX_SNAPSHOTS) {
@@ -306,7 +309,7 @@ const handlers = {
 
     clearCache: ({ fileId }) => {
         if (fileId) {
-            delete memoryStore[fileId]
+            for (const key of Object.keys(memoryStore)) if (JSON.parse(key)[1] === fileId) delete memoryStore[key]
         } else {
             for (const key in memoryStore) {
                 delete memoryStore[key]
@@ -357,9 +360,15 @@ const initWorker = () => {
     }
   })
 
-  worker.on('error', (err) => {
-    console.error('[SnapshotManager] Worker crashed:', err)
-  })
+  const current = worker
+  const failPending = (error) => {
+    if (worker !== current) return
+    worker = null
+    for (const resolve of pendingRequests.values()) resolve({ success: false, error })
+    pendingRequests.clear()
+  }
+  worker.on('error', (err) => failPending(err.message))
+  worker.on('exit', (code) => failPending(`Snapshot worker exited (${code})`))
 
   console.log('[SnapshotManager] Worker initialized (Inline)')
 }
@@ -382,7 +391,12 @@ const sendToWorker = (type, payload) => {
       resolve(result)
     })
 
-    worker.postMessage({ id, type, payload })
+    try {
+      worker.postMessage({ id, type, payload })
+    } catch (error) {
+      pendingRequests.get(id)?.({ success: false, error: error.message })
+      pendingRequests.delete(id)
+    }
   })
 }
 
@@ -425,7 +439,12 @@ export const clearCache = (fileId = null) => {
   return sendToWorker('clearCache', { fileId })
 }
 
+export async function shutdown() {
+  if (worker) await worker.terminate()
+}
+
 export default {
+  shutdown,
   createSnapshot,
   saveDiff,
   getSnapshotContent,

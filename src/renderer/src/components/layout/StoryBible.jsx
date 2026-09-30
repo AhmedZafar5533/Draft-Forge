@@ -3,7 +3,6 @@ import PropTypes from 'prop-types'
 import {
   ChevronRight,
   Trash2,
-  FileText,
   PanelRightClose,
   X,
   StickyNote,
@@ -307,6 +306,7 @@ const PriorityDropdown = React.memo(({ value, onChange }) => {
     </div>
   )
 })
+PriorityDropdown.displayName = 'PriorityDropdown'
 
 PriorityDropdown.propTypes = {
   value: PropTypes.string.isRequired,
@@ -321,21 +321,11 @@ const NoteEditor = React.memo(({ noteId, shouldFocus, onInvokeSelection }) => {
 
   const saveTimeoutRef = useRef(null)
   const lastSavedContent = useRef('')
-  const [isLoaded, setIsLoaded] = useState(false)
-
   useEffect(() => {
-    let mounted = true
-    if (content === undefined && !isLoaded) {
-      loadNoteContent(noteId).then(() => {
-        if (mounted) setIsLoaded(true)
-      })
-    } else {
-      setIsLoaded(true)
+    if (content === undefined) {
+      loadNoteContent(noteId)
     }
-    return () => {
-      mounted = false
-    }
-  }, [noteId, content, loadNoteContent, isLoaded])
+  }, [noteId, content, loadNoteContent])
 
   const editor = useEditor({
     extensions: [StarterKit, Placeholder.configure({ placeholder: 'Start writing…' })],
@@ -403,6 +393,7 @@ const NoteEditor = React.memo(({ noteId, shouldFocus, onInvokeSelection }) => {
 
   return <EditorContent editor={editor} />
 })
+NoteEditor.displayName = 'NoteEditor'
 
 NoteEditor.propTypes = {
   noteId: PropTypes.string.isRequired,
@@ -651,6 +642,7 @@ const NoteCard = React.memo(({ noteId }) => {
     </div>
   )
 })
+NoteCard.displayName = 'NoteCard'
 
 NoteCard.propTypes = {
   noteId: PropTypes.string.isRequired
@@ -683,7 +675,8 @@ const StoryBible = () => {
       const timer = setTimeout(() => setIsContentVisible(true), 150)
       return () => clearTimeout(timer)
     } else {
-      setIsContentVisible(false)
+      const timer = setTimeout(() => setIsContentVisible(false), 0)
+      return () => clearTimeout(timer)
     }
   }, [isBibleOpen])
 

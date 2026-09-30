@@ -118,6 +118,8 @@ const api = {
     refreshSession: () => ipcRenderer.invoke('auth:refreshSession')
   },
   sync: {
+    exportRecoveryKey: () => ipcRenderer.invoke('sync:exportRecoveryKey'),
+    importRecoveryKey: () => ipcRenderer.invoke('sync:importRecoveryKey'),
     now: () => ipcRenderer.invoke('sync:now'),
     listProjects: () => ipcRenderer.invoke('sync:listProjects'),
     importProject: (projectName, destPath) =>
@@ -143,23 +145,14 @@ const api = {
       ipcRenderer.removeListener('import:scrivener:progress', handler)
     }
   },
-  // AI Analysis (Feature 2)
-  analysis: {
-    init: () => ipcRenderer.invoke('analysis:init'),
-    embed: (text) => ipcRenderer.invoke('analysis:embed', { text }),
-    checkConsistency: (premise, hypothesis) =>
-      ipcRenderer.invoke('analysis:checkConsistency', { premise, hypothesis }),
-    indexChapter: (sentences, docId) =>
-      ipcRenderer.invoke('analysis:indexChapter', { sentences, docId }),
-    searchIndex: (query, topK) => ipcRenderer.invoke('analysis:searchIndex', { query, topK })
-  },
-
   // Character Tracker
   characters: {
     extract: (text, docId, projectId) =>
       ipcRenderer.invoke('characters:extract', { text, docId, projectId }),
     getForProject: (projectId) => ipcRenderer.invoke('characters:getForProject', { projectId })
   },
+
+  bible: { readBackup: () => ipcRenderer.invoke('bible:readBackup') },
 
   // AI Chat Persistence
   chat: {
@@ -173,16 +166,26 @@ const api = {
 
   // Consistency Management
   consistency: {
+    beginAnalysis: (projectId, startIndex = 0) =>
+      ipcRenderer.invoke('consistency:beginAnalysis', { projectId, startIndex }),
+    finishAnalysis: (jobId, commit) =>
+      ipcRenderer.invoke('consistency:finishAnalysis', { jobId, commit }),
     wipe: (projectId) => ipcRenderer.invoke('consistency:wipe', { projectId }),
-    readState: (projectId) => ipcRenderer.invoke('consistency:readState', { projectId }),
-    writeState: (projectId, state) => ipcRenderer.invoke('consistency:writeState', { projectId, state }),
+    readState: (projectId, chapterIndex = null) =>
+      ipcRenderer.invoke('consistency:readState', { projectId, chapterIndex }),
+    writeState: (projectId, state) =>
+      ipcRenderer.invoke('consistency:writeState', { projectId, state }),
     queryHistory: (projectId, entityId) =>
       ipcRenderer.invoke('consistency:queryHistory', { projectId, entityId }),
     queryNeedle: (projectId, entityNames) =>
       ipcRenderer.invoke('consistency:queryNeedle', { projectId, entityNames }),
     writeExtraction: (projectId, filename, content) =>
       ipcRenderer.invoke('consistency:writeExtraction', { projectId, filename, content }),
-    writeReport: (projectId, report) => ipcRenderer.invoke('consistency:writeReport', { projectId, report })
+    writeReport: (projectId, report) =>
+      ipcRenderer.invoke('consistency:writeReport', { projectId, report }),
+    readSummaries: (projectId) => ipcRenderer.invoke('consistency:readSummaries', { projectId }),
+    writeSummaries: (projectId, summaries) =>
+      ipcRenderer.invoke('consistency:writeSummaries', { projectId, summaries })
   },
 
   window: {

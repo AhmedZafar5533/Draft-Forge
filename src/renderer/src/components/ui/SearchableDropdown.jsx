@@ -1,4 +1,5 @@
-import React, { useState, useRef, useLayoutEffect, useEffect } from 'react'
+import PropTypes from 'prop-types'
+import React, { useState, useRef, useLayoutEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, Check } from 'lucide-react'
 
@@ -218,6 +219,17 @@ const SearchableDropdown = ({
       })()}
     </div>
   )
+}
+SearchableDropdown.propTypes = {
+  allowCustom: PropTypes.bool,
+  onChange: PropTypes.func,
+  options: PropTypes.array,
+  placeholder: PropTypes.string,
+  renderOption: PropTypes.func,
+  renderValue: PropTypes.func,
+  usePortal: PropTypes.bool,
+  value: PropTypes.oneOfType([PropTypes.string, PropTypes.number, PropTypes.object]),
+  width: PropTypes.oneOfType([PropTypes.number, PropTypes.string])
 }
 
 export default SearchableDropdown

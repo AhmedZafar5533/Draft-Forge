@@ -1,4 +1,5 @@
-import React, { useState, useCallback, useRef, useEffect } from 'react'
+import PropTypes from 'prop-types'
+import { useState, useCallback, useRef, useEffect } from 'react'
 import {
   Bold,
   Italic,
@@ -18,7 +19,6 @@ import {
   Heading1,
   Heading2,
   Heading3,
-  Type,
   FileText,
   FolderOpen,
   Save,
@@ -31,9 +31,6 @@ import {
   PenLine,
   Wand2,
   FolderInput,
-  FolderPlus,
-  FilePlus,
-  StickyNote,
   Table,
   ArrowUp,
   ArrowDown,
@@ -41,13 +38,12 @@ import {
   ArrowRight,
   Trash2,
   Clock,
-  SpellCheck,
-  BookOpen,
   TextQuote,
   Cloud,
   CloudOff,
   RefreshCw,
   LogOut,
+  KeyRound,
   Download,
   Palette,
   X,
@@ -67,23 +63,57 @@ const FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72
   value: s,
   label: `${s}`
 }))
-
 const FONT_FAMILIES = [
-  { value: 'Arial', label: 'Arial' },
-  { value: 'Calibri', label: 'Calibri' },
-  { value: 'Times New Roman', label: 'Times New Roman' },
-  { value: 'Courier New', label: 'Courier New' },
-  { value: 'Georgia', label: 'Georgia' },
-  { value: 'EB Garamond', label: 'EB Garamond' },
-  { value: 'Inter', label: 'Inter' },
-  { value: 'Roboto', label: 'Roboto' },
-  { value: 'Verdana', label: 'Verdana' }
+  {
+    value: 'Arial',
+    label: 'Arial'
+  },
+  {
+    value: 'Calibri',
+    label: 'Calibri'
+  },
+  {
+    value: 'Times New Roman',
+    label: 'Times New Roman'
+  },
+  {
+    value: 'Courier New',
+    label: 'Courier New'
+  },
+  {
+    value: 'Georgia',
+    label: 'Georgia'
+  },
+  {
+    value: 'EB Garamond',
+    label: 'EB Garamond'
+  },
+  {
+    value: 'Inter',
+    label: 'Inter'
+  },
+  {
+    value: 'Roboto',
+    label: 'Roboto'
+  },
+  {
+    value: 'Verdana',
+    label: 'Verdana'
+  }
 ]
-
 const TABS = [
-  { id: 'project', label: 'Project' },
-  { id: 'tools', label: 'Tools' },
-  { id: 'editor', label: 'Editor' }
+  {
+    id: 'project',
+    label: 'Project'
+  },
+  {
+    id: 'tools',
+    label: 'Tools'
+  },
+  {
+    id: 'editor',
+    label: 'Editor'
+  }
 ]
 
 /* ─── Micro Components ─────────────────────────────────────────── */
@@ -133,7 +163,6 @@ const IconButton = ({
       <Icon size={size} strokeWidth={1.8} />
     </button>
   )
-
   return title ? (
     <Tooltip title={title} description={desc}>
       {button}
@@ -142,7 +171,16 @@ const IconButton = ({
     button
   )
 }
-
+IconButton.propTypes = {
+  danger: PropTypes.bool,
+  desc: PropTypes.string,
+  icon: PropTypes.elementType,
+  isActive: PropTypes.bool,
+  isDisabled: PropTypes.bool,
+  onClick: PropTypes.func,
+  size: PropTypes.number,
+  title: PropTypes.string
+}
 const LabeledButton = ({ icon: Icon, label, onClick, title, desc, badge, spinning }) => {
   const button = (
     <button
@@ -154,7 +192,9 @@ const LabeledButton = ({ icon: Icon, label, onClick, title, desc, badge, spinnin
         transition-all duration-150
         text-[12px] font-medium
       "
-      style={{ color: 'color-mix(in srgb, var(--color-notion-text) 82%, transparent)' }}
+      style={{
+        color: 'color-mix(in srgb, var(--color-notion-text) 82%, transparent)'
+      }}
       onMouseEnter={(e) => {
         e.currentTarget.style.backgroundColor = 'var(--color-notion-hover)'
         e.currentTarget.style.color = 'var(--color-notion-text)'
@@ -180,7 +220,6 @@ const LabeledButton = ({ icon: Icon, label, onClick, title, desc, badge, spinnin
       )}
     </button>
   )
-
   return title ? (
     <Tooltip title={title} description={desc}>
       {button}
@@ -189,7 +228,15 @@ const LabeledButton = ({ icon: Icon, label, onClick, title, desc, badge, spinnin
     button
   )
 }
-
+LabeledButton.propTypes = {
+  badge: PropTypes.node,
+  desc: PropTypes.string,
+  icon: PropTypes.elementType,
+  label: PropTypes.node,
+  onClick: PropTypes.func,
+  spinning: PropTypes.bool,
+  title: PropTypes.string
+}
 const ModeButton = ({ icon: Icon, label, onClick, isActive, title, desc }) => {
   const button = (
     <button
@@ -226,7 +273,6 @@ const ModeButton = ({ icon: Icon, label, onClick, isActive, title, desc }) => {
       <span>{label}</span>
     </button>
   )
-
   return title ? (
     <Tooltip title={title} description={desc}>
       {button}
@@ -235,23 +281,33 @@ const ModeButton = ({ icon: Icon, label, onClick, isActive, title, desc }) => {
     button
   )
 }
+ModeButton.propTypes = {
+  desc: PropTypes.string,
+  icon: PropTypes.elementType,
+  isActive: PropTypes.bool,
+  label: PropTypes.node,
+  onClick: PropTypes.func,
+  title: PropTypes.string
+}
 
 /* ── Layout helpers ── */
 
 const InlineDivider = () => (
   <div
     className="w-px h-4 mx-[3px] flex-shrink-0 self-center"
-    style={{ background: 'color-mix(in srgb, var(--color-notion-border) 60%, transparent)' }}
+    style={{
+      background: 'color-mix(in srgb, var(--color-notion-border) 60%, transparent)'
+    }}
   />
 )
-
 const GroupDivider = () => (
   <div
     className="w-px h-6 mx-1 flex-shrink-0 self-center"
-    style={{ background: 'color-mix(in srgb, var(--color-notion-border) 35%, transparent)' }}
+    style={{
+      background: 'color-mix(in srgb, var(--color-notion-border) 35%, transparent)'
+    }}
   />
 )
-
 const ToolGroup = ({ children }) => (
   <div
     className="
@@ -267,7 +323,9 @@ const ToolGroup = ({ children }) => (
     {children}
   </div>
 )
-
+ToolGroup.propTypes = {
+  children: PropTypes.node
+}
 const RibbonSection = ({ label, children }) => (
   <div className="flex flex-col items-center gap-0">
     <div
@@ -304,31 +362,34 @@ const RibbonSection = ({ label, children }) => (
     </div>
   </div>
 )
+RibbonSection.propTypes = {
+  children: PropTypes.node,
+  label: PropTypes.node
+}
 
 /* ─── Main Toolbar ─────────────────────────────────────────────── */
 const UnifiedToolbar = ({ editor }) => {
   const [activeTab, setActiveTab] = useState('editor')
   const [showLinkModal, setShowLinkModal] = useState(false)
   const [isStatsModalOpen, setIsStatsModalOpen] = useState(false)
-
   const isFocusMode = useStore((s) => s.isFocusMode)
   const toggleFocusMode = useStore((s) => s.toggleFocusMode)
   const isTypewriterMode = useStore((s) => s.isTypewriterMode)
   const toggleTypewriterMode = useStore((s) => s.toggleTypewriterMode)
-  const setCreationState = useStore((s) => s.setCreationState)
-  const addItem = useStore((s) => s.addItem)
+  useStore((s) => s.setCreationState)
+  useStore((s) => s.addItem)
   const globalFontSize = useStore((s) => s.fontSize)
   const globalFontFamily = useStore((s) => s.fontFamily)
-  const selectedItemId = useStore((s) => s.selectedItemId)
-  const items = useStore((s) => s.items)
+  useStore((s) => s.selectedItemId)
+  useStore((s) => s.items)
   const toggleSnapshotSidebar = useStore((s) => s.toggleSnapshotSidebar)
   const isSnapshotSidebarOpen = useStore((s) => s.isSnapshotSidebarOpen)
   const activeSnapshot = useStore((s) => s.activeSnapshot)
   const closeSnapshotView = useStore((s) => s.closeSnapshotView)
-  const toggleSpellCheckSidebar = useStore((s) => s.toggleSpellCheckSidebar)
-  const toggleGrammarSidebar = useStore((s) => s.toggleGrammarSidebar)
+  useStore((s) => s.toggleSpellCheckSidebar)
+  useStore((s) => s.toggleGrammarSidebar)
   const isWritingAssistantOpen = useStore((s) => s.isWritingAssistantOpen)
-  const writingAssistantTab = useStore((s) => s.writingAssistantTab)
+  useStore((s) => s.writingAssistantTab)
   const toggleWritingAssistant = useStore((s) => s.toggleWritingAssistant)
   const toggleSearchSidebar = useStore((s) => s.toggleSearchSidebar)
   const isSearchSidebarOpen = useStore((s) => s.isSearchSidebarOpen)
@@ -338,22 +399,13 @@ const UnifiedToolbar = ({ editor }) => {
   const openImportModal = useStore((s) => s.openImportModal)
   const openExportModal = useStore((s) => s.openExportModal)
   const activeTabId = useStore((s) => s.activeTabId)
-
-  const { isChatOpen, toggleChat } = useAIStore()
-
-  const {
-    createProject: createNewProject,
-    openProjectWithDialog,
-    isProjectLoaded,
-    currentProject,
-    closeProject
-  } = useProjectStore()
+  const { toggleChat } = useAIStore()
+  const { openProjectWithDialog, isProjectLoaded, closeProject } = useProjectStore()
 
   /* Throttled editor state sync */
   const [, forceUpdate] = useState({})
   const lastUpdateRef = useRef(0)
   const animationFrameRef = useRef(null)
-
   useEffect(() => {
     if (!editor) return
     const handleUpdate = () => {
@@ -397,18 +449,15 @@ const UnifiedToolbar = ({ editor }) => {
     }
     return hasMark ? '' : fallback
   }
-
   const fontFamily = getEditorValue('textStyle', 'fontFamily', globalFontFamily || 'Inter')
   const rawSize = getEditorValue('textStyle', 'fontSize', String(globalFontSize))
   const fontSize = rawSize ? parseInt(String(rawSize).replace('pt', ''), 10) : ''
-
   const applyFontFamily = useCallback(
     (family) => {
       if (editor) editor.chain().focus().setFontFamily(family).run()
     },
     [editor]
   )
-
   const applyFontSize = useCallback(
     (size) => {
       if (editor) editor.chain().focus().setFontSize(size).run()
@@ -423,7 +472,13 @@ const UnifiedToolbar = ({ editor }) => {
     if (file && editor) {
       const reader = new FileReader()
       reader.onload = (event) => {
-        editor.chain().focus().setImage({ src: event.target.result }).run()
+        editor
+          .chain()
+          .focus()
+          .setImage({
+            src: event.target.result
+          })
+          .run()
       }
       reader.readAsDataURL(file)
     }
@@ -439,10 +494,16 @@ const UnifiedToolbar = ({ editor }) => {
       setShowLinkModal(true)
     }
   }, [editor])
-
   const submitLink = useCallback(
     (url) => {
-      if (url && editor) editor.chain().focus().setLink({ href: url }).run()
+      if (url && editor)
+        editor
+          .chain()
+          .focus()
+          .setLink({
+            href: url
+          })
+          .run()
       setShowLinkModal(false)
     },
     [editor]
@@ -458,7 +519,6 @@ const UnifiedToolbar = ({ editor }) => {
   const setUserProfile = useStore((s) => s.setUserProfile)
   const userProfile = useStore((s) => s.userProfile)
   const openAuthModal = useStore((s) => s.openAuthModal)
-
   const handleCloudSync = async () => {
     if (!navigator.onLine) {
       addNotification('error', 'No internet connection')
@@ -479,7 +539,6 @@ const UnifiedToolbar = ({ editor }) => {
       setTimeout(() => setSyncStatus('idle'), 3000)
     }
   }
-
   const handleLogout = async () => {
     await window.api.auth.logout()
     setIsAuth(false)
@@ -575,18 +634,34 @@ const UnifiedToolbar = ({ editor }) => {
               <span
                 className={`
                 w-[6px] h-[6px] rounded-full flex-shrink-0
-                ${
-                  syncStatus === 'success'
-                    ? 'bg-emerald-400 dark:bg-emerald-500'
-                    : syncStatus === 'error'
-                      ? 'bg-red-400 dark:bg-red-500'
-                      : syncStatus === 'syncing'
-                        ? 'bg-blue-400 dark:bg-blue-500 animate-pulse'
-                        : 'bg-stone-300 dark:bg-stone-600'
-                }
+                ${syncStatus === 'success' ? 'bg-emerald-400 dark:bg-emerald-500' : syncStatus === 'error' ? 'bg-red-400 dark:bg-red-500' : syncStatus === 'syncing' ? 'bg-blue-400 dark:bg-blue-500 animate-pulse' : 'bg-stone-300 dark:bg-stone-600'}
               `}
               />
             </div>
+            <IconButton
+              icon={KeyRound}
+              onClick={async () => {
+                try {
+                  await window.api.sync.exportRecoveryKey()
+                } catch (error) {
+                  useStore.getState().addNotification('error', error.message)
+                }
+              }}
+              title="Export backup recovery key"
+            />
+            <IconButton
+              icon={Download}
+              onClick={async () => {
+                try {
+                  const result = await window.api.sync.importRecoveryKey()
+                  if (result.success)
+                    useStore.getState().addNotification('success', 'Recovery key imported')
+                } catch (error) {
+                  useStore.getState().addNotification('error', error.message)
+                }
+              }}
+              title="Import backup recovery key"
+            />
             <IconButton icon={LogOut} onClick={handleLogout} title="Disconnect" />
           </>
         )}
@@ -700,7 +775,12 @@ const UnifiedToolbar = ({ editor }) => {
         <IconButton
           icon={Search}
           onClick={() =>
-            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', altKey: true }))
+            window.dispatchEvent(
+              new KeyboardEvent('keydown', {
+                key: 'f',
+                altKey: true
+              })
+            )
           }
           title="Find"
           desc="Alt+F"
@@ -717,12 +797,22 @@ const UnifiedToolbar = ({ editor }) => {
             width="w-[124px]"
             placeholder="Font…"
             renderOption={(opt) => (
-              <span style={{ fontFamily: opt.value }} className="text-[12px]">
+              <span
+                style={{
+                  fontFamily: opt.value
+                }}
+                className="text-[12px]"
+              >
                 {opt.label}
               </span>
             )}
             renderValue={(opt) => (
-              <span style={{ fontFamily: opt?.value }} className="text-[12px] truncate">
+              <span
+                style={{
+                  fontFamily: opt?.value
+                }}
+                className="text-[12px] truncate"
+              >
                 {opt?.label}
               </span>
             )}
@@ -743,20 +833,50 @@ const UnifiedToolbar = ({ editor }) => {
         <InlineDivider />
         <IconButton
           icon={Heading1}
-          onClick={() => editor?.chain().focus().toggleHeading({ level: 1 }).run()}
-          isActive={editor?.isActive('heading', { level: 1 })}
+          onClick={() =>
+            editor
+              ?.chain()
+              .focus()
+              .toggleHeading({
+                level: 1
+              })
+              .run()
+          }
+          isActive={editor?.isActive('heading', {
+            level: 1
+          })}
           title="Heading 1"
         />
         <IconButton
           icon={Heading2}
-          onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
-          isActive={editor?.isActive('heading', { level: 2 })}
+          onClick={() =>
+            editor
+              ?.chain()
+              .focus()
+              .toggleHeading({
+                level: 2
+              })
+              .run()
+          }
+          isActive={editor?.isActive('heading', {
+            level: 2
+          })}
           title="Heading 2"
         />
         <IconButton
           icon={Heading3}
-          onClick={() => editor?.chain().focus().toggleHeading({ level: 3 }).run()}
-          isActive={editor?.isActive('heading', { level: 3 })}
+          onClick={() =>
+            editor
+              ?.chain()
+              .focus()
+              .toggleHeading({
+                level: 3
+              })
+              .run()
+          }
+          isActive={editor?.isActive('heading', {
+            level: 3
+          })}
           title="Heading 3"
         />
       </RibbonSection>
@@ -797,19 +917,25 @@ const UnifiedToolbar = ({ editor }) => {
         <IconButton
           icon={AlignLeft}
           onClick={() => editor?.chain().focus().setTextAlign('left').run()}
-          isActive={editor?.isActive({ textAlign: 'left' })}
+          isActive={editor?.isActive({
+            textAlign: 'left'
+          })}
           title="Align Left"
         />
         <IconButton
           icon={AlignCenter}
           onClick={() => editor?.chain().focus().setTextAlign('center').run()}
-          isActive={editor?.isActive({ textAlign: 'center' })}
+          isActive={editor?.isActive({
+            textAlign: 'center'
+          })}
           title="Center"
         />
         <IconButton
           icon={AlignRight}
           onClick={() => editor?.chain().focus().setTextAlign('right').run()}
-          isActive={editor?.isActive({ textAlign: 'right' })}
+          isActive={editor?.isActive({
+            textAlign: 'right'
+          })}
           title="Align Right"
         />
         <InlineDivider />
@@ -850,7 +976,15 @@ const UnifiedToolbar = ({ editor }) => {
           onClick={() => {
             if (editor && !editor.state.selection.empty) {
               const id = crypto.randomUUID()
-              editor.chain().focus().setComment({ id, text: '', timestamp: Date.now() }).run()
+              editor
+                .chain()
+                .focus()
+                .setComment({
+                  id,
+                  text: '',
+                  timestamp: Date.now()
+                })
+                .run()
               useStore.getState().openCommentsSidebar()
             }
           }}
@@ -870,7 +1004,15 @@ const UnifiedToolbar = ({ editor }) => {
         <IconButton
           icon={Table}
           onClick={() =>
-            editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
+            editor
+              ?.chain()
+              .focus()
+              .insertTable({
+                rows: 3,
+                cols: 3,
+                withHeaderRow: true
+              })
+              .run()
           }
           title="Table"
         />
@@ -885,7 +1027,9 @@ const UnifiedToolbar = ({ editor }) => {
       {editor && editor.isActive('table') && (
         <div
           className="flex flex-col items-center gap-0"
-          style={{ animation: 'tableToolsIn 150ms ease-out' }}
+          style={{
+            animation: 'tableToolsIn 150ms ease-out'
+          }}
         >
           <div
             className="
@@ -958,27 +1102,14 @@ const UnifiedToolbar = ({ editor }) => {
     </div>
   )
 
-  // Auto-switch to 'Tools' tab when AI Chat is opened
-  useEffect(() => {
-    if (activeTabId === 'ai-chat') {
-      setActiveTab('tools')
-    }
-  }, [activeTabId])
-
   const isChatActive = activeTabId === 'ai-chat'
   const [isExpanded, setIsExpanded] = useState(false)
-
-  // Reset expansion when switching between files, but handle AI chat special
-  useEffect(() => {
-    if (isChatActive) {
-      // By default, collapse when in AI chat to maximize vertical space
-      // unless the user has explicitly clicked a tab
-      setIsExpanded(false)
-    } else {
-      setIsExpanded(true)
-    }
-  }, [activeTabId])
-
+  const [previousTabId, setPreviousTabId] = useState(activeTabId)
+  if (previousTabId !== activeTabId) {
+    setPreviousTabId(activeTabId)
+    setIsExpanded(!isChatActive)
+    if (isChatActive) setActiveTab('tools')
+  }
   const handleTabClick = (tabId) => {
     if (activeTab === tabId && isChatActive) {
       setIsExpanded(!isExpanded)
@@ -987,7 +1118,6 @@ const UnifiedToolbar = ({ editor }) => {
       if (isChatActive) setIsExpanded(true)
     }
   }
-
   return (
     <>
       <input
@@ -1006,7 +1136,9 @@ const UnifiedToolbar = ({ editor }) => {
           ${isChatActive && !isExpanded ? 'h-[36px]' : 'h-auto'}
           overflow-hidden
         `}
-        style={{ borderBottom: '1px solid var(--color-notion-border)' }}
+        style={{
+          borderBottom: '1px solid var(--color-notion-border)'
+        }}
       >
         {/* Tab bar */}
         <div
@@ -1043,7 +1175,11 @@ const UnifiedToolbar = ({ editor }) => {
                     color: isActive
                       ? 'var(--color-notion-text)'
                       : 'color-mix(in srgb, var(--color-notion-text) 82%, transparent)',
-                    ...(isActive ? { boxShadow: '0 1px 3px rgba(0,0,0,0.06)' } : {})
+                    ...(isActive
+                      ? {
+                          boxShadow: '0 1px 3px rgba(0,0,0,0.06)'
+                        }
+                      : {})
                   }}
                   onMouseEnter={(e) => {
                     if (!isActive) e.currentTarget.style.color = 'var(--color-notion-text)'
@@ -1092,5 +1228,7 @@ const UnifiedToolbar = ({ editor }) => {
     </>
   )
 }
-
+UnifiedToolbar.propTypes = {
+  editor: PropTypes.object
+}
 export default UnifiedToolbar

@@ -1,7 +1,5 @@
 import crypto from 'crypto'
 import zlib from 'zlib'
-import fs from 'fs'
-import path from 'path'
 import { promisify } from 'util'
 
 const scryptAsync = promisify(crypto.scrypt)
@@ -15,6 +13,7 @@ const inflateAsync = promisify(zlib.inflate)
 
 class CryptoService {
   constructor() {
+    this.legacyKey = null
     this.keyData = null // { key: Buffer, salt: Buffer }
   }
 
@@ -24,10 +23,12 @@ class CryptoService {
    * @param {string} userId - Unique user ID from Google Profile.
    * @param {string|Buffer} salt - Random 32-byte salt from config.salt.
    */
-  async deriveKey(userId, salt) {
+  async deriveKey(userId, salt, legacy = false) {
     if (!userId || !salt) {
       console.error('[CryptoService] deriveKey error: userId =', userId, ', salt =', salt)
-      throw new Error(`Missing User ID or Salt for key derivation. (userId: ${userId ? 'present' : 'missing'}, salt: ${salt ? 'present' : 'missing'})`)
+      throw new Error(
+        `Missing User ID or Salt for key derivation. (userId: ${userId ? 'present' : 'missing'}, salt: ${salt ? 'present' : 'missing'})`
+      )
     }
 
     // Ensure salt is a Buffer
@@ -37,7 +38,8 @@ class CryptoService {
     // Cost factor: 16384, Block size: 8, Parallelization: 1
     const key = await scryptAsync(userId, saltBuffer, 32, { N: 16384, r: 8, p: 1 })
 
-    this.keyData = { key, salt: saltBuffer }
+    if (legacy) this.legacyKey = key
+    else this.keyData = { key, salt: saltBuffer }
     console.log('Detailed crypto key derived successfully.')
   }
 
@@ -46,6 +48,16 @@ class CryptoService {
    * @param {Buffer} buffer - The raw data to encrypt.
    * @returns {Object} { encryptedData: Buffer, iv: Buffer, authTag: Buffer }
    */
+  setKey(key) {
+    if (!Buffer.isBuffer(key) || key.length !== 32) throw new Error('Invalid encryption key')
+    this.keyData = { key }
+  }
+
+  reset() {
+    this.keyData = null
+    this.legacyKey = null
+  }
+
   encrypt(buffer) {
     if (!this.keyData) throw new Error('Encryption key not initialized.')
 
@@ -69,10 +81,12 @@ class CryptoService {
    * @param {Buffer} authTag - Auth Tag (16 bytes).
    * @returns {Buffer} Decrypted plaintext.
    */
-  decrypt(encryptedData, iv, authTag) {
+  decrypt(encryptedData, iv, authTag, legacy = false) {
     if (!this.keyData) throw new Error('Decryption key not initialized.')
 
-    const decipher = crypto.createDecipheriv('aes-256-gcm', this.keyData.key, iv)
+    const key = legacy ? this.legacyKey : this.keyData.key
+    if (!key) throw new Error('Legacy backup key is unavailable')
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv)
     decipher.setAuthTag(authTag)
 
     // This will throw if auth tag verification fails (tampering)

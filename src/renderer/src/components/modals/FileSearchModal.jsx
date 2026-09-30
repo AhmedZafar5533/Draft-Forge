@@ -1,9 +1,9 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react'
-import { Search, FileText, File, Hash } from 'lucide-react'
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
+import { Search, FileText } from 'lucide-react'
 import { useStore } from '../../store/store'
 
-const FileSearchModal = () => {
-  const isOpen = useStore((state) => state.isFileSearchOpen)
+const FileSearchContents = () => {
+  const isOpen = true
   const closeFileSearch = useStore((state) => state.closeFileSearch)
   const items = useStore((state) => state.items)
   const openTab = useStore((state) => state.openTab)
@@ -15,13 +15,9 @@ const FileSearchModal = () => {
 
   // Focus input when opened
   useEffect(() => {
-    if (isOpen) {
-      setTimeout(() => inputRef.current?.focus(), 50)
-    } else {
-      setQuery('')
-      setSelectedIndex(0)
-    }
-  }, [isOpen])
+    const timer = setTimeout(() => inputRef.current?.focus(), 50)
+    return () => clearTimeout(timer)
+  }, [])
 
   // Flatten items to searchable list
   const searchableFiles = useMemo(() => {
@@ -49,20 +45,29 @@ const FileSearchModal = () => {
     )
   }, [searchableFiles, query])
 
-  // Reset selection on query change
-  useEffect(() => {
+  const [previousQuery, setPreviousQuery] = useState(query)
+  if (previousQuery !== query) {
+    setPreviousQuery(query)
     setSelectedIndex(0)
-  }, [query])
+  }
+
+  const handleSelect = useCallback(
+    (id) => {
+      openTab(id)
+      closeFileSearch()
+    },
+    [openTab, closeFileSearch]
+  )
 
   // Handle Navigation
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (!isOpen) return
 
-      if (e.key === 'ArrowDown') {
+      if (e.key === 'ArrowDown' && filteredItems.length) {
         e.preventDefault()
         setSelectedIndex((prev) => (prev + 1) % filteredItems.length)
-      } else if (e.key === 'ArrowUp') {
+      } else if (e.key === 'ArrowUp' && filteredItems.length) {
         e.preventDefault()
         setSelectedIndex((prev) => (prev - 1 + filteredItems.length) % filteredItems.length)
       } else if (e.key === 'Enter') {
@@ -80,7 +85,7 @@ const FileSearchModal = () => {
       window.addEventListener('keydown', handleKeyDown)
     }
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, filteredItems, selectedIndex])
+  }, [isOpen, filteredItems, selectedIndex, handleSelect, closeFileSearch])
 
   // Scroll active item into view
   useEffect(() => {
@@ -91,11 +96,6 @@ const FileSearchModal = () => {
       }
     }
   }, [selectedIndex])
-
-  const handleSelect = (id) => {
-    openTab(id)
-    closeFileSearch()
-  }
 
   if (!isOpen) return null
 
@@ -193,4 +193,8 @@ const FileSearchModal = () => {
   )
 }
 
+const FileSearchModal = () => {
+  const isOpen = useStore((state) => state.isFileSearchOpen)
+  return isOpen ? <FileSearchContents /> : null
+}
 export default FileSearchModal

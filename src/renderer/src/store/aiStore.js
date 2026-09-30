@@ -1,8 +1,12 @@
 import { create } from 'zustand'
 import useStore from './store'
 import { useProjectStore } from './projectStore'
+import { aiRequest } from '../utils/aiRequest'
+import { extractPlainText, getOrderedManuscriptFiles } from '../utils/textUtils'
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api'
+let generationController = null
+let bibleFetchVersion = 0
+const snapshotJobs = new Set()
 
 const getAuthHeaders = (extraHeaders = {}) => {
   const token = useStore.getState().token
@@ -34,7 +38,8 @@ let saveTimeout = null
 
 function cleanTopicTitle(text) {
   if (!text || typeof text !== 'string') return 'New Conversation'
-  let cleaned = text.trim()
+  let cleaned = text
+    .trim()
     .replace(/^\[Attached File:[^\]]+\][\s\S]*?"""[\s\S]*?"""\s*/gi, '')
     .replace(/```[\s\S]*?```/g, '')
     .replace(/<[^>]*>/g, '')
@@ -42,11 +47,18 @@ function cleanTopicTitle(text) {
     .replace(/[*_~`>]/g, '')
     .trim()
 
-  const firstLine = cleaned.split('\n').map((l) => l.trim()).filter(Boolean)[0] || ''
+  const firstLine =
+    cleaned
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean)[0] || ''
   if (!firstLine) return 'New Conversation'
 
-  let result = firstLine.replace(/^(hey|hi|hello|dear ai|dear muse|muse|so|okay|ok)\b[\s,!]*/i, '').trim()
-  const fillerRegex = /^(can you|could you|would you|please|kindly|i want to|i'd like to|i would like to|let's|help me|tell me about|give me|write a|write|create a|create|generate a|generate|draft a|draft|critique my|critique|check my|check|review my|review|analyze my|analyze|how to|how do i|what is a|what is|what are|what has been|what have been|which one of them|which one of|why is|why does|why did|where do you think|where is|where are|can we|can i)\s+/i
+  let result = firstLine
+    .replace(/^(hey|hi|hello|dear ai|dear muse|muse|so|okay|ok)\b[\s,!]*/i, '')
+    .trim()
+  const fillerRegex =
+    /^(can you|could you|would you|please|kindly|i want to|i'd like to|i would like to|let's|help me|tell me about|give me|write a|write|create a|create|generate a|generate|draft a|draft|critique my|critique|check my|check|review my|review|analyze my|analyze|how to|how do i|what is a|what is|what are|what has been|what have been|which one of them|which one of|why is|why does|why did|where do you think|where is|where are|can we|can i)\s+/i
 
   let prev = ''
   while (result !== prev) {
@@ -55,7 +67,39 @@ function cleanTopicTitle(text) {
   }
 
   result = result.replace(/^[^a-zA-Z0-9]+/, '').replace(/[^a-zA-Z0-9]+$/, '')
-  const stopWords = new Set(['a', 'an', 'the', 'in', 'on', 'at', 'of', 'to', 'for', 'with', 'by', 'about', 'and', 'or', 'is', 'are', 'was', 'were', 'my', 'your', 'his', 'her', 'their', 'our', 'this', 'that', 'as', 'from', 'it', 'could', 'be'])
+  const stopWords = new Set([
+    'a',
+    'an',
+    'the',
+    'in',
+    'on',
+    'at',
+    'of',
+    'to',
+    'for',
+    'with',
+    'by',
+    'about',
+    'and',
+    'or',
+    'is',
+    'are',
+    'was',
+    'were',
+    'my',
+    'your',
+    'his',
+    'her',
+    'their',
+    'our',
+    'this',
+    'that',
+    'as',
+    'from',
+    'it',
+    'could',
+    'be'
+  ])
 
   let words = result.split(/\s+/).filter(Boolean)
   while (words.length > 1 && stopWords.has(words[0].toLowerCase())) {
@@ -73,7 +117,7 @@ function cleanTopicTitle(text) {
 
   let title = titleWords
     .map((w) => {
-      const cleanWord = w.replace(/[^a-zA-Z0-9'\-]/g, '')
+      const cleanWord = w.replace(/[^a-zA-Z0-9'-]/g, '')
       if (!cleanWord) return ''
       return cleanWord.charAt(0).toUpperCase() + cleanWord.slice(1)
     })
@@ -96,6 +140,20 @@ export const useAIStore = create((set, get) => ({
   isGenerating: false,
   activeStatus: null,
   error: null,
+  contextCoverage: null,
+  bibleProjectId: null,
+  cancelGeneration: () => generationController?.abort(),
+  resetProjectState: () => {
+    generationController?.abort()
+    bibleFetchVersion++
+    set({
+      pendingBibleDiff: null,
+      storyBible: null,
+      bibleProjectId: null,
+      contradictionWarnings: [],
+      contextCoverage: null
+    })
+  },
 
   // ── Memory System State ─────────────────────────────────────────────────────
   pendingBibleDiff: null, // { extractedIdea, diff } — drives BibleDiffModal
@@ -234,6 +292,31 @@ export const useAIStore = create((set, get) => ({
     }
   },
 
+  flushChatSessions: async () => {
+    generationController?.abort()
+    if (saveTimeout) {
+      clearTimeout(saveTimeout)
+      saveTimeout = null
+    }
+    if (!window.api?.chat) return
+    const versions = new Map()
+    for (const id of Object.keys(get().chatSessions)) {
+      const session = get().chatSessions[id]
+      versions.set(id, JSON.stringify(session))
+      if (!(await window.api.chat.saveSession(session)))
+        throw new Error('Conversation could not be saved')
+    }
+    for (const [id, version] of versions) {
+      const current = get().chatSessions[id]
+      if (
+        current &&
+        JSON.stringify(current) !== version &&
+        !(await window.api.chat.saveSession(current))
+      )
+        throw new Error('Conversation could not be saved')
+    }
+  },
+
   // ── Session management ──────────────────────────────────────────────────────
   createNewChat: () => set({ activeChatId: 'new' }),
 
@@ -246,6 +329,8 @@ export const useAIStore = create((set, get) => ({
       id,
       title: 'New Conversation',
       project_id: projectPath,
+      project_uuid: currentProject?.manifest?.id || '',
+      attachActiveDocument: true,
       messages: [],
       // ── New memory fields ──────────────────────────
       messageHistory: [],
@@ -329,6 +414,7 @@ export const useAIStore = create((set, get) => ({
       if (!session) return state
       const currentVal = session.isMemoryEnabled !== false
       const updatedSession = { ...session, isMemoryEnabled: !currentVal }
+      window.api?.chat?.saveSession(updatedSession)
       return {
         chatSessions: { ...state.chatSessions, [sessionId]: updatedSession }
       }
@@ -340,51 +426,92 @@ export const useAIStore = create((set, get) => ({
     if (!session) return
     const updatedSession = { ...session, pinnedContext: text }
     set((state) => ({ chatSessions: { ...state.chatSessions, [sessionId]: updatedSession } }))
+    window.api?.chat?.saveSession(updatedSession)
+  },
+
+  setAttachActiveDocument: (sessionId, enabled) => {
+    const session = get().chatSessions[sessionId]
+    if (!session) return
+    const updated = { ...session, attachActiveDocument: enabled }
+    set((state) => ({ chatSessions: { ...state.chatSessions, [sessionId]: updated } }))
+    window.api?.chat?.saveSession(updated)
   },
 
   fetchStoryBible: async (projectId) => {
     if (!projectId) return
+    const version = ++bibleFetchVersion
     set({ isBibleLoading: true })
     try {
-      const response = await fetch(`${API_URL}/bible?project_id=${encodeURIComponent(projectId)}`, {
+      const response = await aiRequest(`/bible?project_id=${encodeURIComponent(projectId)}`, {
+        token: useStore.getState().token,
         headers: getAuthHeaders()
       })
       if (response.ok) {
-        const { bible, changeLog } = await response.json()
-        set({ storyBible: bible, storyBibleChangeLog: changeLog || [] })
+        let { bible, changeLog } = await response.json()
+        if (
+          bible?._revision === 0 &&
+          window.api?.bible?.readBackup &&
+          version === bibleFetchVersion
+        ) {
+          const backup = await window.api.bible.readBackup()
+          if (backup && version === bibleFetchVersion) {
+            const restored = await aiRequest('/bible', {
+              token: useStore.getState().token,
+              method: 'POST',
+              body: JSON.stringify({
+                project_id: projectId,
+                expectedRevision: 0,
+                bible: { ...backup, _revision: 0 }
+              })
+            })
+            if (!restored.ok)
+              throw new Error('Could not restore approved canon from the project backup')
+            bible = (await restored.json()).bible
+          }
+        }
+        if (version === bibleFetchVersion)
+          set({
+            storyBible: bible,
+            bibleProjectId: projectId,
+            storyBibleChangeLog: changeLog || []
+          })
       } else if (response.status === 401) {
         await handle401Response()
       }
     } catch (err) {
       console.error('[aiStore] fetchStoryBible error:', err)
     } finally {
-      set({ isBibleLoading: false })
+      if (version === bibleFetchVersion) set({ isBibleLoading: false })
     }
   },
 
   updateStoryBible: async (projectId, updatedBible) => {
     if (!projectId) return false
+    const version = ++bibleFetchVersion
+    set({ isBibleLoading: false })
     try {
-      const response = await fetch(`${API_URL}/bible`, {
+      const response = await aiRequest(`/bible`, {
+        token: useStore.getState().token,
         method: 'POST',
         headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           project_id: projectId,
-          bible: updatedBible
+          bible: updatedBible,
+          expectedRevision: updatedBible._revision ?? 0
         })
       })
       if (response.ok) {
         const { bible } = await response.json()
-        set({ storyBible: bible })
+        if (version === bibleFetchVersion) set({ storyBible: bible, bibleProjectId: projectId })
         useStore.getState().addNotification('success', 'Story Bible saved successfully')
         return true
-      } else if (response.status === 401) {
-        await handle401Response()
-        return false
+      } else {
+        const error = await response.json()
+        throw new Error(error.error || 'Story Bible could not be saved')
       }
     } catch (err) {
       console.error('[aiStore] updateStoryBible error:', err)
-      useStore.getState().addNotification('error', 'Failed to save Story Bible')
+      useStore.getState().addNotification('error', err.message || 'Failed to save Story Bible')
     }
     return false
   },
@@ -395,17 +522,21 @@ export const useAIStore = create((set, get) => ({
    */
   confirmBiblePatch: async (sessionId) => {
     const { pendingBibleDiff, chatSessions, addChatMessage } = get()
-    if (!pendingBibleDiff) return
+    if (!pendingBibleDiff || pendingBibleDiff.sessionId !== sessionId) return
 
     const session = chatSessions[sessionId]
     if (!session) return
+    const version = ++bibleFetchVersion
+    set({ isBibleLoading: false })
 
     try {
-      const response = await fetch(`${API_URL}/bible/patch`, {
+      const response = await aiRequest(`/bible/patch`, {
+        token: useStore.getState().token,
         method: 'POST',
         headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
-          project_id: session.project_id,
+          project_id: pendingBibleDiff.projectId,
+          expectedRevision: pendingBibleDiff.bibleRevision,
           patch: pendingBibleDiff.diff,
           extractedIdea: pendingBibleDiff.extractedIdea
         })
@@ -416,13 +547,21 @@ export const useAIStore = create((set, get) => ({
         return
       }
 
-      if (!response.ok) throw new Error('Bible patch request failed')
+      if (!response.ok) {
+        const error = await response.json()
+        throw new Error(error.error || 'Bible patch request failed')
+      }
 
       const { updatedBible, changeLog, appliedPatch } = await response.json()
 
       console.log('[aiStore] Bible patch applied:', appliedPatch)
 
-      set({ storyBible: updatedBible, storyBibleChangeLog: changeLog || [] })
+      if (version === bibleFetchVersion)
+        set({
+          storyBible: updatedBible,
+          bibleProjectId: pendingBibleDiff.projectId,
+          storyBibleChangeLog: changeLog || []
+        })
 
       // Append a special system message to show the update summary in chat
       addChatMessage(
@@ -437,10 +576,11 @@ export const useAIStore = create((set, get) => ({
         },
         sessionId
       )
-    } catch (err) {
-      console.error('[aiStore] confirmBiblePatch error:', err)
-    } finally {
       set({ pendingBibleDiff: null })
+      return true
+    } catch (err) {
+      useStore.getState().addNotification('error', err.message)
+      return false
     }
   },
 
@@ -456,6 +596,11 @@ export const useAIStore = create((set, get) => ({
    * Send a message to the AI assistant with full 3-tier context.
    */
   sendMessage: async (sessionId, userMessageContent, mode) => {
+    if (get().isGenerating) throw new Error('An AI response is already running')
+    const controller = new AbortController()
+    generationController = controller
+    let fullContent = ''
+    let receivedDone = false
     const { addChatMessage, updateChatMessage, chatSessions } = get()
     const session = chatSessions[sessionId]
 
@@ -493,24 +638,90 @@ export const useAIStore = create((set, get) => ({
       if (window.api?.chat) {
         const allSnapshots = await window.api.chat.getSnapshots(sessionId)
         if (allSnapshots && allSnapshots.length > 0) {
-          // Only send the full snapshot list when we need the resume context.
-          // On subsequent turns in an active session the resumeContext pair is
-          // already baked into messageHistory so we don't need to re-send.
-          if (isReturningSession) {
-            snapshots = allSnapshots
-          }
+          // Include snapshots on every turn; uncovered history remains verbatim.
+          snapshots = allSnapshots
           latestSnapshot = allSnapshots[allSnapshots.length - 1].snapshot
         }
       }
 
-      const response = await fetch(`${API_URL}/chat`, {
+      // ── Determine Active Manuscript Document Context ──────────────────────
+      let activeDocument = null
+      try {
+        const mainStore = useStore.getState()
+        let activeDocId = mainStore.activeTabId
+        if (!activeDocId || activeDocId === 'ai-chat') {
+          activeDocId = mainStore.lastActiveDocumentId || mainStore.selectedItemId
+        }
+
+        if (
+          freshSession.attachActiveDocument !== false &&
+          activeDocId &&
+          mainStore.items?.[activeDocId] &&
+          mainStore.items[activeDocId].type === 'file' &&
+          activeDocId !== 'ai-chat'
+        ) {
+          const docItem = mainStore.items[activeDocId]
+          const rawContent = mainStore.documentContents?.[activeDocId] || docItem.content
+          const plainText = extractPlainText(rawContent)
+
+          if (plainText && plainText.trim()) {
+            activeDocument = {
+              id: activeDocId,
+              name: docItem.name || 'Untitled Document',
+              content: plainText.trim()
+            }
+          }
+        }
+      } catch (docErr) {
+        console.warn('[aiStore] Failed to resolve active document context:', docErr)
+      }
+
+      const project = useProjectStore.getState().currentProject
+      let projectContext = null
+      if (
+        freshSession.isMemoryEnabled !== false &&
+        project?.path === freshSession.project_id &&
+        window.api?.consistency
+      ) {
+        const ordered = getOrderedManuscriptFiles(useStore.getState().items)
+        const chapterIndex = activeDocument
+          ? ordered.findIndex((item) => item.id === activeDocument.id)
+          : -1
+        const state = await window.api.consistency.readState(
+          project.path,
+          chapterIndex >= 0 ? chapterIndex : null
+        )
+        let chapterSummaries = await window.api.consistency.readSummaries(project.path)
+        if (chapterIndex >= 0)
+          chapterSummaries = {
+            ...chapterSummaries,
+            all_chapters: (chapterSummaries.all_chapters || []).filter(
+              (ch) => ch.chapter_index <= chapterIndex
+            ),
+            recent_chapters: (chapterSummaries.recent_chapters || []).filter(
+              (ch) => ch.chapter_index <= chapterIndex
+            ),
+            consolidated_arcs: (chapterSummaries.consolidated_arcs || []).filter(
+              (arc) => arc.end_chapter <= chapterIndex + 1
+            )
+          }
+        projectContext = { masterFile: state.masterFile, chapterSummaries }
+      }
+      const analysisContext = (freshSession.messages || [])
+        .filter((m) => m.type === 'analysis_report')
+        .slice(-2)
+        .map((m) => m.content)
+        .join('\n')
+      const response = await aiRequest(`/chat`, {
+        token: useStore.getState().token,
+        signal: controller.signal,
         method: 'POST',
         headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           userMessage: userMessageContent,
           mode,
           title: freshSession.title || '',
-          project_id: freshSession.project_id || '',
+          project_id: freshSession.project_uuid || project?.manifest?.id || '',
           messageHistory: freshSession.messageHistory || [],
           turnCount: freshSession.turnCount || 0,
           isReturningSession,
@@ -519,6 +730,9 @@ export const useAIStore = create((set, get) => ({
           pinnedContext: freshSession.pinnedContext || '',
           sessionMemory: freshSession.sessionMemory || {},
           includeProjectMemory: freshSession.isMemoryEnabled !== false,
+          activeDocument,
+          projectContext,
+          analysisContext,
           stream: true
         })
       })
@@ -545,9 +759,7 @@ export const useAIStore = create((set, get) => ({
 
       const reader = response.body.getReader()
       const decoder = new TextDecoder()
-      let fullContent = ''
       let fullReasoning = ''
-      let receivedResumeContext = null
       let receivedFinalUserContent = null
       let receivedResolvedMode = null
 
@@ -556,10 +768,18 @@ export const useAIStore = create((set, get) => ({
       const processSseLine = (line) => {
         if (!line.startsWith('data: ')) return
         const data = line.slice(6).trim()
-        if (data === '[DONE]') return
+        if (data === '[DONE]') {
+          receivedDone = true
+          return
+        }
 
+        let parsed
         try {
-          const parsed = JSON.parse(data)
+          parsed = JSON.parse(data)
+        } catch {
+          return
+        }
+        {
           const {
             content,
             reasoning,
@@ -577,12 +797,22 @@ export const useAIStore = create((set, get) => ({
 
           // Status updates
           if (status && status !== 'done') set({ activeStatus: status })
-          if (error) console.error('[aiStore] Server stream error:', error)
+          if (error) throw new Error(error)
+          if (type === 'warning') useStore.getState().addNotification('error', parsed.warning)
+          if (parsed.contextCoverage) {
+            set({ contextCoverage: parsed.contextCoverage })
+            if (parsed.contextCoverage.omitted)
+              useStore
+                .getState()
+                .addNotification(
+                  'info',
+                  'Some older conversation is outside the AI context window.'
+                )
+          }
 
           // Resume context
           if (type === 'resume_context' && resumeContext) {
             console.log('[aiStore] Received resume context from server')
-            receivedResumeContext = resumeContext
           }
 
           // Streaming reasoning token
@@ -605,7 +835,15 @@ export const useAIStore = create((set, get) => ({
           // Commit detected — show modal
           if (type === 'commit_detected' && diff) {
             console.log('[aiStore] Commit detected:', extractedIdea)
-            set({ pendingBibleDiff: { extractedIdea, diff } })
+            set({
+              pendingBibleDiff: {
+                extractedIdea,
+                diff,
+                sessionId,
+                projectId: freshSession.project_uuid || project?.manifest?.id,
+                bibleRevision: parsed.bibleRevision
+              }
+            })
           }
 
           // Metadata packet (topic + contradictions + finalUserContent)
@@ -623,12 +861,7 @@ export const useAIStore = create((set, get) => ({
             }
 
             const currentSession = get().chatSessions[sessionId]
-            if (
-              currentSession &&
-              topic &&
-              topic !== 'New Chat' &&
-              topic !== 'New Conversation'
-            ) {
+            if (currentSession && topic && topic !== 'New Chat' && topic !== 'New Conversation') {
               const updatedSession = {
                 ...currentSession,
                 title: topic
@@ -644,8 +877,8 @@ export const useAIStore = create((set, get) => ({
             }
 
             // Surface contradictions as dismissable warnings
-            if (contradictions?.length) {
-              const newWarnings = contradictions.map((text) => ({
+            if (contradictions?.length || parsed.warnings?.length) {
+              const newWarnings = [...contradictions, ...(parsed.warnings || [])].map((text) => ({
                 id: `${Date.now()}-${Math.random()}`,
                 text,
                 sessionId
@@ -655,8 +888,6 @@ export const useAIStore = create((set, get) => ({
               }))
             }
           }
-        } catch {
-          // Ignore partial/malformed JSON during streaming
         }
       }
 
@@ -677,6 +908,7 @@ export const useAIStore = create((set, get) => ({
         processSseLine(sseBuffer.trim())
       }
 
+      if (!receivedDone) throw new Error('The response connection ended before completion')
       window.dispatchEvent(
         new CustomEvent('ai-stream-end', {
           detail: { sessionId, fullText: fullContent }
@@ -690,13 +922,6 @@ export const useAIStore = create((set, get) => ({
       if (sessionAfterMsg) {
         const finalAssistantContent = fullContent
         let newMessageHistory = [...(sessionAfterMsg.messageHistory || [])]
-
-        if (receivedResumeContext) {
-          newMessageHistory.unshift(
-            { role: 'user', content: receivedResumeContext },
-            { role: 'assistant', content: 'Understood. I have full context of our session.' }
-          )
-        }
 
         // Use the server-compiled finalUserContent (with dynamic context baked in)
         // so that on the next turn the prefix is byte-identical and gets a full cache hit.
@@ -724,13 +949,14 @@ export const useAIStore = create((set, get) => ({
 
         // Persist session to SQLite
         if (window.api?.chat) {
-          await window.api.chat.saveSession(finalSession)
+          const saved = await window.api.chat.saveSession(finalSession)
+          if (!saved) throw new Error('Response received but conversation could not be saved')
         }
 
         // Trigger background snapshot generation starting at turn 15, every 5 turns.
         // We snapshot the OLDER turns (e.g. turns 1-5 at turn 15, turns 6-10 at turn 20)
         // so the most recent ~10 turns always remain raw in the context window.
-        if (newTurnCount >= 15 && newTurnCount % 5 === 0) {
+        if (newTurnCount >= 15) {
           get()._generateBackgroundSnapshot(sessionId, newTurnCount)
         }
       }
@@ -754,9 +980,22 @@ export const useAIStore = create((set, get) => ({
         })
       )
 
-      updateChatMessage(assistantMsgId, errorMessage, sessionId, false)
+      const interrupted = controller.signal.aborted ? 'Response stopped.' : errorMessage
+      updateChatMessage(
+        assistantMsgId,
+        fullContent ? `${fullContent}\n\n[${interrupted}]` : interrupted,
+        sessionId,
+        false
+      )
+      get().updateChatMessageCustom(
+        assistantMsgId,
+        { status: controller.signal.aborted ? 'cancelled' : 'failed' },
+        sessionId
+      )
       set({ error: err.message, isGenerating: false, activeStatus: null })
       throw err
+    } finally {
+      if (generationController === controller) generationController = null
     }
   },
 
@@ -797,26 +1036,40 @@ export const useAIStore = create((set, get) => ({
     //   startTurn = endTurn - 4     (5-turn block)
     // At turn 15: endTurn=5, startTurn=1  → turns.slice(0, 5)
     // At turn 20: endTurn=10, startTurn=6 → turns.slice(5, 10)
-    const endTurn = turnCount - 10
-    const startTurn = endTurn - 4
-    const chunkIndex = startTurn / 5 // 0-based: chunk 0 = turns 1-5, chunk 1 = turns 6-10 …
-
-    // Safety: we need at least endTurn turns available
-    if (turns.length < endTurn) {
-      console.warn(
-        `[aiStore] Not enough turns for snapshot (have ${turns.length}, need ${endTurn}). Skipping.`
-      )
-      return
-    }
-
-    // 0-indexed slice: turns 1-5 → indices 0..4 → slice(0, 5)
-    const slicedTurns = turns.slice(startTurn - 1, endTurn)
-
+    if (snapshotJobs.has(sessionId)) return
+    snapshotJobs.add(sessionId)
     try {
+      const existing = await window.api.chat.getSnapshots(sessionId)
+      let startTurn = 1
+      for (; startTurn + 4 <= turnCount - 10; startTurn += 5) {
+        if (
+          !existing.some(
+            (chunk) =>
+              chunk.turns_covered?.[0] === startTurn && chunk.turns_covered?.[1] === startTurn + 4
+          )
+        )
+          break
+      }
+      if (startTurn + 4 > turnCount - 10) return
+      const endTurn = startTurn + 4
+      const chunkIndex = (startTurn - 1) / 5 // 0-based: chunk 0 = turns 1-5, chunk 1 = turns 6-10 …
+
+      // Safety: we need at least endTurn turns available
+      if (turns.length < endTurn) {
+        console.warn(
+          `[aiStore] Not enough turns for snapshot (have ${turns.length}, need ${endTurn}). Skipping.`
+        )
+        return
+      }
+
+      // 0-indexed slice: turns 1-5 → indices 0..4 → slice(0, 5)
+      const slicedTurns = turns.slice(startTurn - 1, endTurn)
+
       console.log(
         `[aiStore] Generating background snapshot for session ${sessionId}, turns ${startTurn}-${endTurn} (chunk ${chunkIndex})...`
       )
-      const response = await fetch(`${API_URL}/snapshot`, {
+      const response = await aiRequest(`/snapshot`, {
+        token: useStore.getState().token,
         method: 'POST',
         headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
@@ -834,6 +1087,31 @@ export const useAIStore = create((set, get) => ({
       }
 
       const { snapshot } = await response.json()
+      const latest = get().chatSessions[sessionId]
+      if (latest && snapshot) {
+        const existingDecisions = latest.sessionMemory?.decisions || []
+        const decisions = [
+          ...existingDecisions,
+          ...(snapshot.decisions_made || []).map((what) => ({ what, status: 'locked' }))
+        ]
+        const seen = new Set()
+        const updated = {
+          ...latest,
+          sessionMemory: {
+            ...latest.sessionMemory,
+            decisions: decisions
+              .filter((item) => {
+                if (seen.has(item.what)) return false
+                seen.add(item.what)
+                return true
+              })
+              .slice(-100),
+            open_questions: snapshot.open_questions || []
+          }
+        }
+        set((state) => ({ chatSessions: { ...state.chatSessions, [sessionId]: updated } }))
+        await window.api.chat.saveSession(updated)
+      }
       if (snapshot && window.api?.chat) {
         const ok = await window.api.chat.saveSnapshot(
           sessionId,
@@ -851,6 +1129,14 @@ export const useAIStore = create((set, get) => ({
       }
     } catch (err) {
       console.error('[aiStore] _generateBackgroundSnapshot error:', err)
+      useStore
+        .getState()
+        .addNotification(
+          'error',
+          'Conversation memory could not be updated; original messages are preserved.'
+        )
+    } finally {
+      snapshotJobs.delete(sessionId)
     }
   },
 

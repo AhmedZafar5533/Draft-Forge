@@ -1,4 +1,3 @@
-import React from 'react'
 import { Search, Settings, Upload, Lock, ShieldCheck } from 'lucide-react'
 import { useStore } from '../../store/store'
 import ThemeToggle from '../ui/ThemeToggle'

@@ -1,38 +1,48 @@
-import React, { useState, useEffect } from 'react'
+import PropTypes from 'prop-types'
+import { aiRequest } from '../../utils/aiRequest'
+import { useState, useEffect, useCallback } from 'react'
 import {
   Book,
-  Plus,
   Trash2,
   Save,
   RefreshCw,
   PlusCircle,
   X,
-  ChevronRight,
   User,
   Map,
   TrendingUp,
   Sliders,
   Clock,
   Check,
-  HelpCircle,
   FileText,
-  AlertCircle
+  Copy,
+  Sparkles,
+  Layers
 } from 'lucide-react'
+import { useStore } from '../../store/store'
 import { useProjectStore } from '../../store/projectStore'
 import { useAIStore } from '../../store/aiStore'
-
 export default function AIStoryBibleTab() {
   const currentProject = useProjectStore((state) => state.currentProject)
   const projectPath = currentProject?.path || ''
-
-  const { storyBible, storyBibleChangeLog, isBibleLoading, fetchStoryBible, updateStoryBible } =
-    useAIStore()
+  const projectId = currentProject?.manifest?.id || ''
+  const {
+    storyBible: storedBible,
+    bibleProjectId,
+    storyBibleChangeLog,
+    isBibleLoading,
+    fetchStoryBible,
+    updateStoryBible
+  } = useAIStore()
+  const storyBible = bibleProjectId === projectId ? storedBible : null
 
   // Tabs: 'metadata', 'characters', 'world', 'plot', 'changelog'
   const [activeSection, setActiveSection] = useState('metadata')
 
   // Local state copy of the bible for editing
-  const [editedBible, setEditedBible] = useState(null)
+  const [editedBible, setEditedBible] = useState(() =>
+    storyBible ? structuredClone(storyBible) : null
+  )
   const [isDirty, setIsDirty] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
 
@@ -42,25 +52,26 @@ export default function AIStoryBibleTab() {
   // Load story bible on mount / project change
   useEffect(() => {
     if (projectPath) {
-      fetchStoryBible(projectPath)
+      fetchStoryBible(projectId)
     }
-  }, [projectPath, fetchStoryBible])
+  }, [projectId, projectPath, fetchStoryBible])
 
-  // Sync edited copy with store version when fetched/patched
-  useEffect(() => {
-    if (storyBible) {
-      setEditedBible(JSON.parse(JSON.stringify(storyBible)))
+  const [previousBible, setPreviousBible] = useState(storyBible)
+  const [previousProject, setPreviousProject] = useState(projectId)
+  if (previousBible !== storyBible || previousProject !== projectId) {
+    setPreviousBible(storyBible)
+    setPreviousProject(projectId)
+    if (!isDirty || previousProject !== projectId) {
+      setEditedBible(storyBible ? structuredClone(storyBible) : null)
       setIsDirty(false)
-    } else {
-      setEditedBible(null)
     }
-  }, [storyBible])
+  }
 
   // Handle saving to server
   const handleSave = async () => {
     if (!projectPath || !editedBible) return
     setIsSaving(true)
-    const success = await updateStoryBible(projectPath, editedBible)
+    const success = await updateStoryBible(projectId, editedBible)
     if (success) {
       setIsDirty(false)
     }
@@ -79,7 +90,6 @@ export default function AIStoryBibleTab() {
       current = current[path[i]]
     }
     current[path[path.length - 1]] = value
-
     setEditedBible(newBible)
     setIsDirty(true)
   }
@@ -98,7 +108,6 @@ export default function AIStoryBibleTab() {
     const updated = currentTags.filter((_, idx) => idx !== index)
     updateField(path, updated)
   }
-
   const getNestedValue = (obj, path) => {
     let current = obj
     for (const key of path) {
@@ -107,7 +116,6 @@ export default function AIStoryBibleTab() {
     }
     return current
   }
-
   if (isBibleLoading && !editedBible) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-8 bg-[var(--color-notion-bg)] text-[var(--color-notion-text-dim)]">
@@ -116,7 +124,6 @@ export default function AIStoryBibleTab() {
       </div>
     )
   }
-
   if (!editedBible) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-8 bg-[var(--color-notion-bg)] text-[var(--color-notion-text-dim)] text-center">
@@ -135,10 +142,23 @@ export default function AIStoryBibleTab() {
                 narrative_tense: '',
                 target_audience: ''
               },
-              world: { setting: '', factions: [], lore: [] },
+              world: {
+                setting: '',
+                factions: [],
+                lore: []
+              },
               characters: [],
-              plot: { premise: '', acts: [], chapter_log: [], open_threads: [] },
-              style_guide: { author_notes: '', motifs: [], tone_markers: [] }
+              plot: {
+                premise: '',
+                acts: [],
+                chapter_log: [],
+                open_threads: []
+              },
+              style_guide: {
+                author_notes: '',
+                motifs: [],
+                tone_markers: []
+              }
             }
             setEditedBible(initial)
             setIsDirty(true)
@@ -150,7 +170,6 @@ export default function AIStoryBibleTab() {
       </div>
     )
   }
-
   return (
     <div className="flex-1 flex flex-col h-full bg-[var(--color-notion-bg)] text-[var(--color-notion-text)] overflow-hidden font-sans">
       {/* ── Header Bar ── */}
@@ -179,11 +198,7 @@ export default function AIStoryBibleTab() {
             disabled={!isDirty || isSaving}
             className={`
               flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold shadow-sm transition-all duration-200
-              ${
-                isDirty
-                  ? 'bg-indigo-600 hover:bg-indigo-500 text-white hover:shadow'
-                  : 'bg-stone-100 dark:bg-stone-800 text-stone-400 dark:text-stone-600 cursor-not-allowed'
-              }
+              ${isDirty ? 'bg-indigo-600 hover:bg-indigo-500 text-white hover:shadow' : 'bg-stone-100 dark:bg-stone-800 text-stone-400 dark:text-stone-600 cursor-not-allowed'}
             `}
           >
             {isSaving ? <RefreshCw size={13} className="animate-spin" /> : <Save size={13} />}
@@ -224,6 +239,13 @@ export default function AIStoryBibleTab() {
             >
               <TrendingUp size={14} />
               Plot & Acts
+            </button>
+            <button
+              onClick={() => setActiveSection('summaries')}
+              className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold text-left transition-all duration-150 ${activeSection === 'summaries' ? 'bg-indigo-50 dark:bg-indigo-950/20 text-indigo-600 dark:text-indigo-400 font-bold' : 'text-stone-500 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800/40'}`}
+            >
+              <FileText size={14} />
+              Outline & Summaries
             </button>
             <button
               onClick={() => setActiveSection('changelog')}
@@ -275,6 +297,7 @@ export default function AIStoryBibleTab() {
               handleRemoveTag={handleRemoveTag}
             />
           )}
+          {activeSection === 'summaries' && <SummariesTab projectPath={projectPath} />}
           {activeSection === 'changelog' && <ChangelogTab changeLog={storyBibleChangeLog} />}
         </main>
       </div>
@@ -327,12 +350,18 @@ const TagInput = ({ label, tags = [], onAdd, onRemove, placeholder = 'Add item..
     </div>
   )
 }
+TagInput.propTypes = {
+  label: PropTypes.node,
+  onAdd: PropTypes.func,
+  onRemove: PropTypes.func,
+  placeholder: PropTypes.string,
+  tags: PropTypes.array
+}
 
 // ── 📘 Metadata Tab ──
 const MetadataTab = ({ editedBible, updateField, handleAddTag, handleRemoveTag }) => {
   const meta = editedBible.metadata || {}
   const style = editedBible.style_guide || {}
-
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-200">
       <div>
@@ -472,6 +501,12 @@ const MetadataTab = ({ editedBible, updateField, handleAddTag, handleRemoveTag }
     </div>
   )
 }
+MetadataTab.propTypes = {
+  editedBible: PropTypes.object,
+  handleAddTag: PropTypes.func,
+  handleRemoveTag: PropTypes.func,
+  updateField: PropTypes.func
+}
 
 // ── 👥 Characters Tab ──
 const CharactersTab = ({
@@ -484,7 +519,6 @@ const CharactersTab = ({
 }) => {
   const chars = editedBible.characters || []
   const activeChar = chars[selectedIndex]
-
   const handleAddCharacter = () => {
     const newChar = {
       name: 'New Character',
@@ -498,7 +532,6 @@ const CharactersTab = ({
     updateField(['characters'], updated)
     setSelectedIndex(updated.length - 1)
   }
-
   const handleRemoveCharacter = (idx, e) => {
     e.stopPropagation()
     const updated = chars.filter((_, i) => i !== idx)
@@ -507,7 +540,6 @@ const CharactersTab = ({
       setSelectedIndex(Math.max(0, updated.length - 1))
     }
   }
-
   return (
     <div className="flex gap-6 h-[65vh] animate-in fade-in slide-in-from-bottom-2 duration-200">
       {/* Left List Pane */}
@@ -531,11 +563,7 @@ const CharactersTab = ({
               onClick={() => setSelectedIndex(idx)}
               className={`
                 w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition-all duration-150 text-left group
-                ${
-                  idx === selectedIndex
-                    ? 'bg-indigo-50 dark:bg-indigo-950/20 text-indigo-600 dark:text-indigo-400'
-                    : 'text-[var(--color-notion-text-dim)] hover:bg-stone-50 dark:hover:bg-stone-850/40'
-                }
+                ${idx === selectedIndex ? 'bg-indigo-50 dark:bg-indigo-950/20 text-indigo-600 dark:text-indigo-400' : 'text-[var(--color-notion-text-dim)] hover:bg-stone-50 dark:hover:bg-stone-850/40'}
               `}
             >
               <span className="truncate">{c.name || 'Unnamed Character'}</span>
@@ -637,11 +665,18 @@ const CharactersTab = ({
     </div>
   )
 }
+CharactersTab.propTypes = {
+  editedBible: PropTypes.object,
+  handleAddTag: PropTypes.func,
+  handleRemoveTag: PropTypes.func,
+  selectedIndex: PropTypes.number,
+  setSelectedIndex: PropTypes.func,
+  updateField: PropTypes.func
+}
 
 // ── 🗺️ World Tab ──
 const WorldTab = ({ editedBible, updateField, handleAddTag, handleRemoveTag }) => {
   const world = editedBible.world || {}
-
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-200">
       <div>
@@ -682,11 +717,16 @@ const WorldTab = ({ editedBible, updateField, handleAddTag, handleRemoveTag }) =
     </div>
   )
 }
+WorldTab.propTypes = {
+  editedBible: PropTypes.object,
+  handleAddTag: PropTypes.func,
+  handleRemoveTag: PropTypes.func,
+  updateField: PropTypes.func
+}
 
 // ── 📈 Plot Tab ──
 const PlotTab = ({ editedBible, updateField, handleAddTag, handleRemoveTag }) => {
   const plot = editedBible.plot || {}
-
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-200">
       <div>
@@ -741,6 +781,12 @@ const PlotTab = ({ editedBible, updateField, handleAddTag, handleRemoveTag }) =>
     </div>
   )
 }
+PlotTab.propTypes = {
+  editedBible: PropTypes.object,
+  handleAddTag: PropTypes.func,
+  handleRemoveTag: PropTypes.func,
+  updateField: PropTypes.func
+}
 
 // ── 📜 Changelog Tab ──
 const ChangelogTab = ({ changeLog = [] }) => {
@@ -768,7 +814,6 @@ const ChangelogTab = ({ changeLog = [] }) => {
             : entry.timestamp
               ? new Date(entry.timestamp).toLocaleString()
               : 'Recent'
-
           return (
             <div key={idx} className="relative">
               {/* Dot */}
@@ -852,4 +897,390 @@ const ChangelogTab = ({ changeLog = [] }) => {
       </div>
     </div>
   )
+}
+ChangelogTab.propTypes = {
+  changeLog: PropTypes.array
+}
+
+// ── Chapter Summaries & Outline Tab ──
+const SummariesTab = ({ projectPath }) => {
+  const [summaries, setSummaries] = useState({
+    consolidated_arcs: [],
+    recent_chapters: [],
+    all_chapters: []
+  })
+  const [isLoading, setIsLoading] = useState(true)
+  const [isSaving, setIsSaving] = useState(false)
+  const [isConsolidating, setIsConsolidating] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const [isDirty, setIsDirty] = useState(false)
+
+  // Load summaries from disk / SQLite
+  const loadSummaries = useCallback(async () => {
+    if (!projectPath || !window.api?.consistency?.readSummaries) return
+    setIsLoading(true)
+    try {
+      const data = await window.api.consistency.readSummaries(projectPath)
+      if (data) {
+        setSummaries({
+          consolidated_arcs: Array.isArray(data.consolidated_arcs) ? data.consolidated_arcs : [],
+          recent_chapters: Array.isArray(data.recent_chapters) ? data.recent_chapters : [],
+          all_chapters: Array.isArray(data.all_chapters) ? data.all_chapters : []
+        })
+      }
+    } catch (err) {
+      console.error('[SummariesTab] Failed to read summaries:', err)
+    } finally {
+      setIsLoading(false)
+    }
+  }, [projectPath])
+  useEffect(() => {
+    loadSummaries()
+  }, [loadSummaries])
+
+  // Save changes to disk / SQLite
+  const handleSave = async () => {
+    if (!projectPath || !window.api?.consistency?.writeSummaries) return
+    setIsSaving(true)
+    try {
+      await window.api.consistency.writeSummaries(projectPath, summaries)
+      setIsDirty(false)
+      useStore.getState().addNotification('success', 'Chapter summaries saved successfully')
+    } catch (err) {
+      console.error('[SummariesTab] Failed to save summaries:', err)
+      useStore.getState().addNotification('error', 'Failed to save summaries')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  // Update arc field
+  const updateArc = (idx, field, value) => {
+    const updatedArcs = [...summaries.consolidated_arcs]
+    updatedArcs[idx] = {
+      ...updatedArcs[idx],
+      [field]: value
+    }
+    setSummaries({
+      ...summaries,
+      consolidated_arcs: updatedArcs
+    })
+    setIsDirty(true)
+  }
+
+  // Update chapter field
+  const updateChapter = (idx, field, value) => {
+    const updatedChs = [...summaries.all_chapters]
+    updatedChs[idx] = {
+      ...updatedChs[idx],
+      [field]: value
+    }
+    const chIdx = updatedChs[idx].chapter_index
+    const updatedRecent = (summaries.recent_chapters || []).map((r) =>
+      r.chapter_index === chIdx
+        ? {
+            ...r,
+            [field]: value
+          }
+        : r
+    )
+    setSummaries({
+      ...summaries,
+      all_chapters: updatedChs,
+      recent_chapters: updatedRecent
+    })
+    setIsDirty(true)
+  }
+
+  // Manual Trigger: Consolidate Arcs
+  const handleConsolidate = async () => {
+    if (!projectPath) return
+    setIsConsolidating(true)
+    try {
+      const token = useStore.getState().token
+      const headers = {
+        'Content-Type': 'application/json',
+        'X-Client-Secret': import.meta.env.VITE_APP_SECRET || ''
+      }
+      if (token) headers['Authorization'] = `Bearer ${token}`
+      import.meta.env.VITE_API_URL || 'http://localhost:3001/api'
+      const res = await aiRequest('/consistency/consolidate', {
+        token,
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          chapterSummaries: summaries,
+          force: true
+        })
+      })
+      if (res.ok) {
+        const data = await res.json()
+        if (data.chapterSummaries) {
+          setSummaries(data.chapterSummaries)
+          if (window.api?.consistency?.writeSummaries) {
+            await window.api.consistency.writeSummaries(projectPath, data.chapterSummaries)
+          }
+          setIsDirty(false)
+          useStore
+            .getState()
+            .addNotification('success', 'Macro-arc synthesized and consolidated successfully!')
+        }
+      } else {
+        useStore
+          .getState()
+          .addNotification('error', 'Consolidation requires at least 5 unconsolidated chapters.')
+      }
+    } catch (err) {
+      console.error('[SummariesTab] Consolidation error:', err)
+      useStore.getState().addNotification('error', 'Consolidation error: ' + err.message)
+    } finally {
+      setIsConsolidating(false)
+    }
+  }
+
+  // Copy full outline to clipboard
+  const handleCopyOutline = () => {
+    const parts = ['# Story Outline & Narrative Synopsis\n']
+    if (summaries.consolidated_arcs.length > 0) {
+      parts.push('## Consolidated Story Arcs\n')
+      summaries.consolidated_arcs.forEach((arc) => {
+        parts.push(`### ${arc.range}: ${arc.title || 'Untitled Arc'}`)
+        parts.push(`${arc.summary}\n`)
+      })
+    }
+    if (summaries.all_chapters.length > 0) {
+      parts.push('## Chapter Summaries\n')
+      summaries.all_chapters.forEach((ch) => {
+        parts.push(`### ${ch.chapter_name || `Chapter ${ch.chapter_index + 1}`}: ${ch.title || ''}`)
+        parts.push(`${ch.summary}`)
+        if (Array.isArray(ch.key_events) && ch.key_events.length > 0) {
+          parts.push(`\n**Key Events:**\n${ch.key_events.map((e) => `- ${e}`).join('\n')}`)
+        }
+        parts.push('')
+      })
+    }
+    navigator.clipboard.writeText(parts.join('\n'))
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+    useStore.getState().addNotification('success', 'Full outline copied to clipboard!')
+  }
+  if (isLoading) {
+    return (
+      <div className="flex flex-col items-center justify-center py-20 text-stone-400 dark:text-stone-600 gap-3">
+        <RefreshCw className="animate-spin text-indigo-500" size={24} />
+        <p className="text-xs">Loading chapter summaries & outline...</p>
+      </div>
+    )
+  }
+  const unconsolidatedCount = (() => {
+    const lastConsolidated = (summaries.consolidated_arcs || []).reduce(
+      (max, a) => Math.max(max, a.end_chapter || 0),
+      0
+    )
+    return (summaries.all_chapters || []).filter((c) => c.chapter_index + 1 > lastConsolidated)
+      .length
+  })()
+  return (
+    <div className="flex flex-col gap-6">
+      {/* Header bar */}
+      <div className="flex items-start justify-between gap-4 pb-4 border-b border-[var(--color-notion-border)]">
+        <div>
+          <h2 className="text-lg font-bold text-[var(--color-notion-text)]">
+            Story Outline & Chapter Summaries
+          </h2>
+          <p className="text-xs text-[var(--color-notion-text-dim)] mt-1">
+            Hierarchical narrative memory: completed chapters roll into macro-arcs while recent
+            chapters remain in high-definition focus.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            onClick={handleCopyOutline}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--color-notion-border)] bg-[var(--surface-1)] hover:bg-[var(--surface-2)] text-xs text-[var(--color-notion-text)] transition-colors cursor-pointer"
+            title="Copy full outline to clipboard"
+          >
+            {copied ? <Check size={13} className="text-emerald-500" /> : <Copy size={13} />}
+            {copied ? 'Copied!' : 'Copy Outline'}
+          </button>
+
+          <button
+            onClick={handleConsolidate}
+            disabled={isConsolidating || unconsolidatedCount < 5}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200/50 dark:border-indigo-800/40 bg-indigo-50/60 dark:bg-indigo-950/30 hover:bg-indigo-100/70 dark:hover:bg-indigo-900/40 text-xs font-medium text-indigo-600 dark:text-indigo-400 transition-colors disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+            title={
+              unconsolidatedCount < 5
+                ? `Need at least 5 unconsolidated chapters (currently ${unconsolidatedCount})`
+                : 'Synthesize oldest 5 chapters into a macro-arc'
+            }
+          >
+            <Sparkles size={13} className={isConsolidating ? 'animate-spin' : ''} />
+            {isConsolidating ? 'Consolidating...' : `Consolidate Arcs (${unconsolidatedCount}/5)`}
+          </button>
+
+          {isDirty && (
+            <button
+              onClick={handleSave}
+              disabled={isSaving}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              <Save size={13} />
+              {isSaving ? 'Saving...' : 'Save Changes'}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* ── Section 1: Consolidated Story Arcs ── */}
+      <div className="flex flex-col gap-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">
+              Consolidated Story Arcs
+            </span>
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400">
+              {summaries.consolidated_arcs.length}{' '}
+              {summaries.consolidated_arcs.length === 1 ? 'Arc' : 'Arcs'}
+            </span>
+          </div>
+          <span className="text-[11px] text-stone-400">
+            Compressed narrative blocks for macro context
+          </span>
+        </div>
+
+        {summaries.consolidated_arcs.length > 0 ? (
+          <div className="grid gap-3">
+            {summaries.consolidated_arcs.map((arc, idx) => (
+              <div
+                key={arc.id || idx}
+                className="p-4 rounded-xl border border-[var(--color-notion-border)] bg-[var(--surface-1)] shadow-xs flex flex-col gap-2.5"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 flex-1">
+                    <span className="px-2 py-0.5 rounded-md font-mono text-[10.5px] font-bold bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+                      {arc.range}
+                    </span>
+                    <input
+                      type="text"
+                      value={arc.title || ''}
+                      onChange={(e) => updateArc(idx, 'title', e.target.value)}
+                      placeholder="Arc Title (e.g. The Border Outbreak)"
+                      className="font-bold text-sm text-[var(--color-notion-text)] bg-transparent border-b border-transparent hover:border-[var(--color-notion-border)] focus:border-indigo-500 outline-none flex-1 py-0.5"
+                    />
+                  </div>
+                </div>
+
+                <textarea
+                  value={arc.summary || ''}
+                  onChange={(e) => updateArc(idx, 'summary', e.target.value)}
+                  rows={3}
+                  className="w-full text-xs leading-relaxed text-[var(--color-notion-text)] bg-transparent resize-y rounded-md p-2 border border-transparent hover:border-[var(--color-notion-border)] focus:border-indigo-500 outline-none"
+                  placeholder="Macro synopsis of this 5-chapter story sequence..."
+                />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="p-5 rounded-xl border border-dashed border-[var(--color-notion-border)] bg-[var(--surface-1)]/40 text-center flex flex-col items-center justify-center gap-1.5 text-stone-400 dark:text-stone-500 text-xs">
+            <Layers size={18} className="text-stone-300 dark:text-stone-600 mb-1" />
+            <p className="font-medium text-stone-500 dark:text-stone-400">
+              No consolidated arcs yet
+            </p>
+            <p className="text-[11px] max-w-md">
+              When your story reaches 6+ chapters, older 5-chapter batches (Chapters 1–5, 6–10) are
+              automatically synthesized here into high-level arcs, preserving token budget while
+              keeping macro context alive.
+            </p>
+          </div>
+        )}
+      </div>
+
+      {/* ── Section 2: Chapter-by-Chapter Synopses ── */}
+      <div className="flex flex-col gap-3 pt-2">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-[var(--color-notion-text-dim)]">
+              Chapter Synopses
+            </span>
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400">
+              {summaries.all_chapters.length}{' '}
+              {summaries.all_chapters.length === 1 ? 'Chapter' : 'Chapters'}
+            </span>
+          </div>
+          <span className="text-[11px] text-stone-400">
+            High-resolution synopses from manuscript audits
+          </span>
+        </div>
+
+        {summaries.all_chapters.length > 0 ? (
+          <div className="flex flex-col gap-3">
+            {summaries.all_chapters.map((ch, idx) => (
+              <div
+                key={ch.chapter_index || idx}
+                className="p-4 rounded-xl border border-[var(--color-notion-border)] bg-[var(--surface-1)] shadow-xs flex flex-col gap-2.5 transition-all"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 flex-1">
+                    <span className="px-2 py-0.5 rounded-md font-mono text-[10.5px] font-bold bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300">
+                      {ch.chapter_name || `Chapter ${ch.chapter_index + 1}`}
+                    </span>
+                    <input
+                      type="text"
+                      value={ch.title || ''}
+                      onChange={(e) => updateChapter(idx, 'title', e.target.value)}
+                      placeholder="Chapter title..."
+                      className="font-semibold text-xs text-[var(--color-notion-text)] bg-transparent border-b border-transparent hover:border-[var(--color-notion-border)] focus:border-indigo-500 outline-none flex-1 py-0.5"
+                    />
+                  </div>
+                  {ch.word_count > 0 && (
+                    <span className="text-[10px] text-stone-400 font-mono">
+                      ~{ch.word_count.toLocaleString()} words
+                    </span>
+                  )}
+                </div>
+
+                <textarea
+                  value={ch.summary || ''}
+                  onChange={(e) => updateChapter(idx, 'summary', e.target.value)}
+                  rows={2}
+                  className="w-full text-xs leading-relaxed text-[var(--color-notion-text)] bg-transparent resize-y rounded-md p-2 border border-transparent hover:border-[var(--color-notion-border)] focus:border-indigo-500 outline-none"
+                  placeholder="2-4 sentence summary of what occurs in this chapter..."
+                />
+
+                {Array.isArray(ch.key_events) && ch.key_events.length > 0 && (
+                  <div className="pt-1 border-t border-[var(--color-notion-border)]/50 flex flex-wrap gap-1.5 items-center">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400 mr-1">
+                      Key Beats:
+                    </span>
+                    {ch.key_events.map((ev, eIdx) => (
+                      <span
+                        key={eIdx}
+                        className="px-2 py-0.5 rounded-md text-[10.5px] bg-stone-100 dark:bg-stone-800/60 text-stone-600 dark:text-stone-400"
+                      >
+                        • {ev}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="p-6 rounded-xl border border-dashed border-[var(--color-notion-border)] bg-[var(--surface-1)]/40 text-center flex flex-col items-center justify-center gap-1.5 text-stone-400 dark:text-stone-500 text-xs">
+            <FileText size={18} className="text-stone-300 dark:text-stone-600 mb-1" />
+            <p className="font-medium text-stone-500 dark:text-stone-400">
+              No chapter summaries found
+            </p>
+            <p className="text-[11px] max-w-md">
+              Run a Consistency Check on your manuscript from the AI Chat tab to automatically
+              extract chapter synopses and dramatic beats here.
+            </p>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+SummariesTab.propTypes = {
+  projectPath: PropTypes.string
 }

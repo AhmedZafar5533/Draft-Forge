@@ -1,4 +1,5 @@
-import React, { useEffect } from 'react'
+import PropTypes from 'prop-types'
+import { useEffect } from 'react'
 import { X, CheckCircle, AlertCircle, Info } from 'lucide-react'
 import { useStore } from '../../store/store'
 
@@ -50,6 +51,12 @@ const Toast = ({ id, type, message, onClose }) => {
       </button>
     </div>
   )
+}
+Toast.propTypes = {
+  id: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
+  message: PropTypes.string,
+  onClose: PropTypes.func,
+  type: PropTypes.string
 }
 
 const ToastContainer = () => {

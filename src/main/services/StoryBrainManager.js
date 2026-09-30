@@ -7,13 +7,8 @@
 
 import initSqlJs from 'sql.js'
 import { join } from 'path'
-import {
-  readFileSync,
-  writeFileSync,
-  existsSync,
-  mkdirSync,
-  rmSync
-} from 'fs'
+import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from 'fs'
+import { writeAtomicFile } from '../../shared/atomicFile.js'
 
 let SQL = null
 const openDbs = new Map() // projectId -> SQL.Database
@@ -37,11 +32,15 @@ const getMasterFilePath = (projectId) => join(getConsistencyDir(projectId), 'mas
 const getLedgerPath = (projectId) => join(getConsistencyDir(projectId), 'entity_ledger.json')
 const getContradictionsPath = (projectId) =>
   join(getConsistencyDir(projectId), 'contradictions_log.json')
+const getSummariesPath = (projectId) => join(getConsistencyDir(projectId), 'chapter_summaries.json')
 
 // ── Schema Initialization ────────────────────────────────────────────────────
 
 function initSchema(db) {
   db.run(`PRAGMA foreign_keys = ON;`)
+  db.run(
+    'CREATE TABLE IF NOT EXISTS chapter_states (chapter_index INTEGER PRIMARY KEY, state_json TEXT NOT NULL);'
+  )
 
   // 1. Story Framework / High-Level Metadata
   db.run(`
@@ -155,12 +154,56 @@ function initSchema(db) {
     );
   `)
 
+  // 8. Individual Chapter Summaries
+  db.run(`
+    CREATE TABLE IF NOT EXISTS chapter_summaries (
+      chapter_index INTEGER PRIMARY KEY,
+      chapter_name TEXT,
+      title TEXT,
+      summary TEXT NOT NULL,
+      key_events TEXT,
+      word_count INTEGER DEFAULT 0,
+      consolidated_into INTEGER DEFAULT NULL,
+      updated_at TEXT
+    );
+  `)
+
+  // 9. Consolidated Macro Arcs (e.g. Chapters 1–5)
+  db.run(`
+    CREATE TABLE IF NOT EXISTS consolidated_arcs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      start_chapter INTEGER NOT NULL,
+      end_chapter INTEGER NOT NULL,
+      range_label TEXT NOT NULL,
+      title TEXT,
+      summary TEXT NOT NULL,
+      updated_at TEXT
+    );
+  `)
+
+  try {
+    db.run('ALTER TABLE entity_state_deltas ADD COLUMN details_json TEXT')
+  } catch {
+    /* Optional operation; failure leaves the current state unchanged. */
+  }
+  try {
+    db.run('ALTER TABLE chapter_summaries ADD COLUMN source_hash TEXT')
+  } catch {
+    /* Optional operation; failure leaves the current state unchanged. */
+  }
+
   // Indices
   db.run(`CREATE INDEX IF NOT EXISTS idx_entity_type ON entities(type);`)
   db.run(`CREATE INDEX IF NOT EXISTS idx_alias_entity ON entity_aliases(entity_id);`)
-  db.run(`CREATE INDEX IF NOT EXISTS idx_deltas_entity ON entity_state_deltas(entity_id, chapter_index);`)
+  db.run(
+    `CREATE INDEX IF NOT EXISTS idx_deltas_entity ON entity_state_deltas(entity_id, chapter_index);`
+  )
   db.run(`CREATE INDEX IF NOT EXISTS idx_timeline_ch ON timeline_beats(chapter_index);`)
   db.run(`CREATE INDEX IF NOT EXISTS idx_contradictions_sev ON contradictions(severity);`)
+  db.run(`CREATE INDEX IF NOT EXISTS idx_summaries_idx ON chapter_summaries(chapter_index);`)
+  db.run(
+    `CREATE INDEX IF NOT EXISTS idx_arcs_range ON consolidated_arcs(start_chapter, end_chapter);`
+  )
 }
 
 // ── Persistence Helpers ──────────────────────────────────────────────────────
@@ -185,17 +228,14 @@ function saveDbSync(projectId, db) {
 
     const data = db.export()
     const buffer = Buffer.from(data)
-    const tempPath = dbPath + `.tmp_${Date.now()}`
-
-    writeFileSync(tempPath, buffer)
     try {
-      const { renameSync } = require('fs')
-      renameSync(tempPath, dbPath)
-    } catch {
-      writeFileSync(dbPath, buffer)
+      writeAtomicFile(dbPath, buffer)
+    } finally {
+      db.run('PRAGMA foreign_keys = ON;')
     }
   } catch (err) {
     console.error('[StoryBrain] saveDbSync error:', err)
+    throw err
   }
 }
 
@@ -208,7 +248,9 @@ function seedFromMasterFile(projectId, db) {
 
   if (!existsSync(masterFilePath)) return false
 
-  console.log(`[StoryBrain] Migrating legacy master_file.json into SQLite for project: ${projectId}`)
+  console.log(
+    `[StoryBrain] Migrating legacy master_file.json into SQLite for project: ${projectId}`
+  )
   let masterFile = {}
   let entityLedger = {}
   let contradictionsLog = []
@@ -223,16 +265,21 @@ function seedFromMasterFile(projectId, db) {
   if (existsSync(ledgerPath)) {
     try {
       entityLedger = JSON.parse(readFileSync(ledgerPath, 'utf-8'))
-    } catch (e) {}
+    } catch {
+      /* Optional operation; failure leaves the current state unchanged. */
+    }
   }
   if (existsSync(contradictionsPath)) {
     try {
       contradictionsLog = JSON.parse(readFileSync(contradictionsPath, 'utf-8'))
-    } catch (e) {}
+    } catch {
+      /* Optional operation; failure leaves the current state unchanged. */
+    }
   }
 
   const now = new Date().toISOString()
 
+  let committed = false
   db.run('BEGIN TRANSACTION;')
   try {
     // 1. Framework
@@ -256,7 +303,7 @@ function seedFromMasterFile(projectId, db) {
     // 2. Entities
     const insertEntity = (id, name, type, role, imp, phys, psych, status, inv, inj, details) => {
       db.run(
-        `INSERT OR REPLACE INTO entities 
+        `INSERT INTO entities
          (id, name, type, role, importance, physical_traits, psychology_and_motivation, current_status, inventory, active_injuries, details_json, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
@@ -362,7 +409,10 @@ function seedFromMasterFile(projectId, db) {
       if (!Array.isArray(arr)) return
       arr.forEach((item, idx) => {
         const id = `${status}_${idx}_${Date.now()}`
-        const title = typeof item === 'string' ? item : item.title || item.setup || item.question || `Thread ${idx + 1}`
+        const title =
+          typeof item === 'string'
+            ? item
+            : item.title || item.setup || item.question || `Thread ${idx + 1}`
         const desc = typeof item === 'object' ? JSON.stringify(item) : ''
         db.run(
           `INSERT OR REPLACE INTO plot_threads (id, title, description, status, updated_at) VALUES (?, ?, ?, ?, ?)`,
@@ -382,11 +432,24 @@ function seedFromMasterFile(projectId, db) {
         const eventId = typeof ev === 'object' ? ev.event_id || '' : ''
         const timeOfDay = typeof ev === 'object' ? ev.time_of_day || '' : ''
         const loc = typeof ev === 'object' ? ev.location || '' : ''
-        const parts = typeof ev === 'object' && Array.isArray(ev.participants) ? JSON.stringify(ev.participants) : '[]'
+        const parts =
+          typeof ev === 'object' && Array.isArray(ev.participants)
+            ? JSON.stringify(ev.participants)
+            : '[]'
         db.run(
           `INSERT INTO timeline_beats (chapter_index, chapter_name, order_index, event_id, time_of_day, location, participants, event_summary, timestamp)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [idx, ev.chapter || '', idx, eventId, timeOfDay, loc, parts, summary, now]
+          [
+            ev.chapter_index ?? idx,
+            ev.chapter || '',
+            idx,
+            eventId,
+            timeOfDay,
+            loc,
+            parts,
+            summary,
+            now
+          ]
         )
       })
     }
@@ -413,11 +476,12 @@ function seedFromMasterFile(projectId, db) {
     }
 
     db.run('COMMIT;')
+    committed = true
     console.log('[StoryBrain] Successfully migrated master_file.json to SQLite story_brain.db!')
     saveDbSync(projectId, db)
     return true
   } catch (err) {
-    db.run('ROLLBACK;')
+    if (!committed) db.run('ROLLBACK;')
     console.error('[StoryBrain] Migration failed, rolling back:', err)
     return false
   }
@@ -454,11 +518,13 @@ export async function open(projectId) {
           db.exec('SELECT count(*) FROM sqlite_master;')
           writeFileSync(dbPath, bakBuffer)
         } catch (bakErr) {
-          console.error('[StoryBrain] .bak recovery failed, initializing fresh DB:', bakErr.message)
-          db = new SQL.Database()
+          throw new Error(
+            'Story Brain and its backup are unreadable. Existing files were preserved.',
+            { cause: bakErr }
+          )
         }
       } else {
-        db = new SQL.Database()
+        throw new Error('Story Brain is unreadable. Existing files were preserved.', { cause: err })
       }
     }
   } else {
@@ -489,23 +555,167 @@ export function exportProjections(projectId, db) {
 
     const state = getStateFromDb(db)
 
-    writeFileSync(
-      getMasterFilePath(projectId),
-      JSON.stringify(state.masterFile, null, 2),
-      'utf-8'
-    )
-    writeFileSync(
-      getLedgerPath(projectId),
-      JSON.stringify(state.entityLedger, null, 2),
-      'utf-8'
-    )
+    writeFileSync(getMasterFilePath(projectId), JSON.stringify(state.masterFile, null, 2), 'utf-8')
+    writeFileSync(getLedgerPath(projectId), JSON.stringify(state.entityLedger, null, 2), 'utf-8')
     writeFileSync(
       getContradictionsPath(projectId),
       JSON.stringify(state.contradictionsLog, null, 2),
       'utf-8'
     )
+    writeFileSync(
+      getSummariesPath(projectId),
+      JSON.stringify(getSummariesFromDb(db), null, 2),
+      'utf-8'
+    )
   } catch (err) {
     console.error('[StoryBrain] exportProjections error:', err)
+    throw err
+  }
+}
+
+// ── Chapter Summaries Helpers ────────────────────────────────────────────────
+
+export function getSummariesFromDb(db) {
+  const consolidated_arcs = []
+  const arcStmt = db.prepare('SELECT * FROM consolidated_arcs ORDER BY start_chapter ASC, id ASC;')
+  while (arcStmt.step()) {
+    const a = arcStmt.getAsObject()
+    consolidated_arcs.push({
+      id: a.id,
+      start_chapter: a.start_chapter,
+      end_chapter: a.end_chapter,
+      range: a.range_label || `Chapters ${a.start_chapter}–${a.end_chapter}`,
+      title: a.title || '',
+      summary: a.summary || '',
+      updated_at: a.updated_at || ''
+    })
+  }
+  arcStmt.free()
+
+  const all_chapters = []
+  const chStmt = db.prepare('SELECT * FROM chapter_summaries ORDER BY chapter_index ASC;')
+  while (chStmt.step()) {
+    const c = chStmt.getAsObject()
+    let keyEvents = []
+    try {
+      keyEvents = c.key_events ? JSON.parse(c.key_events) : []
+    } catch {
+      keyEvents = []
+    }
+    all_chapters.push({
+      chapter_index: c.chapter_index,
+      chapter_name: c.chapter_name || `Chapter ${c.chapter_index + 1}`,
+      title: c.title || '',
+      summary: c.summary || '',
+      key_events: keyEvents,
+      word_count: c.word_count || 0,
+      consolidated_into: c.consolidated_into,
+      source_hash: c.source_hash || '',
+      updated_at: c.updated_at || ''
+    })
+  }
+  chStmt.free()
+
+  const recent_chapters = all_chapters.slice(-5)
+
+  return {
+    consolidated_arcs,
+    recent_chapters,
+    all_chapters
+  }
+}
+
+export function saveSummariesToDb(db, summariesData, _projectId) {
+  const now = new Date().toISOString()
+  if (!summariesData || typeof summariesData !== 'object') return
+
+  // 1. Chapter summaries
+  const chapters = summariesData.all_chapters || summariesData.recent_chapters || []
+  if (Array.isArray(chapters)) {
+    chapters.forEach((ch) => {
+      const idx = typeof ch.chapter_index === 'number' ? ch.chapter_index : 0
+      const name = ch.chapter_name || `Chapter ${idx + 1}`
+      const title = ch.title || ''
+      const summary = ch.summary || ''
+      const keyEvents = Array.isArray(ch.key_events) ? JSON.stringify(ch.key_events) : '[]'
+      const wordCount = typeof ch.word_count === 'number' ? ch.word_count : 0
+      const consolidatedInto = ch.consolidated_into || null
+
+      db.run(
+        `INSERT OR REPLACE INTO chapter_summaries
+         (chapter_index, chapter_name, title, summary, key_events, word_count, consolidated_into, updated_at, source_hash)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          idx,
+          name,
+          title,
+          summary,
+          keyEvents,
+          wordCount,
+          consolidatedInto,
+          now,
+          ch.source_hash || ''
+        ]
+      )
+    })
+  }
+
+  // 2. Consolidated Arcs
+  if (Array.isArray(summariesData.consolidated_arcs)) {
+    db.run('DELETE FROM consolidated_arcs;')
+    summariesData.consolidated_arcs.forEach((arc) => {
+      const start = typeof arc.start_chapter === 'number' ? arc.start_chapter : 1
+      const end = typeof arc.end_chapter === 'number' ? arc.end_chapter : 5
+      const range = arc.range || `Chapters ${start}–${end}`
+      const title = arc.title || ''
+      const summary = arc.summary || ''
+
+      db.run(
+        `INSERT INTO consolidated_arcs (start_chapter, end_chapter, range_label, title, summary, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?);`,
+        [start, end, range, title, summary, now]
+      )
+    })
+  }
+}
+
+export async function getChapterSummaries(projectId) {
+  const db = await open(projectId)
+  let summaries = getSummariesFromDb(db)
+  if (summaries.all_chapters.length === 0 && summaries.consolidated_arcs.length === 0) {
+    const diskPath = getSummariesPath(projectId)
+    if (existsSync(diskPath)) {
+      try {
+        const raw = readFileSync(diskPath, 'utf-8')
+        const parsed = JSON.parse(raw)
+        if (parsed && (parsed.all_chapters || parsed.recent_chapters || parsed.consolidated_arcs)) {
+          saveSummariesToDb(db, parsed, projectId)
+          saveDbSync(projectId, db)
+          summaries = getSummariesFromDb(db)
+        }
+      } catch (err) {
+        console.error('[StoryBrain] Failed to read disk chapter_summaries.json:', err)
+      }
+    }
+  }
+  return summaries
+}
+
+export async function saveChapterSummaries(projectId, summariesData) {
+  const db = await open(projectId)
+  let committed = false
+  db.run('BEGIN TRANSACTION;')
+  try {
+    saveSummariesToDb(db, summariesData, projectId)
+    db.run('COMMIT;')
+    committed = true
+    saveDbSync(projectId, db)
+    exportProjections(projectId, db)
+    return { success: true }
+  } catch (err) {
+    if (!committed) db.run('ROLLBACK;')
+    console.error('[StoryBrain] saveChapterSummaries failed:', err)
+    throw err
   }
 }
 
@@ -549,7 +759,9 @@ function getStateFromDb(db) {
     let details = {}
     try {
       details = e.details_json ? JSON.parse(e.details_json) : {}
-    } catch {}
+    } catch {
+      /* Optional operation; failure leaves the current state unchanged. */
+    }
 
     let injuries = []
     try {
@@ -620,7 +832,12 @@ function getStateFromDb(db) {
 
   // Ensure canonical names are in entityLedger
   for (const name of Object.keys(characters)) {
-    if (!entityLedger[name]) entityLedger[name] = { canonical: name, type: 'characters', aliases: characters[name].aliases || [] }
+    if (!entityLedger[name])
+      entityLedger[name] = {
+        canonical: name,
+        type: 'characters',
+        aliases: characters[name].aliases || []
+      }
   }
   for (const name of Object.keys(locations)) {
     if (!entityLedger[name]) entityLedger[name] = { canonical: name, type: 'locations' }
@@ -652,15 +869,20 @@ function getStateFromDb(db) {
 
   // 5. Timeline
   const timeline = []
-  const timeStmt = db.prepare('SELECT * FROM timeline_beats ORDER BY chapter_index ASC, order_index ASC, id ASC;')
+  const timeStmt = db.prepare(
+    'SELECT * FROM timeline_beats ORDER BY chapter_index ASC, order_index ASC, id ASC;'
+  )
   while (timeStmt.step()) {
     const b = timeStmt.getAsObject()
     let participants = []
     try {
       participants = b.participants ? JSON.parse(b.participants) : []
-    } catch {}
+    } catch {
+      /* Optional operation; failure leaves the current state unchanged. */
+    }
     timeline.push({
       event_id: b.event_id,
+      chapter_index: b.chapter_index,
       chapter: b.chapter_name,
       time_of_day: b.time_of_day,
       location: b.location,
@@ -706,17 +928,59 @@ function getStateFromDb(db) {
 
 // ── Public State Read API ────────────────────────────────────────────────────
 
-export async function getState(projectId) {
+export async function getState(projectId, chapterIndex = null) {
   const db = await open(projectId)
-  return getStateFromDb(db)
+  if (Number.isInteger(chapterIndex) && chapterIndex >= 0) {
+    const checkpoint = db.exec('SELECT state_json FROM chapter_states WHERE chapter_index = ?', [
+      chapterIndex
+    ])
+    if (checkpoint[0]?.values[0]) return JSON.parse(checkpoint[0].values[0][0])
+  }
+  const state = getStateFromDb(db)
+  if (Number.isInteger(chapterIndex) && chapterIndex >= 0) {
+    for (const [name, character] of Object.entries(state.masterFile.characters)) {
+      const history = await queryHistory(projectId, name)
+      const delta = history.filter((row) => row.chapter_index <= chapterIndex).at(-1)
+      if (!delta && history.length) {
+        delete state.masterFile.characters[name]
+        continue
+      }
+      if (delta) {
+        let details = {}
+        try {
+          details = JSON.parse(delta.details_json || '{}')
+        } catch {
+          /* Optional operation; failure leaves the current state unchanged. */
+        }
+        state.masterFile.characters[name] = {
+          ...character,
+          ...details,
+          status: delta.status,
+          current_location: delta.location,
+          inventory: delta.inventory,
+          active_injuries: delta.active_injuries,
+          motivation: delta.motivation
+        }
+      }
+    }
+    state.masterFile.timeline = state.masterFile.timeline.filter(
+      (event) => event.chapter_index <= chapterIndex
+    )
+    state.masterFile.as_of_chapter = chapterIndex
+  }
+  return state
 }
 
 // ── Public State Commit API ──────────────────────────────────────────────────
 
-export async function commitState(projectId, { masterFile, entityLedger, contradictionsLog, chapterInfo }) {
+export async function commitState(
+  projectId,
+  { masterFile, entityLedger, contradictionsLog, chapterInfo }
+) {
   const db = await open(projectId)
   const now = new Date().toISOString()
 
+  let committed = false
   db.run('BEGIN TRANSACTION;')
   try {
     // 1. Update Framework
@@ -742,9 +1006,10 @@ export async function commitState(projectId, { masterFile, entityLedger, contrad
     // 2. Upsert Entities
     const upsertEntity = (id, name, type, role, imp, phys, psych, status, inv, inj, details) => {
       db.run(
-        `INSERT OR REPLACE INTO entities 
+        `INSERT INTO entities
          (id, name, type, role, importance, physical_traits, psychology_and_motivation, current_status, inventory, active_injuries, details_json, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT created_at FROM entities WHERE id = ?), ?), ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT created_at FROM entities WHERE id = ?), ?), ?)
+         ON CONFLICT(id) DO UPDATE SET name=excluded.name, type=excluded.type, role=excluded.role, importance=excluded.importance, physical_traits=excluded.physical_traits, psychology_and_motivation=excluded.psychology_and_motivation, current_status=excluded.current_status, inventory=excluded.inventory, active_injuries=excluded.active_injuries, details_json=excluded.details_json, updated_at=excluded.updated_at`,
         [
           id,
           name,
@@ -852,21 +1117,27 @@ export async function commitState(projectId, { masterFile, entityLedger, contrad
       const chName = chapterInfo.chapterName || `Chapter ${chIdx + 1}`
 
       for (const [name, c] of Object.entries(masterFile.characters)) {
-        const invStr = typeof c.inventory === 'object' ? JSON.stringify(c.inventory) : c.inventory || ''
-        const injStr = typeof c.active_injuries === 'object' ? JSON.stringify(c.active_injuries) : c.active_injuries || ''
+        const inventory = c.inventory ?? c.inventory_and_weapons ?? []
+        const invStr = JSON.stringify(
+          Array.isArray(inventory) ? inventory : inventory ? [inventory] : []
+        )
+        const injStr =
+          typeof c.active_injuries === 'object'
+            ? JSON.stringify(c.active_injuries)
+            : c.active_injuries || ''
         const loc = c.current_location || ''
         const mot = c.psychology_and_motivation || c.motivation || ''
 
         // Delete previous delta for same entity & chapter to keep deltas idempotent
-        db.run(
-          'DELETE FROM entity_state_deltas WHERE entity_id = ? AND chapter_index = ?;',
-          [name, chIdx]
-        )
+        db.run('DELETE FROM entity_state_deltas WHERE entity_id = ? AND chapter_index = ?;', [
+          name,
+          chIdx
+        ])
 
         db.run(
           `INSERT INTO entity_state_deltas 
-           (entity_id, chapter_index, chapter_name, scene_index, status, location, active_injuries, inventory, motivation, delta_summary, timestamp)
-           VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`,
+           (entity_id, chapter_index, chapter_name, scene_index, status, location, active_injuries, inventory, motivation, delta_summary, timestamp, details_json)
+           VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             name,
             chIdx,
@@ -877,7 +1148,8 @@ export async function commitState(projectId, { masterFile, entityLedger, contrad
             invStr,
             mot,
             c.delta_summary || '',
-            now
+            now,
+            JSON.stringify(c)
           ]
         )
       }
@@ -885,12 +1157,22 @@ export async function commitState(projectId, { masterFile, entityLedger, contrad
 
     // 5. Plot Threads
     if (masterFile?.plot_architecture) {
+      db.run('DELETE FROM plot_threads;')
       const pa = masterFile.plot_architecture
       const upsertThreads = (arr, status) => {
         if (!Array.isArray(arr)) return
         arr.forEach((item, idx) => {
-          const title = typeof item === 'string' ? item : item.title || item.setup || item.question || `Thread ${idx + 1}`
-          const id = typeof item === 'object' && item.id ? item.id : `${status}_${title.slice(0, 30).toLowerCase().replace(/[^a-z0-9]+/g, '_')}`
+          const title =
+            typeof item === 'string'
+              ? item
+              : item.title || item.setup || item.question || `Thread ${idx + 1}`
+          const id =
+            typeof item === 'object' && item.id
+              ? item.id
+              : `${status}_${title
+                  .slice(0, 30)
+                  .toLowerCase()
+                  .replace(/[^a-z0-9]+/g, '_')}`
           const desc = typeof item === 'object' ? JSON.stringify(item) : ''
           db.run(
             `INSERT OR REPLACE INTO plot_threads (id, title, description, status, updated_at) VALUES (?, ?, ?, ?, ?)`,
@@ -912,11 +1194,24 @@ export async function commitState(projectId, { masterFile, entityLedger, contrad
         const eventId = typeof ev === 'object' ? ev.event_id || '' : ''
         const timeOfDay = typeof ev === 'object' ? ev.time_of_day || '' : ''
         const loc = typeof ev === 'object' ? ev.location || '' : ''
-        const parts = typeof ev === 'object' && Array.isArray(ev.participants) ? JSON.stringify(ev.participants) : '[]'
+        const parts =
+          typeof ev === 'object' && Array.isArray(ev.participants)
+            ? JSON.stringify(ev.participants)
+            : '[]'
         db.run(
           `INSERT INTO timeline_beats (chapter_index, chapter_name, order_index, event_id, time_of_day, location, participants, event_summary, timestamp)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [idx, ev.chapter || '', idx, eventId, timeOfDay, loc, parts, summary, now]
+          [
+            ev.chapter_index ?? chapterInfo?.chapterIndex ?? idx,
+            ev.chapter || chapterInfo?.chapterName || '',
+            idx,
+            eventId,
+            timeOfDay,
+            loc,
+            parts,
+            summary,
+            now
+          ]
         )
       })
     }
@@ -944,7 +1239,14 @@ export async function commitState(projectId, { masterFile, entityLedger, contrad
       })
     }
 
+    if (chapterInfo) {
+      db.run('INSERT OR REPLACE INTO chapter_states (chapter_index, state_json) VALUES (?, ?)', [
+        chapterInfo.chapterIndex,
+        JSON.stringify({ masterFile, entityLedger, contradictionsLog })
+      ])
+    }
     db.run('COMMIT;')
+    committed = true
 
     // Persist SQLite DB and export synchronized projections
     saveDbSync(projectId, db)
@@ -952,10 +1254,57 @@ export async function commitState(projectId, { masterFile, entityLedger, contrad
 
     return { success: true }
   } catch (err) {
-    db.run('ROLLBACK;')
+    if (!committed) db.run('ROLLBACK;')
     console.error('[StoryBrain] commitState failed, rolling back:', err)
     throw err
   }
+}
+
+// Rewind a staged copy to a complete chapter checkpoint. Every later chapter
+// must then be replayed, including changes to lore, items and plot threads.
+export async function rewind(projectId, startIndex) {
+  if (!Number.isInteger(startIndex) || startIndex < 0) throw new Error('Invalid replay index')
+  if (startIndex === 0) {
+    await wipe(projectId)
+    return 0
+  }
+  const db = await open(projectId)
+  const result = db.exec('SELECT state_json FROM chapter_states WHERE chapter_index = ?', [
+    startIndex - 1
+  ])
+  if (!result[0]?.values[0]) {
+    await wipe(projectId)
+    return 0
+  }
+  const state = JSON.parse(result[0].values[0][0])
+  const names = new Set(
+    ['characters', 'locations', 'lore_rules', 'key_items'].flatMap((group) =>
+      Object.keys(state.masterFile[group] || {})
+    )
+  )
+  db.run('BEGIN;')
+  try {
+    for (const [id] of db.exec('SELECT id FROM entities')[0]?.values || []) {
+      if (!names.has(id)) db.run('DELETE FROM entities WHERE id = ?', [id])
+    }
+    for (const table of [
+      'story_framework',
+      'entity_aliases',
+      'plot_threads',
+      'timeline_beats',
+      'contradictions'
+    ])
+      db.run(`DELETE FROM ${table}`)
+    for (const table of ['chapter_states', 'entity_state_deltas', 'chapter_summaries'])
+      db.run(`DELETE FROM ${table} WHERE chapter_index >= ?`, [startIndex])
+    db.run('DELETE FROM consolidated_arcs WHERE end_chapter > ?', [startIndex])
+    db.run('COMMIT;')
+  } catch (error) {
+    db.run('ROLLBACK;')
+    throw error
+  }
+  await commitState(projectId, state)
+  return startIndex
 }
 
 // ── Query Temporal History (Time-Travel Audit) ───────────────────────────────
@@ -985,10 +1334,14 @@ export async function queryHistory(projectId, entityIdOrName) {
     const row = stmt.getAsObject()
     try {
       row.active_injuries = row.active_injuries ? JSON.parse(row.active_injuries) : []
-    } catch {}
+    } catch {
+      /* Optional operation; failure leaves the current state unchanged. */
+    }
     try {
       row.inventory = row.inventory ? JSON.parse(row.inventory) : []
-    } catch {}
+    } catch {
+      /* Optional operation; failure leaves the current state unchanged. */
+    }
     history.push(row)
   }
   stmt.free()
@@ -1035,11 +1388,23 @@ export async function queryDynamicNeedle(projectId, entityNames = []) {
     if (entStmt.step()) {
       const e = entStmt.getAsObject()
       let injuries = []
-      try { injuries = e.active_injuries ? JSON.parse(e.active_injuries) : [] } catch {}
+      try {
+        injuries = e.active_injuries ? JSON.parse(e.active_injuries) : []
+      } catch {
+        /* Optional operation; failure leaves the current state unchanged. */
+      }
       let inventory = []
-      try { inventory = e.inventory ? JSON.parse(e.inventory) : [] } catch {}
+      try {
+        inventory = e.inventory ? JSON.parse(e.inventory) : []
+      } catch {
+        /* Optional operation; failure leaves the current state unchanged. */
+      }
       let details = {}
-      try { details = e.details_json ? JSON.parse(e.details_json) : {} } catch {}
+      try {
+        details = e.details_json ? JSON.parse(e.details_json) : {}
+      } catch {
+        /* Optional operation; failure leaves the current state unchanged. */
+      }
 
       // Get latest delta if available
       let latestDelta = null
@@ -1049,8 +1414,18 @@ export async function queryDynamicNeedle(projectId, entityNames = []) {
       deltaStmt.bind([id])
       if (deltaStmt.step()) {
         latestDelta = deltaStmt.getAsObject()
-        try { latestDelta.active_injuries = latestDelta.active_injuries ? JSON.parse(latestDelta.active_injuries) : [] } catch {}
-        try { latestDelta.inventory = latestDelta.inventory ? JSON.parse(latestDelta.inventory) : [] } catch {}
+        try {
+          latestDelta.active_injuries = latestDelta.active_injuries
+            ? JSON.parse(latestDelta.active_injuries)
+            : []
+        } catch {
+          /* Optional operation; failure leaves the current state unchanged. */
+        }
+        try {
+          latestDelta.inventory = latestDelta.inventory ? JSON.parse(latestDelta.inventory) : []
+        } catch {
+          /* Optional operation; failure leaves the current state unchanged. */
+        }
       }
       deltaStmt.free()
 
@@ -1075,6 +1450,14 @@ export async function queryDynamicNeedle(projectId, entityNames = []) {
   return { entities: needleResults }
 }
 
+export function close(projectId) {
+  const db = openDbs.get(projectId)
+  if (db) {
+    db.close()
+    openDbs.delete(projectId)
+  }
+}
+
 // ── Wipe Consistency Data ────────────────────────────────────────────────────
 
 export async function wipe(projectId) {
@@ -1082,7 +1465,9 @@ export async function wipe(projectId) {
     const db = openDbs.get(projectId)
     try {
       db.close()
-    } catch {}
+    } catch {
+      /* Optional operation; failure leaves the current state unchanged. */
+    }
     openDbs.delete(projectId)
   }
 
@@ -1095,11 +1480,15 @@ export async function wipe(projectId) {
 }
 
 export default {
+  rewind,
+  close,
   open,
   getState,
   commitState,
   queryHistory,
   queryDynamicNeedle,
   wipe,
-  exportProjections
+  exportProjections,
+  getChapterSummaries,
+  saveChapterSummaries
 }

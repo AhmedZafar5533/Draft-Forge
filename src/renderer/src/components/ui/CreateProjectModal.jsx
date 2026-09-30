@@ -1,16 +1,15 @@
-import React, { useState, useEffect, useRef } from 'react'
+import PropTypes from 'prop-types'
+import { useState, useEffect, useRef } from 'react'
 import { X, FolderPlus } from 'lucide-react'
 
-const CreateProjectModal = ({ isOpen, onClose, onSubmit }) => {
+const CreateProjectForm = ({ onClose, onSubmit }) => {
   const [name, setName] = useState('')
   const inputRef = useRef(null)
 
   useEffect(() => {
-    if (isOpen) {
-      setName('')
-      setTimeout(() => inputRef.current?.focus(), 50)
-    }
-  }, [isOpen])
+    const timer = setTimeout(() => inputRef.current?.focus(), 50)
+    return () => clearTimeout(timer)
+  }, [])
 
   const handleSubmit = (e) => {
     e.preventDefault()
@@ -19,8 +18,6 @@ const CreateProjectModal = ({ isOpen, onClose, onSubmit }) => {
       onClose()
     }
   }
-
-  if (!isOpen) return null
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
@@ -111,6 +108,14 @@ const CreateProjectModal = ({ isOpen, onClose, onSubmit }) => {
       </div>
     </div>
   )
+}
+CreateProjectForm.propTypes = { onClose: PropTypes.func, onSubmit: PropTypes.func }
+const CreateProjectModal = ({ isOpen, onClose, onSubmit }) =>
+  isOpen ? <CreateProjectForm onClose={onClose} onSubmit={onSubmit} /> : null
+CreateProjectModal.propTypes = {
+  isOpen: PropTypes.bool,
+  onClose: PropTypes.func,
+  onSubmit: PropTypes.func
 }
 
 export default CreateProjectModal

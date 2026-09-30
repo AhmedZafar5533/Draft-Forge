@@ -139,7 +139,7 @@ export const docxToHtml = async (buffer) => {
     try {
       const result = await mammoth.convertToHtml({ buffer })
       return result.value
-    } catch (e) {
+    } catch {
       throw error
     }
   }

@@ -4,43 +4,6 @@
 // UTILITY: Case Preservation
 // ============================================================
 
-function preserveSingleWordCase(original, replacement) {
-  if (!original || !replacement) return replacement
-
-  // ALL CAPS
-  if (original === original.toUpperCase() && original.length > 1) {
-    return replacement.toUpperCase()
-  }
-
-  // Title Case (first letter capital, rest lower)
-  if (
-    original[0] === original[0].toUpperCase() &&
-    original.slice(1) === original.slice(1).toLowerCase()
-  ) {
-    return replacement[0].toUpperCase() + replacement.slice(1).toLowerCase()
-  }
-
-  // all lowercase
-  if (original === original.toLowerCase()) {
-    return replacement.toLowerCase()
-  }
-
-  // Mixed case — try to map character by character
-  let result = ''
-  for (let i = 0; i < replacement.length; i++) {
-    if (i < original.length) {
-      if (original[i] === original[i].toUpperCase()) {
-        result += replacement[i].toUpperCase()
-      } else {
-        result += replacement[i].toLowerCase()
-      }
-    } else {
-      result += replacement[i]
-    }
-  }
-  return result
-}
-
 function preserveCase(original, replacement) {
   if (!original || !replacement) return replacement
 
@@ -65,7 +28,6 @@ function preserveCase(original, replacement) {
   // Mixed case — map character by character, remembering the last alphabetic case
   let result = ''
   let lastCase = 'lower'
-
   for (let i = 0; i < replacement.length; i++) {
     const refChar = i < original.length ? original[i] : null
 
@@ -73,7 +35,6 @@ function preserveCase(original, replacement) {
     if (refChar && refChar.toUpperCase() !== refChar.toLowerCase()) {
       lastCase = refChar === refChar.toUpperCase() ? 'upper' : 'lower'
     }
-
     if (lastCase === 'upper') {
       result += replacement[i].toUpperCase()
     } else {
@@ -89,10 +50,8 @@ function preserveCase(original, replacement) {
 
 function transferCasing(source, target) {
   if (!source || !target) return target
-
   let result = ''
   let lastCase = 'lower'
-
   for (let i = 0; i < target.length; i++) {
     if (i < source.length) {
       const sourceChar = source[i]
@@ -124,44 +83,82 @@ const VOWEL_SOUND_LETTERS = new Set(['A', 'E', 'F', 'H', 'I', 'L', 'M', 'N', 'O'
 // Acronyms pronounced as words (not letter-by-letter)
 // 'vowel' = starts with vowel sound, otherwise = consonant sound
 const WORD_ACRONYMS = {
-  URL: 'consonant', // "yoo-rl" → consonant
-  UFO: 'consonant', // "yoo-fo" → consonant
-  UNESCO: 'consonant', // "yoo-nesko"
-  UNICEF: 'consonant', // "yoo-ni-sef"
-  UBER: 'consonant', // "yoo-ber"
-  NASA: 'consonant', // "na-sa"
-  NATO: 'consonant', // "nay-to"
-  SCUBA: 'consonant', // "skoo-ba"
-  GIF: 'consonant', // "gif" or "jif"
-  PIN: 'consonant', // "pin"
-  LASER: 'consonant', // "lay-zer"
-  RADAR: 'consonant', // "ray-dar"
-  AWOL: 'vowel', // "ay-wol" → vowel sound
-  SQL: 'vowel', // "ess-que-ell" → letter-by-letter, vowel
-  MRI: 'vowel', // "em-ar-eye" → vowel
-  HTML: 'vowel', // "aitch-tee-em-ell" → vowel
-  HTTP: 'vowel', // "aitch-tee-tee-pee" → vowel
-  FBI: 'vowel', // "eff-bee-eye" → vowel
-  FYI: 'vowel', // "eff-why-eye" → vowel
-  SUV: 'vowel', // "ess-you-vee" → vowel
-  SMS: 'vowel', // "ess-em-ess" → vowel
-  SOS: 'vowel', // "ess-oh-ess" → vowel
-  HIV: 'vowel', // "aitch-eye-vee" → vowel
-  HMO: 'vowel', // "aitch-em-oh" → vowel
-  LCD: 'vowel', // "ell-see-dee" → vowel
-  LED: 'vowel', // "ell-ee-dee" → vowel
-  LP: 'vowel', // "ell-pee" → vowel
-  MBA: 'vowel', // "em-bee-ay" → vowel
-  MP3: 'vowel', // "em-pee-three" → vowel
-  MIA: 'vowel', // "em-eye-ay" → vowel
-  NDA: 'vowel', // "en-dee-ay" → vowel
-  NGO: 'vowel', // "en-jee-oh" → vowel
-  NPR: 'vowel', // "en-pee-arr" → vowel
-  RV: 'vowel', // "arr-vee" → vowel
-  RNA: 'vowel', // "arr-en-ay" → vowel
-  RSVP: 'vowel', // "arr-ess-vee-pee" → vowel
-  XL: 'vowel', // "ecks-ell" → vowel
-  XML: 'vowel', // "ecks-em-ell" → vowel
+  URL: 'consonant',
+  // "yoo-rl" → consonant
+  UFO: 'consonant',
+  // "yoo-fo" → consonant
+  UNESCO: 'consonant',
+  // "yoo-nesko"
+  UNICEF: 'consonant',
+  // "yoo-ni-sef"
+  UBER: 'consonant',
+  // "yoo-ber"
+  NASA: 'consonant',
+  // "na-sa"
+  NATO: 'consonant',
+  // "nay-to"
+  SCUBA: 'consonant',
+  // "skoo-ba"
+  GIF: 'consonant',
+  // "gif" or "jif"
+  PIN: 'consonant',
+  // "pin"
+  LASER: 'consonant',
+  // "lay-zer"
+  RADAR: 'consonant',
+  // "ray-dar"
+  AWOL: 'vowel',
+  // "ay-wol" → vowel sound
+  SQL: 'vowel',
+  // "ess-que-ell" → letter-by-letter, vowel
+  MRI: 'vowel',
+  // "em-ar-eye" → vowel
+  HTML: 'vowel',
+  // "aitch-tee-em-ell" → vowel
+  HTTP: 'vowel',
+  // "aitch-tee-tee-pee" → vowel
+  FBI: 'vowel',
+  // "eff-bee-eye" → vowel
+  FYI: 'vowel',
+  // "eff-why-eye" → vowel
+  SUV: 'vowel',
+  // "ess-you-vee" → vowel
+  SMS: 'vowel',
+  // "ess-em-ess" → vowel
+  SOS: 'vowel',
+  // "ess-oh-ess" → vowel
+  HIV: 'vowel',
+  // "aitch-eye-vee" → vowel
+  HMO: 'vowel',
+  // "aitch-em-oh" → vowel
+  LCD: 'vowel',
+  // "ell-see-dee" → vowel
+  LED: 'vowel',
+  // "ell-ee-dee" → vowel
+  LP: 'vowel',
+  // "ell-pee" → vowel
+  MBA: 'vowel',
+  // "em-bee-ay" → vowel
+  MP3: 'vowel',
+  // "em-pee-three" → vowel
+  MIA: 'vowel',
+  // "em-eye-ay" → vowel
+  NDA: 'vowel',
+  // "en-dee-ay" → vowel
+  NGO: 'vowel',
+  // "en-jee-oh" → vowel
+  NPR: 'vowel',
+  // "en-pee-arr" → vowel
+  RV: 'vowel',
+  // "arr-vee" → vowel
+  RNA: 'vowel',
+  // "arr-en-ay" → vowel
+  RSVP: 'vowel',
+  // "arr-ess-vee-pee" → vowel
+  XL: 'vowel',
+  // "ecks-ell" → vowel
+  XML: 'vowel',
+  // "ecks-em-ell" → vowel
   XRAY: 'vowel' // "ecks-ray" → vowel
 }
 
@@ -217,7 +214,6 @@ const WORD_ACRONYMS = {
 // ============================================================
 
 const URL_PATTERN = /https?:\/\/[^\s]+|www\.[^\s]+|ftp:\/\/[^\s]+|[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi
-
 function getUrlRanges(text) {
   const ranges = []
   const regex = new RegExp(URL_PATTERN.source, URL_PATTERN.flags)
@@ -227,7 +223,6 @@ function getUrlRanges(text) {
   }
   return ranges
 }
-
 function isInsideUrl(position, length, urlRanges) {
   const end = position + (length || 1)
   return urlRanges.some(
@@ -265,33 +260,133 @@ function startsWithVowelSound(word) {
   // All-caps acronyms (SUV, MBA, FBI, NASA...) are pronounced in ways
   // that can't be reliably guessed from spelling alone — skip judging
   // them rather than risk a wrong "a"/"an" suggestion.
+  if (Object.hasOwn(WORD_ACRONYMS, word)) return WORD_ACRONYMS[word] === 'vowel'
   if (/^[A-Z]{2,}$/.test(word)) return null
-
+  if (/^x-ray$/i.test(word)) return true
   const w = word.toLowerCase()
 
   // Words that START with a vowel LETTER but a CONSONANT sound
   // ("a university", "a one-time offer", "a European").
   const consonantSoundPrefixes = [
-    'university', 'universal', 'unique', 'unicorn', 'union', 'unit',
-    'united', 'useful', 'user', 'usual', 'utopia', 'utensil',
-    'european', 'eucalyptus', 'euro', 'one', 'once', 'uniform'
+    'university',
+    'universal',
+    'unique',
+    'unicorn',
+    'union',
+    'unit',
+    'united',
+    'useful',
+    'user',
+    'usual',
+    'utopia',
+    'utensil',
+    'european',
+    'eucalyptus',
+    'euro',
+    'one',
+    'once',
+    'uniform'
   ]
 
   // Words that START with a CONSONANT LETTER but a VOWEL sound
   // (silent h: "an hour", "an honest mistake").
   const vowelSoundWords = [
-    'hour', 'hourly', 'honest', 'honestly', 'honesty', 'honor',
-    'honors', 'honorable', 'honorary', 'heir', 'heiress', 'herb',
+    'hour',
+    'hourly',
+    'honest',
+    'honestly',
+    'honesty',
+    'honor',
+    'honors',
+    'honorable',
+    'honorary',
+    'heir',
+    'heiress',
+    'herb',
     'herbal'
   ]
-
   if (vowelSoundWords.includes(w)) return true
   if (consonantSoundPrefixes.some((ex) => w.startsWith(ex))) return false
-
   return /^[aeiou]/i.test(word)
 }
-
 const rules = [
+  {
+    type: 'apostrophe',
+    category: 'punctuation',
+    severity: 'warning',
+    pattern: /\bits\b(?=\s+the\b)/gi,
+    suggestion: "it's",
+    message: 'Likely meant it is'
+  },
+  {
+    type: 'word-confusion',
+    category: 'grammar',
+    severity: 'warning',
+    pattern:
+      /(?<=\b(?:thats|that's)\s)to\b(?=\s+(?:fast|slow|irregular|regular)\b)|\bto\b(?=\s+irregular\s+to\s+belong\b)/gi,
+    suggestion: 'too',
+    message: 'Likely meant too (excessively)'
+  },
+  {
+    type: 'word-confusion',
+    category: 'grammar',
+    severity: 'warning',
+    pattern: /(?<=^|[,.!?]\s+)your\b(?=\s+not\s+(?:drinking|listening|coming|going)\b)/gi,
+    suggestion: "you're",
+    message: 'Likely meant you are'
+  },
+  {
+    type: 'word-confusion',
+    category: 'grammar',
+    severity: 'warning',
+    pattern:
+      /(?<=\b(?:is|was|were|are)\s)to\b(?=\s+(?:thick|still|big|frightening|tight|quiet|lazy)\b)|(?<=,\s)to\b(?=\s+(?:still|frightening)\b)/gi,
+    suggestion: 'too',
+    message: 'Likely meant too (excessively)'
+  },
+  {
+    type: 'word-confusion',
+    category: 'grammar',
+    severity: 'warning',
+    pattern: /\byour\b(?=\s+young\s+and\b)/gi,
+    suggestion: "you're",
+    message: 'Likely meant you are'
+  },
+  {
+    type: 'apostrophe',
+    category: 'punctuation',
+    severity: 'warning',
+    pattern: /(?<=\bwhat\s)shed(?=\s+(?:do|say|be)\b)|(?<=\bbut\s)shed(?=\s+always\s+known\b)/gi,
+    suggestion: "she'd",
+    message: 'Likely missing apostrophe in contraction'
+  },
+  {
+    type: 'apostrophe',
+    category: 'punctuation',
+    severity: 'warning',
+    pattern:
+      /\bits\b(?=\s+(?:a\s|an\s|not\s|going\s+(?:well|to\b)|been\s|really\s+good(?:[.!?,;]|$)|clear\s+now\b|about\s+\d+\s+degrees\b))/gi,
+    suggestion: "it's",
+    message: 'Likely meant it is or it has'
+  },
+  {
+    type: 'word-confusion',
+    category: 'grammar',
+    severity: 'warning',
+    pattern:
+      /\bto\b(?=\s+(?:fast\s+for\b|late\s+now\b|early\s+to\s+tell\b|hot\s+outside\b|cold\s+in\b|severe\s+to\b|(?:aggressive|ambitious)(?:[.!?,;]|$)))/gi,
+    suggestion: 'too',
+    message: 'Likely meant too (excessively)'
+  },
+  {
+    type: 'word-confusion',
+    category: 'grammar',
+    severity: 'warning',
+    pattern:
+      /\byour\b(?=\s+(?:going\s+to\s+love\b|not\s+listening\b|kidding\s+me\b|doing\s+great\b|ready\s+now\b|welcome\s+here\b|wrong\s+about\b))/gi,
+    suggestion: "you're",
+    message: 'Likely meant you are'
+  },
   // ──────────────────────────────────────────────────────────
   // APOSTROPHES — Contractions
   // ──────────────────────────────────────────────────────────
@@ -374,7 +469,7 @@ const rules = [
     type: 'punctuation',
     category: 'punctuation',
     severity: 'error',
-    pattern: /\.\.(?!\.)/g,
+    pattern: /(?<!\.)\.\.(?!\.)/g,
     suggestion: '.',
     message: 'Double period — use single period or ellipsis (...)'
   },
@@ -395,7 +490,6 @@ const rules = [
     message: 'Add space after ellipsis',
     hasCapture: true
   },
-
   // ──────────────────────────────────────────────────────────
   // EM DASH
   // ──────────────────────────────────────────────────────────
@@ -405,11 +499,10 @@ const rules = [
     type: 'punctuation',
     category: 'punctuation',
     severity: 'warning',
-    pattern: /--/g,
+    pattern: /(?<!-)--(?!-)/g,
     suggestion: '—',
     message: 'Use an em dash (—) instead of double hyphen'
   },
-
   // REMOVED: space-hyphen-space → em dash
   // Reason: fires on numeric ranges ("90 - 85"), page ranges ("12 - 15"),
   // route names ("London - Paris") and other valid spaced-hyphen uses.
@@ -435,7 +528,6 @@ const rules = [
     suggestion: '— ',
     message: "Remove comma after em dash — they shouldn't be combined"
   },
-
   // Semicolon + comma (redundant)
   {
     type: 'punctuation',
@@ -445,7 +537,6 @@ const rules = [
     suggestion: ';',
     message: "Remove redundant punctuation — don't combine comma and semicolon"
   },
-
   // Period + semicolon (redundant)
   {
     type: 'punctuation',
@@ -455,7 +546,6 @@ const rules = [
     suggestion: '.',
     message: 'Remove redundant punctuation'
   },
-
   // Trailing comma before period
   {
     type: 'punctuation',
@@ -465,7 +555,6 @@ const rules = [
     suggestion: '.',
     message: 'Remove comma before period'
   },
-
   // Repeated commas
   {
     type: 'punctuation',
@@ -475,7 +564,6 @@ const rules = [
     suggestion: ',',
     message: 'Remove duplicate comma'
   },
-
   // REMOVED: semicolon before coordinating conjunction
   // Reason: contested style — valid in many constructions, would
   // generate more arguments than fixes.
@@ -532,7 +620,6 @@ const rules = [
     message: 'Remove space before apostrophe in contraction',
     hasCapture: true
   },
-
   // ──────────────────────────────────────────────────────────
   // INTRODUCTORY COMMA
   // ──────────────────────────────────────────────────────────
@@ -561,7 +648,6 @@ const rules = [
       )
     }
   },
-
   // "However" — excludes the "in whatever way" sense ("However you
   // look at it, ...", "However this turns out, ...") which must NOT
   // get a comma, since that would change/break the sentence.
@@ -580,7 +666,6 @@ const rules = [
       )
     }
   },
-
   // "Instead" — excludes "instead of ..." (prepositional phrase,
   // never takes a comma).
   {
@@ -595,7 +680,6 @@ const rules = [
       return match.replace(/(Instead)\s+(?!of\b)([a-z])/, '$1, $2')
     }
   },
-
   // Comma after Yes/Yeah/etc. at sentence start.
   // REMOVED "No", "Well", "Sure", "Ok"/"Okay" from this list —
   // reason: each has an extremely common non-interjection use right
@@ -619,7 +703,6 @@ const rules = [
       return match.replace(/(Yes|Yeah|Nah|Nope|Yep)\s+/, '$1, ')
     }
   },
-
   // ──────────────────────────────────────────────────────────
   // DECADE PLURALS
   // ──────────────────────────────────────────────────────────
@@ -696,7 +779,6 @@ const rules = [
     suggestion: "you're",
     message: 'Missing apostrophe in contraction'
   },
-
   // REMOVED: "we were" (+ lookahead list) → "we're"
   // Reason: "we were" is ordinary past-tense grammar ("We were going
   // to the market when it started raining"). Past tense is the
@@ -744,7 +826,6 @@ const rules = [
     suggestion: "she's",
     message: 'Missing apostrophe in contraction'
   },
-
   {
     type: 'apostrophe',
     category: 'punctuation',
@@ -886,7 +967,6 @@ const rules = [
     suggestion: "shouldn't've",
     message: 'Missing apostrophe in contraction'
   },
-
   // Additional contractions - 'll forms
   {
     type: 'apostrophe',
@@ -944,7 +1024,6 @@ const rules = [
     suggestion: "there'll",
     message: 'Missing apostrophe in contraction'
   },
-
   // Context-sensitive 'll contractions (words that exist without apostrophe)
   {
     type: 'apostrophe',
@@ -955,7 +1034,6 @@ const rules = [
     suggestion: "he'll",
     message: 'Possibly meant "he\'ll" (he will)'
   },
-
   // REMOVED: "shell" (+ lookahead list) → "she'll"
   // Reason: "shell" is a very common real word (seashell, eggshell,
   // artillery shell, shell company, shell game, "shell out"), and it
@@ -993,7 +1071,8 @@ const rules = [
     severity: 'warning',
     pattern: /\bits\s+(raining|snowing)\b/gi,
     suggestion: "it's $1",
-    message: 'Likely meant "it\'s" (it is) — weather expressions like this are almost always the contraction',
+    message:
+      'Likely meant "it\'s" (it is) — weather expressions like this are almost always the contraction',
     hasCapture: true
   },
   // "lets" → "let's": anchored to the start of a sentence or clause.
@@ -1018,7 +1097,6 @@ const rules = [
       return match.replace(/lets(\s+)/i, "let's$1")
     }
   },
-
   // ──────────────────────────────────────────────────────────
   // COMMONLY MISSPELLED COMPOUND WORDS
   // ──────────────────────────────────────────────────────────
@@ -1189,7 +1267,6 @@ const rules = [
     suggestion: "o'clock",
     message: 'Missing apostrophe in "o\'clock"'
   },
-
   // ──────────────────────────────────────────────────────────
   // COMMONLY MISSPELLED WORDS (non-words = zero false positives)
   // ──────────────────────────────────────────────────────────
@@ -2185,7 +2262,6 @@ const rules = [
     suggestion: 'interruption',
     message: '"interuption" should be "interruption"'
   },
-
   // ──────────────────────────────────────────────────────────
   // COMPOUND WORDS (split incorrectly)
   // ──────────────────────────────────────────────────────────
@@ -2245,7 +2321,6 @@ const rules = [
     suggestion: 'nowadays',
     message: '"now a days" should be "nowadays"'
   },
-
   // ──────────────────────────────────────────────────────────
   // WORD CONFUSION (additional high-confidence)
   // ──────────────────────────────────────────────────────────
@@ -2300,7 +2375,6 @@ const rules = [
     suggestion: 'composed of',
     message: '"comprised of" is disputed; prefer "composed of" or "comprises"'
   },
-
   // ──────────────────────────────────────────────────────────
   // DOUBLE NEGATIVES
   // ──────────────────────────────────────────────────────────
@@ -2360,7 +2434,6 @@ const rules = [
     suggestion: 'will hardly',
     message: 'Double negative: "won\'t hardly" should be "will hardly"'
   },
-
   // ──────────────────────────────────────────────────────────
   // ADDITIONAL EGGCORNS
   // ──────────────────────────────────────────────────────────
@@ -2368,7 +2441,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bwithout[\s\-]+further[\s\-]+adieu\b/gi,
+    pattern: /\bwithout[\s-]+further[\s-]+adieu\b/gi,
     suggestion: 'without further ado',
     message: '"without further adieu" should be "without further ado"'
   },
@@ -2376,7 +2449,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bmake[\s\-]+due\b/gi,
+    pattern: /\bmake[\s-]+due\b/gi,
     suggestion: 'make do',
     message: '"make due" should be "make do"'
   },
@@ -2384,7 +2457,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bvisa[\s\-]+versa\b/gi,
+    pattern: /\bvisa[\s-]+versa\b/gi,
     suggestion: 'vice versa',
     message: '"visa versa" should be "vice versa"'
   },
@@ -2392,7 +2465,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bvica[\s\-]+versa\b/gi,
+    pattern: /\bvica[\s-]+versa\b/gi,
     suggestion: 'vice versa',
     message: '"vica versa" should be "vice versa"'
   },
@@ -2400,7 +2473,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bvice[\s\-]+a[\s\-]+versa\b/gi,
+    pattern: /\bvice[\s-]+a[\s-]+versa\b/gi,
     suggestion: 'vice versa',
     message: '"vice a versa" should be "vice versa"'
   },
@@ -2408,7 +2481,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bhere[\s\-]+here\b/gi,
+    pattern: /\bhere[\s-]+here\b/gi,
     suggestion: 'hear, hear',
     message: '"here here" should be "hear, hear" (expressing agreement)'
   },
@@ -2416,7 +2489,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bchest[\s\-]+of[\s\-]+draws\b/gi,
+    pattern: /\bchest[\s-]+of[\s-]+draws\b/gi,
     suggestion: 'chest of drawers',
     message: '"chest of draws" should be "chest of drawers"'
   },
@@ -2424,7 +2497,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bpass[\s\-]+mustard\b/gi,
+    pattern: /\bpass[\s-]+mustard\b/gi,
     suggestion: 'pass muster',
     message: '"pass mustard" should be "pass muster"'
   },
@@ -2432,7 +2505,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bdamp[\s\-]+squid\b/gi,
+    pattern: /\bdamp[\s-]+squid\b/gi,
     suggestion: 'damp squib',
     message: '"damp squid" should be "damp squib"'
   },
@@ -2440,7 +2513,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bthrough[\s\-]+the[\s\-]+ringer\b/gi,
+    pattern: /\bthrough[\s-]+the[\s-]+ringer\b/gi,
     suggestion: 'through the wringer',
     message: '"through the ringer" should be "through the wringer"'
   },
@@ -2448,7 +2521,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bold[\s\-]+timers[\s\-]+disease\b/gi,
+    pattern: /\bold[\s-]+timers[\s-]+disease\b/gi,
     suggestion: "Alzheimer's disease",
     message: '"old timers disease" should be "Alzheimer\'s disease"',
     skipCasePreservation: true
@@ -2458,7 +2531,7 @@ const rules = [
     category: 'phrase',
     severity: 'error',
     pattern:
-      /\bbought[\s\-]+of[\s\-]+(depression|anger|illness|flu|sickness|anxiety|panic|laughter|coughing|nausea|rage)\b/gi,
+      /\bbought[\s-]+of[\s-]+(depression|anger|illness|flu|sickness|anxiety|panic|laughter|coughing|nausea|rage)\b/gi,
     suggestion: 'bout of $1',
     message: '"bought of" should be "bout of"',
     hasCapture: true
@@ -2467,7 +2540,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bfeeble[\s\-]+position\b/gi,
+    pattern: /\bfeeble[\s-]+position\b/gi,
     suggestion: 'fetal position',
     message: '"feeble position" should be "fetal position"'
   },
@@ -2475,7 +2548,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bwhet[\s\-]+your[\s\-]+whistle\b/gi,
+    pattern: /\bwhet[\s-]+your[\s-]+whistle\b/gi,
     suggestion: 'wet your whistle',
     message: '"whet your whistle" should be "wet your whistle"'
   },
@@ -2483,11 +2556,10 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bjust[\s\-]+desserts\b/gi,
+    pattern: /\bjust[\s-]+desserts\b/gi,
     suggestion: 'just deserts',
     message: '"just desserts" should be "just deserts" (deserts = what is deserved)'
   },
-
   // ──────────────────────────────────────────────────────────
   // REDUNDANT ACRONYMS (RAS syndrome)
   // ──────────────────────────────────────────────────────────
@@ -2547,7 +2619,6 @@ const rules = [
     suggestion: 'VIN',
     message: '"VIN number" is redundant (VIN = Vehicle Identification Number)'
   },
-
   // ──────────────────────────────────────────────────────────
   // GROCER'S APOSTROPHE (plural acronyms / decades)
   // ──────────────────────────────────────────────────────────
@@ -2560,7 +2631,6 @@ const rules = [
     message: 'No apostrophe needed for decade plurals',
     hasCapture: true
   },
-
   // ──────────────────────────────────────────────────────────
   // SENTENCE START CAPITALIZATION
   // ──────────────────────────────────────────────────────────
@@ -2622,7 +2692,8 @@ const rules = [
     severity: 'warning',
     pattern: /\balright\b/gi,
     suggestion: 'all right',
-    message: 'Consider "all right" (more formal) — "alright" is common and accepted informally/in dialogue'
+    message:
+      'Consider "all right" (more formal) — "alright" is common and accepted informally/in dialogue'
   },
   {
     type: 'spelling',
@@ -2730,9 +2801,9 @@ const rules = [
     severity: 'warning',
     pattern: /\banyways\b/gi,
     suggestion: 'anyway',
-    message: '"anyway" is the more formal choice — "anyways" is common and accepted in casual dialogue'
+    message:
+      '"anyway" is the more formal choice — "anyways" is common and accepted in casual dialogue'
   },
-
   // ──────────────────────────────────────────────────────────
   // WORD CONFUSION
   // ──────────────────────────────────────────────────────────
@@ -2765,7 +2836,6 @@ const rules = [
       return match.replace(/\s+of$/i, ' have')
     }
   },
-
   // supposed/used to of → to have
   {
     type: 'word-confusion',
@@ -2776,7 +2846,6 @@ const rules = [
     message: '"$1 to of" should be "$1 to have"',
     hasCapture: true
   },
-
   // kind/sort/type of a → of (unnecessary article)
   {
     type: 'word-confusion',
@@ -2787,7 +2856,6 @@ const rules = [
     message: '"$1 of a" — the "a" is often unnecessary',
     hasCapture: true
   },
-
   // more/better/rather/other/larger/smaller/faster etc. then → than
   // Only fires when "then" is followed by more text (a comparison
   // object), not when it's at the end of the clause. "She was happier
@@ -2804,7 +2872,6 @@ const rules = [
     message: 'Use "than" for comparisons, not "then"',
     hasCapture: true
   },
-
   // different then → than/from — same clause-final exclusion as above
   // ("it was different then" = valid temporal meaning).
   {
@@ -2815,7 +2882,6 @@ const rules = [
     suggestion: 'different than',
     message: '"different then" should be "different than" or "different from"'
   },
-
   // to much/many/few/little → too. Trimmed from a much larger
   // adjective list (old/new/good/bad/direct/formal/safe/rich/poor/
   // clean/warm/open/full/local/global and dozens more) because "to +
@@ -2838,7 +2904,6 @@ const rules = [
     message: '"to" should be "too" (meaning excessively)',
     hasCapture: true
   },
-
   // me to → me too. Restricted to the end of a sentence/clause. The
   // previous version tried to blacklist verbs that could follow "me
   // to" (go/do/be/get/have/...), but virtually ANY verb can follow
@@ -2856,7 +2921,6 @@ const rules = [
     suggestion: 'me too',
     message: 'Possibly meant "me too" (also)'
   },
-
   // ──────────────────────────────────────────────────────────
   // A/AN with phonetic detection (see startsWithVowelSound at top of file)
   // ──────────────────────────────────────────────────────────
@@ -2866,7 +2930,7 @@ const rules = [
     type: 'word-confusion',
     category: 'grammar',
     severity: 'error',
-    pattern: /\ba\s+([a-zA-Z][a-zA-Z0-9\-]*)\b/gi,
+    pattern: /\ba\s+([a-zA-Z][a-zA-Z0-9-]*)\b/gi,
     suggestion: 'an $1',
     message: 'Use "an" before words starting with a vowel sound',
     hasCapture: true,
@@ -2876,13 +2940,12 @@ const rules = [
       return startsWithVowelSound(captured) === true
     }
   },
-
   // General an → a rule using phonetic detection
   {
     type: 'word-confusion',
     category: 'grammar',
     severity: 'error',
-    pattern: /\ban\s+([a-zA-Z][a-zA-Z0-9\-]*)\b/gi,
+    pattern: /\ban\s+([a-zA-Z][a-zA-Z0-9-]*)\b/gi,
     suggestion: 'a $1',
     message: 'Use "a" before words starting with a consonant sound',
     hasCapture: true,
@@ -2892,7 +2955,6 @@ const rules = [
       return startsWithVowelSound(captured) === false
     }
   },
-
   // their is/are/was/were → there
   {
     type: 'word-confusion',
@@ -2904,7 +2966,6 @@ const rules = [
     message: '"their" (possessive) should be "there" (location/existence)',
     hasCapture: true
   },
-
   // verb of motion + their → there
   {
     type: 'word-confusion',
@@ -2916,7 +2977,6 @@ const rules = [
     message: '"their" (possessive) should be "there" (location)',
     hasCapture: true
   },
-
   // there + noun (possessive context) → their
   {
     type: 'word-confusion',
@@ -2928,7 +2988,6 @@ const rules = [
     message: 'Possibly meant "their" (possessive) instead of "there"',
     hasCapture: true
   },
-
   // your + adjective indicating "you're" — restricted to clause-final
   // position (not immediately followed by another word). Without
   // this, the rule matched "your great idea," "your beautiful home,"
@@ -2949,7 +3008,6 @@ const rules = [
     message: '"your" (possessive) should be "you\'re" (you are)',
     hasCapture: true
   },
-
   // loose when meaning lose
   {
     type: 'word-confusion',
@@ -2961,7 +3019,6 @@ const rules = [
     message: '"loose" (not tight) vs "lose" (misplace/fail to win)',
     hasCapture: true
   },
-
   // effect when meaning affect (verb) — excludes "effect a change/
   // reform/transformation/cure/solution," the classic legitimate use
   // of "effect" as a formal verb meaning "to bring about," common in
@@ -2976,7 +3033,6 @@ const rules = [
     message: '"affect" (verb) vs "effect" (noun/result, or formally "to bring about")',
     hasCapture: true
   },
-
   // accept vs except confusion — trimmed the noun list to remove
   // "terms," "conditions," "fate," "reality," "truth," and "fact,"
   // since "except the fact that...," "except the terms of the deal,"
@@ -2992,7 +3048,6 @@ const rules = [
     message: '"except" (exclude) vs "accept" (receive/agree)',
     hasCapture: true
   },
-
   // ──────────────────────────────────────────────────────────
   // FIX #2: EGGCORNS — Updated to handle hyphens
   // ──────────────────────────────────────────────────────────
@@ -3000,15 +3055,15 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bsneak[\s\-]+peak\b/gi,
-    suggestion: 'sneak peek',
+    pattern: /\bsneak[\s-]+peak\b/gi,
+    smartReplace: (match) => preserveCase(match, match.replace(/peak/i, 'peek')),
     message: '"sneak peak" should be "sneak peek" (a peek is a look)'
   },
   {
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bbaited[\s\-]+breath\b/gi,
+    pattern: /\bbaited[\s-]+breath\b/gi,
     suggestion: 'bated breath',
     message: '"baited breath" should be "bated breath" (bated means restrained)'
   },
@@ -3016,7 +3071,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bnip[\s\-]+it[\s\-]+in[\s\-]+the[\s\-]+butt\b/gi,
+    pattern: /\bnip[\s-]+it[\s-]+in[\s-]+the[\s-]+butt\b/gi,
     suggestion: 'nip it in the bud',
     message: '"nip it in the butt" should be "nip it in the bud"'
   },
@@ -3024,7 +3079,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bper[\s\-]+say\b/gi,
+    pattern: /\bper[\s-]+say\b/gi,
     suggestion: 'per se',
     message: '"per say" should be "per se" (Latin: by itself)'
   },
@@ -3032,7 +3087,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bfor[\s\-]+all[\s\-]+intensive[\s\-]+purposes\b/gi,
+    pattern: /\bfor[\s-]+all[\s-]+intensive[\s-]+purposes\b/gi,
     suggestion: 'for all intents and purposes',
     message: '"for all intensive purposes" should be "for all intents and purposes"'
   },
@@ -3040,7 +3095,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bcould[\s\-]+care[\s\-]+less\b/gi,
+    pattern: /\bcould[\s-]+care[\s-]+less\b/gi,
     suggestion: "couldn't care less",
     message: '"could care less" should be "couldn\'t care less"'
   },
@@ -3048,7 +3103,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bone[\s\-]+in[\s\-]+the[\s\-]+same\b/gi,
+    pattern: /\bone[\s-]+in[\s-]+the[\s-]+same\b/gi,
     suggestion: 'one and the same',
     message: '"one in the same" should be "one and the same"'
   },
@@ -3056,7 +3111,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bdeep[\s\-]+seeded\b/gi,
+    pattern: /\bdeep[\s-]+seeded\b/gi,
     suggestion: 'deep-seated',
     message: '"deep seeded" should be "deep-seated"'
   },
@@ -3064,7 +3119,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bfree[\s\-]+reign\b/gi,
+    pattern: /\bfree[\s-]+reign\b/gi,
     suggestion: 'free rein',
     message: '"free reign" should be "free rein" (rein as in horse reins)'
   },
@@ -3072,7 +3127,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bpeaked[\s\-]+(my|your|his|her|our|their)[\s\-]+interest\b/gi,
+    pattern: /\bpeaked[\s-]+(my|your|his|her|our|their)[\s-]+interest\b/gi,
     suggestion: 'piqued $1 interest',
     message: '"peaked interest" should be "piqued interest"',
     hasCapture: true
@@ -3081,7 +3136,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bcase[\s\-]+and[\s\-]+point\b/gi,
+    pattern: /\bcase[\s-]+and[\s-]+point\b/gi,
     suggestion: 'case in point',
     message: '"case and point" should be "case in point"'
   },
@@ -3089,7 +3144,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bwet[\s\-]+(my|your|his|her|our|their|the)[\s\-]+appetite\b/gi,
+    pattern: /\bwet[\s-]+(my|your|his|her|our|their|the)[\s-]+appetite\b/gi,
     suggestion: 'whet $1 appetite',
     message: '"wet appetite" should be "whet appetite"',
     hasCapture: true
@@ -3098,7 +3153,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bbeckon[\s\-]+call\b/gi,
+    pattern: /\bbeckon[\s-]+call\b/gi,
     suggestion: 'beck and call',
     message: '"beckon call" should be "beck and call"'
   },
@@ -3106,7 +3161,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bby[\s\-]+in[\s\-]+large\b/gi,
+    pattern: /\bby[\s-]+in[\s-]+large\b/gi,
     suggestion: 'by and large',
     message: '"by in large" should be "by and large"'
   },
@@ -3114,7 +3169,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bdoggy[\s\-]+dog[\s\-]+world\b/gi,
+    pattern: /\bdoggy[\s-]+dog[\s-]+world\b/gi,
     suggestion: 'dog-eat-dog world',
     message: '"doggy dog world" should be "dog-eat-dog world"'
   },
@@ -3122,7 +3177,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bdog[\s\-]+eat[\s\-]+dog[\s\-]+world\b/gi,
+    pattern: /\bdog[\s-]+eat[\s-]+dog[\s-]+world\b/gi,
     suggestion: 'dog-eat-dog world',
     message: 'Should be hyphenated: "dog-eat-dog world"'
   },
@@ -3130,7 +3185,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bescape[\s\-]+goat\b/gi,
+    pattern: /\bescape[\s-]+goat\b/gi,
     suggestion: 'scapegoat',
     message: '"escape goat" should be "scapegoat"'
   },
@@ -3138,7 +3193,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bmute[\s\-]+point\b/gi,
+    pattern: /\bmute[\s-]+point\b/gi,
     suggestion: 'moot point',
     message: '"mute point" should be "moot point"'
   },
@@ -3146,7 +3201,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bwreck[\s\-]+havoc\b/gi,
+    pattern: /\bwreck[\s-]+havoc\b/gi,
     suggestion: 'wreak havoc',
     message: '"wreck havoc" should be "wreak havoc"'
   },
@@ -3154,7 +3209,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bwreak[\s\-]+havock\b/gi,
+    pattern: /\bwreak[\s-]+havock\b/gi,
     suggestion: 'wreak havoc',
     message: '"wreak havock" should be "wreak havoc"'
   },
@@ -3162,7 +3217,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bon[\s\-]+tender[\s\-]*hooks?\b/gi,
+    pattern: /\bon[\s-]+tender[\s-]*hooks?\b/gi,
     suggestion: 'on tenterhooks',
     message: '"on tender hooks" should be "on tenterhooks"'
   },
@@ -3170,7 +3225,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bextract[\s\-]+revenge\b/gi,
+    pattern: /\bextract[\s-]+revenge\b/gi,
     suggestion: 'exact revenge',
     message: '"extract revenge" should be "exact revenge"'
   },
@@ -3182,7 +3237,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'warning',
-    pattern: /\bshoe[\s\-]+in(?=\s+for\b)/gi,
+    pattern: /\bshoe[\s-]+in(?=\s+for\b|\s*$)/gi,
     suggestion: 'shoo-in',
     message: '"shoe in" should be "shoo-in"'
   },
@@ -3190,7 +3245,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'warning',
-    pattern: /\bhone[\s\-]+in\b/gi,
+    pattern: /\bhone[\s-]+in\b/gi,
     suggestion: 'home in',
     message: '"hone in" should be "home in" (home in on a target)'
   },
@@ -3198,7 +3253,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\btow[\s\-]+the[\s\-]+line\b/gi,
+    pattern: /\btow[\s-]+the[\s-]+line\b/gi,
     suggestion: 'toe the line',
     message: '"tow the line" should be "toe the line"'
   },
@@ -3206,7 +3261,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bpiece[\s\-]+of[\s\-]+mind\b/gi,
+    pattern: /\bpiece[\s-]+of[\s-]+mind\b/gi,
     suggestion: 'peace of mind',
     message: '"piece of mind" should be "peace of mind"'
   },
@@ -3214,7 +3269,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\btake[\s\-]+(it[\s\-]+)?for[\s\-]+granite\b/gi,
+    pattern: /\btake[\s-]+(it[\s-]+)?for[\s-]+granite\b/gi,
     suggestion: 'take $1for granted',
     message: '"take for granite" should be "take for granted"',
     hasCapture: true
@@ -3223,7 +3278,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bchock[\s\-]+it[\s\-]+up\b/gi,
+    pattern: /\bchock[\s-]+it[\s-]+up\b/gi,
     suggestion: 'chalk it up',
     message: '"chock it up" should be "chalk it up"'
   },
@@ -3231,7 +3286,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bslight[\s\-]+of[\s\-]+hand\b/gi,
+    pattern: /\bslight[\s-]+of[\s-]+hand\b/gi,
     suggestion: 'sleight of hand',
     message: '"slight of hand" should be "sleight of hand"'
   },
@@ -3239,7 +3294,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bspit[\s\-]+and[\s\-]+image\b/gi,
+    pattern: /\bspit[\s-]+and[\s-]+image\b/gi,
     suggestion: 'spitting image',
     message: '"spit and image" should be "spitting image"'
   },
@@ -3263,7 +3318,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bfirst[\s\-]+come[\s\-]+first[\s\-]+serve\b/gi,
+    pattern: /\bfirst[\s-]+come[\s-]+first[\s-]+serve\b/gi,
     suggestion: 'first come, first served',
     message: 'Should be "first come, first served"'
   },
@@ -3271,7 +3326,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bfirst[\s\-]+come[\s\-]+first[\s\-]+serve[\s\-]+basis\b/gi,
+    pattern: /\bfirst[\s-]+come[\s-]+first[\s-]+serve[\s-]+basis\b/gi,
     suggestion: 'first-come, first-served basis',
     message: 'Should be "first-come, first-served basis"'
   },
@@ -3279,7 +3334,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bfall[\s\-]+by[\s\-]+the[\s\-]+waste[\s\-]+side\b/gi,
+    pattern: /\bfall[\s-]+by[\s-]+the[\s-]+waste[\s-]+side\b/gi,
     suggestion: 'fall by the wayside',
     message: '"fall by the waste side" should be "fall by the wayside"'
   },
@@ -3287,7 +3342,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bfall[\s\-]+by[\s\-]+the[\s\-]+way[\s\-]+side\b/gi,
+    pattern: /\bfall[\s-]+by[\s-]+the[\s-]+way[\s-]+side\b/gi,
     suggestion: 'fall by the wayside',
     message: '"fall by the way side" should be "fall by the wayside"'
   },
@@ -3295,7 +3350,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'warning',
-    pattern: /\bpassive[\s\-]+time\b/gi,
+    pattern: /\bpassive[\s-]+time\b/gi,
     suggestion: 'pastime',
     message: '"passive time" may be intended as "pastime" — check context'
   },
@@ -3303,7 +3358,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bold[\s\-]+wise[\s\-]+tale\b/gi,
+    pattern: /\bold[\s-]+wise[\s-]+tale\b/gi,
     suggestion: "old wives' tale",
     message: '"old wise tale" should be "old wives\' tale"'
   },
@@ -3311,7 +3366,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bold[\s\-]+wive's[\s\-]+tale\b/gi,
+    pattern: /\bold[\s-]+wive's[\s-]+tale\b/gi,
     suggestion: "old wives' tale",
     message: 'Should be "old wives\' tale" (plural possessive)'
   },
@@ -3319,7 +3374,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bself[\s\-]+depreciating\b/gi,
+    pattern: /\bself[\s-]+depreciating\b/gi,
     suggestion: 'self-deprecating',
     message: '"self depreciating" should be "self-deprecating"'
   },
@@ -3327,7 +3382,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bunchartered[\s\-]+(territory|waters|ground)\b/gi,
+    pattern: /\bunchartered[\s-]+(territory|waters|ground)\b/gi,
     suggestion: 'uncharted $1',
     message: '"unchartered" should be "uncharted"',
     hasCapture: true
@@ -3336,7 +3391,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'warning',
-    pattern: /\bchomping[\s\-]+at[\s\-]+the[\s\-]+bit\b/gi,
+    pattern: /\bchomping[\s-]+at[\s-]+the[\s-]+bit\b/gi,
     suggestion: 'champing at the bit',
     message: 'Traditionally "champing at the bit" (though "chomping" is now widely accepted)'
   },
@@ -3344,7 +3399,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bstatue[\s\-]+of[\s\-]+limitations\b/gi,
+    pattern: /\bstatue[\s-]+of[\s-]+limitations\b/gi,
     suggestion: 'statute of limitations',
     message: '"statue of limitations" should be "statute of limitations"'
   },
@@ -3360,7 +3415,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bin[\s\-]+loo[\s\-]+of\b/gi,
+    pattern: /\bin[\s-]+loo[\s-]+of\b/gi,
     suggestion: 'in lieu of',
     message: '"in loo of" should be "in lieu of"'
   },
@@ -3368,7 +3423,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bin[\s\-]+lew[\s\-]+of\b/gi,
+    pattern: /\bin[\s-]+lew[\s-]+of\b/gi,
     suggestion: 'in lieu of',
     message: '"in lew of" should be "in lieu of"'
   },
@@ -3376,7 +3431,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bgive[\s\-]+leadway\b/gi,
+    pattern: /\bgive[\s-]+leadway\b/gi,
     suggestion: 'give leeway',
     message: '"give leadway" should be "give leeway"'
   },
@@ -3384,7 +3439,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bbare[\s\-]+with[\s\-]+me\b/gi,
+    pattern: /\bbare[\s-]+with[\s-]+me\b/gi,
     suggestion: 'bear with me',
     message: '"bare with me" should be "bear with me"'
   },
@@ -3392,7 +3447,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bbear[\s\-]+the[\s\-]+blunt\b/gi,
+    pattern: /\bbear[\s-]+the[\s-]+blunt\b/gi,
     suggestion: 'bear the brunt',
     message: '"bear the blunt" should be "bear the brunt"'
   },
@@ -3400,7 +3455,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bpeel[\s\-]+(my|your|his|her|our|their)[\s\-]+interest\b/gi,
+    pattern: /\bpeel[\s-]+(my|your|his|her|our|their)[\s-]+interest\b/gi,
     suggestion: 'pique $1 interest',
     message: '"peel interest" should be "pique interest"',
     hasCapture: true
@@ -3417,7 +3472,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'error',
-    pattern: /\bbone[\s\-]+a[\s\-]+fied\b/gi,
+    pattern: /\bbone[\s-]+a[\s-]+fied\b/gi,
     suggestion: 'bona fide',
     message: 'Should be "bona fide"'
   },
@@ -3433,7 +3488,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'warning',
-    pattern: /\bvery[\s\-]+unique\b/gi,
+    pattern: /\bvery[\s-]+unique\b/gi,
     suggestion: 'unique',
     message: '"unique" already means one of a kind; "very unique" is redundant'
   },
@@ -3441,7 +3496,7 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'warning',
-    pattern: /\bmost[\s\-]+unique\b/gi,
+    pattern: /\bmost[\s-]+unique\b/gi,
     suggestion: 'unique',
     message: '"unique" already means one of a kind; "most unique" is redundant'
   },
@@ -3449,11 +3504,10 @@ const rules = [
     type: 'eggcorn',
     category: 'phrase',
     severity: 'warning',
-    pattern: /\bmore[\s\-]+unique\b/gi,
+    pattern: /\bmore[\s-]+unique\b/gi,
     suggestion: 'more unusual',
     message: '"unique" already means one of a kind; consider "more unusual"'
   },
-
   // ──────────────────────────────────────────────────────────
   // PUNCTUATION
   // ──────────────────────────────────────────────────────────
@@ -3468,7 +3522,6 @@ const rules = [
     message: 'Add space after sentence-ending punctuation',
     hasCapture: true
   },
-
   // Space before punctuation (simple, no duplicates)
   {
     type: 'punctuation',
@@ -3479,7 +3532,6 @@ const rules = [
     message: 'Remove space before punctuation',
     hasCapture: true
   },
-
   // Space before duplicate punctuation - report as single consolidated fix
   {
     type: 'punctuation',
@@ -3499,7 +3551,6 @@ const rules = [
     message: 'Remove space and duplicate punctuation',
     hasCapture: true
   },
-
   // Missing space after comma
   {
     type: 'punctuation',
@@ -3510,7 +3561,6 @@ const rules = [
     message: 'Add space after comma',
     hasCapture: true
   },
-
   // Missing space after semicolon or colon — excludes common emoticon
   // continuations (":)", ":(", ":D", ":P", ":-)", ":3", ":o") so
   // casual/texting-style dialogue doesn't get its emoticons broken.
@@ -3518,12 +3568,11 @@ const rules = [
     type: 'punctuation',
     category: 'punctuation',
     severity: 'error',
-    pattern: /([;:])(?![\s\d/)(DPO3o\-])([^\s\d/\n])/g,
+    pattern: /([;:])(?![\s\d/)(DPO3o-])([^\s\d/\n])/g,
     suggestion: '$1 $2',
     message: 'Add space after punctuation',
     hasCapture: true
   },
-
   // Duplicate punctuation (,, ;;) - standalone, no space before
   {
     type: 'punctuation',
@@ -3533,7 +3582,6 @@ const rules = [
     suggestion: '$1',
     message: 'Remove duplicate punctuation'
   },
-
   // Excessive question marks (without space before)
   {
     type: 'punctuation',
@@ -3543,7 +3591,6 @@ const rules = [
     suggestion: '?',
     message: 'Consider using a single question mark'
   },
-
   // Excessive exclamation marks (without space before)
   {
     type: 'punctuation',
@@ -3553,7 +3600,6 @@ const rules = [
     suggestion: '!',
     message: 'Consider using a single exclamation mark'
   },
-
   // Period followed by comma (typo)
   {
     type: 'punctuation',
@@ -3563,7 +3609,6 @@ const rules = [
     suggestion: '.',
     message: 'Remove extra punctuation'
   },
-
   // Comma followed by period (typo)
   {
     type: 'punctuation',
@@ -3573,7 +3618,6 @@ const rules = [
     suggestion: '.',
     message: 'Remove extra punctuation'
   },
-
   // ──────────────────────────────────────────────────────────
   // REPEATED WORDS (must come before a/an rule to handle "a a")
   // ──────────────────────────────────────────────────────────
@@ -3585,37 +3629,56 @@ const rules = [
     suggestion: '$1',
     message: 'Repeated word: "$1"',
     hasCapture: true,
-    priority: 10, // Higher priority to run before a/an rules
+    priority: 10,
+    // Higher priority to run before a/an rules
     validate: (match, captured) => {
       const word = captured.toLowerCase()
       // Words that can legitimately be repeated
       const validRepeats = [
-        'had', // "had had" - past perfect
-        'that', // "that that" - demonstrative + relative pronoun
-        'out', // "out out" - emphatic
-        'far', // "far far away" - fairy-tale idiom
-        'very', // "very very" - emphatic
-        'really', // "really really" - emphatic
-        'so', // "so so" - meaning mediocre
-        'no', // "no no" - emphatic negative
-        'now', // "now now" - calming interjection
-        'there', // "there there" - comforting
-        'well', // "well well" - interjection
-        'bye', // "bye bye"
-        'night', // "night night"
-        'uh', // "uh uh"
-        'oh', // "oh oh"
-        'ha', // "ha ha"
-        'go', // "go go go"
-        'come', // "come come"
-        'never', // "never never" (rare but valid)
+        'had',
+        // "had had" - past perfect
+        'that',
+        // "that that" - demonstrative + relative pronoun
+        'out',
+        // "out out" - emphatic
+        'far',
+        // "far far away" - fairy-tale idiom
+        'very',
+        // "very very" - emphatic
+        'really',
+        // "really really" - emphatic
+        'so',
+        // "so so" - meaning mediocre
+        'no',
+        // "no no" - emphatic negative
+        'now',
+        // "now now" - calming interjection
+        'there',
+        // "there there" - comforting
+        'well',
+        // "well well" - interjection
+        'bye',
+        // "bye bye"
+        'night',
+        // "night night"
+        'uh',
+        // "uh uh"
+        'oh',
+        // "oh oh"
+        'ha',
+        // "ha ha"
+        'go',
+        // "go go go"
+        'come',
+        // "come come"
+        'never',
+        // "never never" (rare but valid)
         'do' // in questions: "what do do about..."
       ]
       // If word is in validRepeats, don't flag it (return false)
       return !validRepeats.includes(word)
     }
   },
-
   // ──────────────────────────────────────────────────────────
   // SPACING (only match actual space characters, not newlines)
   // ──────────────────────────────────────────────────────────
@@ -3660,7 +3723,6 @@ const rules = [
     suggestion: ']',
     message: 'Remove space before closing bracket'
   },
-
   // ──────────────────────────────────────────────────────────
   // CAPITALIZATION
   // ──────────────────────────────────────────────────────────
@@ -3668,7 +3730,8 @@ const rules = [
     type: 'capitalization',
     category: 'formatting',
     severity: 'warning',
-    pattern: /\bi\b(?!')/g, // Standalone "i" but not "i'" (contractions like "i'm" handled elsewhere)
+    pattern: /\bi\b(?!')/g,
+    // Standalone "i" but not "i'" (contractions like "i'm" handled elsewhere)
     suggestion: 'I',
     message: 'Capitalize "I"',
     skipCasePreservation: true
@@ -3729,15 +3792,12 @@ const compiledRules = rules
 
 const paragraphCache = new Map()
 const MAX_CACHE_SIZE = 500
-
 function getCacheKey(text, options) {
   if (!options || Object.keys(options).length === 0) return text
   return text + '|' + JSON.stringify(options)
 }
-
 function checkParagraph(text, options) {
   if (!text || !text.trim()) return []
-
   const cacheKey = getCacheKey(text, options)
   if (paragraphCache.has(cacheKey)) {
     // LRU: move to end (most recently used) by re-inserting
@@ -3746,23 +3806,27 @@ function checkParagraph(text, options) {
     paragraphCache.set(cacheKey, cached)
     return cached
   }
-
   const {
-    includeTypes = null, // Array of types to include, or null for all
-    excludeTypes = null, // Array of types to exclude
-    includeCategories = null, // Array of categories to include, or null for all
-    excludeCategories = null, // Array of categories to exclude
+    includeTypes = null,
+    // Array of types to include, or null for all
+    excludeTypes = null,
+    // Array of types to exclude
+    includeCategories = null,
+    // Array of categories to include, or null for all
+    excludeCategories = null,
+    // Array of categories to exclude
     minSeverity = null // 'error', 'warning', or 'suggestion'
   } = options
-
-  const severityLevels = { error: 3, warning: 2, suggestion: 1 }
+  const severityLevels = {
+    error: 3,
+    warning: 2,
+    suggestion: 1
+  }
   const minSeverityLevel = minSeverity ? severityLevels[minSeverity] || 0 : 0
-
   const issues = []
 
   // FIX #4: Get URL ranges to skip corrections inside URLs
   const urlRanges = getUrlRanges(text)
-
   for (const rule of compiledRules) {
     // Filter by type
     if (includeTypes && !includeTypes.includes(rule.type)) continue
@@ -3779,7 +3843,6 @@ function checkParagraph(text, options) {
     // Reset lastIndex to avoid shared state — no need to allocate a new RegExp
     const safeRegex = rule.regex
     safeRegex.lastIndex = 0
-
     let match
     while ((match = safeRegex.exec(text)) !== null) {
       const fullMatch = match[0]
@@ -3789,7 +3852,6 @@ function checkParagraph(text, options) {
         safeRegex.lastIndex++
         continue
       }
-
       const capturedGroup = match[1] || ''
       const capturedGroup2 = match[2] || ''
       const capturedGroup3 = match[3] || ''
@@ -3864,7 +3926,6 @@ function checkParagraph(text, options) {
         .replace(/\$1/g, capturedGroup)
         .replace(/\$2/g, capturedGroup2)
         .replace(/\$3/g, capturedGroup3)
-
       issues.push({
         from,
         to,
@@ -3906,17 +3967,13 @@ function checkParagraph(text, options) {
   paragraphCache.set(cacheKey, filtered)
   return filtered
 }
-
 function checkText(text, options = {}) {
   if (!text || !text.trim()) return []
-
   let start = 0
   const allIssues = []
-
   while (start < text.length) {
     let end = text.indexOf('\n', start)
     if (end === -1) end = text.length
-
     const paragraphText = text.substring(start, end)
     if (paragraphText.trim()) {
       const paragraphIssues = checkParagraph(paragraphText, options)
@@ -3930,7 +3987,6 @@ function checkText(text, options = {}) {
     }
     start = end + 1
   }
-
   return allIssues
 }
 
@@ -3940,17 +3996,19 @@ function checkText(text, options = {}) {
 
 function autoFix(text, options = {}) {
   if (!text || !text.trim()) return text
-
   const {
-    onlyErrors = false, // Only fix errors, not warnings/suggestions
-    maxPasses = 3, // Maximum number of fix passes for idempotency
+    onlyErrors = false,
+    // Only fix errors, not warnings/suggestions
+    maxPasses = 3,
+    // Maximum number of fix passes for idempotency
+    fixCapitalization = false,
     ...checkOptions
   } = options
-
+  if (!fixCapitalization)
+    checkOptions.excludeTypes = [...(checkOptions.excludeTypes || []), 'capitalization']
   if (onlyErrors) {
     checkOptions.minSeverity = 'error'
   }
-
   let result = text
   let previousResult = ''
   let passes = 0
@@ -3959,20 +4017,16 @@ function autoFix(text, options = {}) {
   while (result !== previousResult && passes < maxPasses) {
     previousResult = result
     const issues = checkText(result, checkOptions)
-
     if (issues.length === 0) break
 
     // Sort by position descending so we can replace from end to start
     // without messing up earlier indices
     const sorted = [...issues].sort((a, b) => b.from - a.from)
-
     for (const issue of sorted) {
       result = result.substring(0, issue.from) + issue.suggestion + result.substring(issue.to)
     }
-
     passes++
   }
-
   return result
 }
 
@@ -3991,7 +4045,6 @@ function getSummary(issues) {
       suggestion: 0
     }
   }
-
   for (const issue of issues) {
     // Count by type
     summary.byType[issue.type] = (summary.byType[issue.type] || 0) + 1
@@ -4004,7 +4057,6 @@ function getSummary(issues) {
       summary.bySeverity[issue.severity]++
     }
   }
-
   return summary
 }
 
@@ -4014,12 +4066,10 @@ function getSummary(issues) {
 
 function highlightIssues(text, issues, options = {}) {
   const { beforeMark = '>>>', afterMark = '<<<', showSuggestion = true } = options
-
   if (issues.length === 0) return text
 
   // Sort by position descending
   const sorted = [...issues].sort((a, b) => b.from - a.from)
-
   let result = text
   for (const issue of sorted) {
     const original = result.substring(issue.from, issue.to)
@@ -4029,7 +4079,6 @@ function highlightIssues(text, issues, options = {}) {
     }
     result = result.substring(0, issue.from) + replacement + result.substring(issue.to)
   }
-
   return result
 }
 

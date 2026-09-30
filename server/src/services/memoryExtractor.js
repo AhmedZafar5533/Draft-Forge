@@ -1,105 +1,7 @@
 'use strict'
 
-/**
- * memoryExtractor.js
- *
- * Runs after every assistant response (non-blocking).
- * Extracts structured facts from the latest exchange and merges them
- * into the session's memory ledger — a JSON object of discrete,
- * named facts that never gets paraphrased or truncated.
- *
- * Cost: ~700 input tokens + ~200 output tokens per call.
- */
-
-const aiService = require('./aiService')
-
-const EXTRACTOR_SYSTEM = `You are a memory extraction engine for a creative writing brainstorming tool.
-
-Your job: read the latest user message and assistant response, then output a JSON object of NEW or CHANGED facts to merge into the session memory.
-
-RULES:
-1. Only extract CONCRETE facts — names, traits, decisions, world rules, plot points, relationships, tone choices
-2. Skip pleasantries, meta-discussion, and vague statements
-3. For each fact, assign a status:
-   - "locked" — user explicitly confirmed/committed to this (e.g. "let's go with that", "yes", "add that")
-   - "exploring" — actively being discussed/developed but not committed
-   - "set_aside" — explicitly rejected or shelved by the user
-4. If a fact already exists in the current memory (provided below), only include it if its status changed or details were added
-5. Be EXACT with names, spellings, and details — never paraphrase
-
-OUTPUT FORMAT (strict JSON, no markdown fences):
-{
-  "characters": [
-    { "name": "ExactName", "role": "their role", "traits": ["trait1"], "notes": "key detail", "status": "exploring" }
-  ],
-  "world": [
-    { "fact": "concise world rule or setting detail", "status": "exploring" }
-  ],
-  "plot": [
-    { "fact": "plot point or premise detail", "status": "exploring" }
-  ],
-  "decisions": [
-    { "what": "specific decision or choice made", "status": "exploring" }
-  ],
-  "tone": "genre/tone if discussed, or null",
-  "title": "working title if mentioned, or null",
-  "open_questions": ["any unresolved question raised"]
-}
-
-Omit any section that has no new entries (e.g. if no characters were mentioned, omit "characters" entirely).
-If nothing new was established, return: {}`
-
-/**
- * Extract structured facts from the latest exchange.
- *
- * @param {string} userMessage    - The user's latest message
- * @param {string} assistantReply - The assistant's full response
- * @param {object} currentMemory  - The existing session memory ledger
- * @returns {Promise<object>}     - A JSON patch of new/changed facts
- */
-async function extractMemory(userMessage, assistantReply, currentMemory = {}) {
-  // Build a compact representation of current memory for delta detection
-  const currentMemoryStr =
-    Object.keys(currentMemory).length > 0
-      ? `\nCURRENT SESSION MEMORY (only include changes/additions):\n${JSON.stringify(currentMemory, null, 0)}`
-      : '\nCURRENT SESSION MEMORY: (empty — extract everything relevant)'
-
-  const userPrompt = [
-    `USER MESSAGE:\n${userMessage.slice(0, 3000)}`,
-    `\nASSISTANT RESPONSE:\n${assistantReply.slice(0, 4000)}`,
-    currentMemoryStr,
-    `\nExtract NEW or CHANGED facts as JSON:`
-  ].join('\n')
-
-  try {
-    const result = await aiService.getChatCompletion(
-      [
-        { role: 'system', content: EXTRACTOR_SYSTEM },
-        { role: 'user', content: userPrompt }
-      ],
-      'memory-extract'
-    )
-
-    // Parse the JSON response — strip markdown fences if present
-    let jsonStr = result.content.trim()
-    jsonStr = jsonStr.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '')
-
-    const patch = JSON.parse(jsonStr)
-    return patch
-  } catch (err) {
-    console.error('[memoryExtractor] Error:', err.message)
-    return {} // Return empty patch on failure — never break the flow
-  }
-}
-
-/**
- * Merge a memory patch into the existing session memory ledger.
- * Additive — never removes existing facts, only adds or updates.
- *
- * @param {object} existing - Current session memory
- * @param {object} patch    - New facts to merge in
- * @returns {object}        - Merged memory ledger
- */
+/** Merge and format stored conversation memory. New decisions are derived
+ * from validated snapshots; explored ideas never become approved bible canon. */
 function mergeMemory(existing, patch) {
   if (!patch || Object.keys(patch).length === 0) return existing
 
@@ -260,4 +162,4 @@ function formatMemoryForPrompt(memory) {
   return lines.join('\n')
 }
 
-module.exports = { extractMemory, mergeMemory, formatMemoryForPrompt }
+module.exports = { mergeMemory, formatMemoryForPrompt }

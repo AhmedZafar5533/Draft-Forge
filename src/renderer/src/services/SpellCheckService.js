@@ -5,11 +5,9 @@
 
 import SpellCheckWorker from '../workers/spellcheck.worker?worker'
 import useStore from '../store/store'
-
 const MAX_CACHED_DOCS = 10
 const DEBOUNCE_MS = 400
-const BATCH_SIZE = 20 // Optimized for worker
-const BATCH_DELAY_MS = 20
+// Optimized for worker
 
 class SpellCheckService {
   constructor() {
@@ -53,16 +51,13 @@ class SpellCheckService {
    */
   _handleWorkerMessage(e) {
     const { type, payload } = e.data
-
     switch (type) {
       case 'CHECK_WORDS':
         this._handleCheckWords(payload)
         break
-
       case 'COMMIT':
         this._handleCommit(payload)
         break
-
       case 'BATCH_COMMIT':
         // Multiple documents updated (e.g. dictionary add)
         for (const item of payload) {
@@ -111,11 +106,9 @@ class SpellCheckService {
   async _handleCheckWords({ documentId, words }) {
     const controller = this.abortControllers.get(documentId)
     if (!controller || controller.signal.aborted) return
-
     try {
       // Batch IPC call - check all unique words at once
       const misspelled = await window.api.spell.checkWords(words)
-
       if (controller.signal.aborted) return
 
       // Return results to worker
@@ -123,7 +116,8 @@ class SpellCheckService {
         type: 'CHECK_WORDS_RESULT',
         payload: {
           documentId,
-          misspelled: misspelled || [], // Words confirmed as misspelled
+          misspelled: misspelled || [],
+          // Words confirmed as misspelled
           checkedWords: words // The original list we checked
         }
       })
@@ -151,7 +145,6 @@ class SpellCheckService {
         console.error('[SpellCheckService] Subscriber error:', e)
       }
     }
-
     return () => this.subscribers.delete(callback)
   }
 
@@ -161,20 +154,16 @@ class SpellCheckService {
   _emit(documentId) {
     // Throttle ALL updates to max ~3Hz to prevent rapid sidebar re-renders
     if (this._emitThrottleTimers.has(documentId)) return
-
     const timer = setTimeout(() => {
       this._emitThrottleTimers.delete(documentId)
       this._emitNow(documentId)
     }, 300)
-
     this._emitThrottleTimers.set(documentId, timer)
   }
-
   _emitNow(documentId) {
     const doc = this.documents.get(documentId)
     const errors = doc?.flatErrors || []
     const isLoading = this.loadingState.get(documentId) || false
-
     for (const callback of this.subscribers) {
       try {
         callback(documentId, errors, isLoading)
@@ -183,7 +172,6 @@ class SpellCheckService {
       }
     }
   }
-
   setActiveDocument(documentId) {
     this.activeDocumentId = documentId
     const doc = this.documents.get(documentId)
@@ -192,32 +180,26 @@ class SpellCheckService {
     }
     this._emitNow(documentId)
   }
-
   getErrors(documentId = null) {
     const docId = documentId || this.activeDocumentId
     if (!docId) return []
     const doc = this.documents.get(docId)
     return doc?.flatErrors || []
   }
-
   isLoading(documentId = null) {
     const docId = documentId || this.activeDocumentId
     return this.loadingState.get(docId) || false
   }
-
   updateDocument(documentId, text) {
     if (!documentId) return
-
     if (!this._pendingTexts) {
       this._pendingTexts = new Map()
     }
     this._pendingTexts.set(documentId, text)
-
     const existingTimer = this.debounceTimers.get(documentId)
     if (existingTimer) {
       clearTimeout(existingTimer)
     }
-
     const timer = setTimeout(() => {
       const latestText = this._pendingTexts.get(documentId)
       this._pendingTexts.delete(documentId)
@@ -225,32 +207,31 @@ class SpellCheckService {
         this._processDocument(documentId, latestText)
       }
     }, DEBOUNCE_MS)
-
     this.debounceTimers.set(documentId, timer)
   }
-
   _processDocument(documentId, text) {
     const existingController = this.abortControllers.get(documentId)
     if (existingController) {
       existingController.abort()
     }
-
     const abortController = new AbortController()
     this.abortControllers.set(documentId, abortController)
-
     this.loadingState.set(documentId, true)
     this._emit(documentId)
-
     const ignoredWords = Array.from(
       new Set(useStore.getState().ignoredSpellIssues[documentId] || [])
     )
     const ignoredWordsOnce = Array.from(
       new Set(useStore.getState().ignoredSpellIssuesOnce[documentId] || [])
     )
-
     this.worker.postMessage({
       type: 'PROCESS_DOCUMENT',
-      payload: { documentId, text, ignoredWords, ignoredWordsOnce }
+      payload: {
+        documentId,
+        text,
+        ignoredWords,
+        ignoredWordsOnce
+      }
     })
   }
 
@@ -281,14 +262,12 @@ class SpellCheckService {
     if (!this.abortControllers.has(documentId)) {
       this.abortControllers.set(documentId, new AbortController())
     }
-
     const ignoredWords = Array.from(
       new Set(useStore.getState().ignoredSpellIssues[documentId] || [])
     )
     const ignoredWordsOnce = Array.from(
       new Set(useStore.getState().ignoredSpellIssuesOnce[documentId] || [])
     )
-
     this.worker.postMessage({
       type: 'UPDATE_PARAGRAPH',
       payload: {
@@ -308,88 +287,80 @@ class SpellCheckService {
    */
   updateDocumentJSON(documentId, json) {
     if (!documentId || !json) return
-
     const existingTimer = this.debounceTimers.get(documentId)
     if (existingTimer) clearTimeout(existingTimer)
-
     const timer = setTimeout(() => {
       this.debounceTimers.delete(documentId)
-
       const existingController = this.abortControllers.get(documentId)
       if (existingController) existingController.abort()
-
       const abortController = new AbortController()
       this.abortControllers.set(documentId, abortController)
-
       this.loadingState.set(documentId, true)
       this._emit(documentId)
-
       const ignoredWords = Array.from(
         new Set(useStore.getState().ignoredSpellIssues[documentId] || [])
       )
       const ignoredWordsOnce = Array.from(
         new Set(useStore.getState().ignoredSpellIssuesOnce[documentId] || [])
       )
-
       this.worker.postMessage({
         type: 'PROCESS_DOCUMENT_JSON',
-        payload: { documentId, json, ignoredWords, ignoredWordsOnce }
+        payload: {
+          documentId,
+          json,
+          ignoredWords,
+          ignoredWordsOnce
+        }
       })
     }, DEBOUNCE_MS)
-
     this.debounceTimers.set(documentId, timer)
   }
-
   async addWordToDictionary(word) {
     if (!word) return
-
     this.dictionaryVersion++
-
     try {
       await window.api?.spell?.addWord(word)
     } catch (e) {
       console.error('[SpellCheckService] Failed to add word:', e)
     }
-
     this.suggestionCache.clear()
 
     // Tell worker to filter errors
     this.worker.postMessage({
       type: 'DICTIONARY_UPDATE',
-      payload: { word }
+      payload: {
+        word
+      }
     })
   }
-
   ignoreWord(documentId, word) {
     if (!documentId || !word) return
-
     this.suggestionCache.delete(word)
     this.ignoreVersion++
-
     this.worker.postMessage({
       type: 'IGNORE_WORD',
-      payload: { documentId, word }
+      payload: {
+        documentId,
+        word
+      }
     })
   }
-
   ignoreWordOnce(documentId, word, hash) {
     if (!documentId || !word || !hash) return
-
     this.suggestionCache.delete(word)
     this.ignoreVersion++
-
     this.worker.postMessage({
       type: 'IGNORE_WORD_ONCE',
-      payload: { documentId, hash }
+      payload: {
+        documentId,
+        hash
+      }
     })
   }
-
   async getSuggestions(word) {
     if (!word) return []
-
     const cached = this.suggestionCache.get(word)
     if (cached !== undefined) return cached
-
     try {
       const suggestions = (await window.api?.spell?.getSuggestions(word)) || []
       this.suggestionCache.set(word, suggestions)
@@ -399,74 +370,73 @@ class SpellCheckService {
       return []
     }
   }
-
   refreshDocument(documentId = null) {
     const docId = documentId || this.activeDocumentId
     if (!docId) return
-
     this.loadingState.set(docId, true)
     this._emit(docId)
-
     const ignoredWords = Array.from(new Set(useStore.getState().ignoredSpellIssues[docId] || []))
     const ignoredWordsOnce = Array.from(
       new Set(useStore.getState().ignoredSpellIssuesOnce[docId] || [])
     )
-
     this.worker.postMessage({
       type: 'REFRESH_DOCUMENT',
-      payload: { documentId: docId, ignoredWords, ignoredWordsOnce }
+      payload: {
+        documentId: docId,
+        ignoredWords,
+        ignoredWordsOnce
+      }
     })
   }
-
   clearDocument(documentId) {
     this.documents.delete(documentId)
     this.debounceTimers.delete(documentId)
     this.loadingState.delete(documentId)
-
     const controller = this.abortControllers.get(documentId)
     if (controller) {
       controller.abort()
       this.abortControllers.delete(documentId)
     }
-
     const timer = this._emitThrottleTimers.get(documentId)
     if (timer) {
       clearTimeout(timer)
       this._emitThrottleTimers.delete(documentId)
     }
-
     this.worker.postMessage({
       type: 'CLEAR_DOCUMENT',
-      payload: { documentId }
+      payload: {
+        documentId
+      }
     })
   }
-
   _maybeEvict() {
     if (this.documents.size <= MAX_CACHED_DOCS) return
-
-    let oldest = { docId: null, time: Infinity }
-
+    let oldest = {
+      docId: null,
+      time: Infinity
+    }
     for (const [docId, doc] of this.documents) {
       if (docId !== this.activeDocumentId && doc.lastAccess < oldest.time) {
-        oldest = { docId, time: doc.lastAccess }
+        oldest = {
+          docId,
+          time: doc.lastAccess
+        }
       }
     }
-
     if (oldest.docId) {
       this.clearDocument(oldest.docId)
     }
   }
-
   clearAll() {
     this.documents.clear()
     this.suggestionCache.clear()
     this.activeDocumentId = null
     this.dictionaryVersion = 0
-    this.worker.postMessage({ type: 'CLEAR_ALL' })
+    this.worker.postMessage({
+      type: 'CLEAR_ALL'
+    })
   }
 }
-
 const spellCheckService = new SpellCheckService()
-
 export default spellCheckService
 export { spellCheckService }

@@ -1,4 +1,5 @@
-import React from 'react'
+import PropTypes from 'prop-types'
+
 import { Palette, Check, X } from 'lucide-react'
 import { useStore } from '../../store/store'
 
@@ -271,6 +272,11 @@ const ThemeCard = ({ theme: t, isActive, onSelect }) => {
       </div>
     </button>
   )
+}
+ThemeCard.propTypes = {
+  isActive: PropTypes.bool,
+  onSelect: PropTypes.func,
+  theme: PropTypes.object
 }
 
 export default ThemeModal

@@ -1,4 +1,5 @@
-import React, { useMemo, useState, useEffect } from 'react'
+import PropTypes from 'prop-types'
+import { useMemo, useState, useEffect } from 'react'
 import * as Diff from 'diff'
 import { ArrowLeft, RotateCcw, Eye, FileDiff } from 'lucide-react'
 import { useEditor, EditorContent } from '@tiptap/react'
@@ -27,7 +28,12 @@ const SnapshotDiffView = ({ snapshotContent, currentContent, onClose, onRestore 
 
   // Sync content
   useEffect(() => {
-    if (snapshotEditor && !snapshotEditor.isDestroyed && snapshotEditor.commands?.setContentBypass && snapshotContent) {
+    if (
+      snapshotEditor &&
+      !snapshotEditor.isDestroyed &&
+      snapshotEditor.commands?.setContentBypass &&
+      snapshotContent
+    ) {
       snapshotEditor.commands.setContentBypass(snapshotContent)
     }
   }, [snapshotContent, snapshotEditor])
@@ -182,6 +188,12 @@ const SnapshotDiffView = ({ snapshotContent, currentContent, onClose, onRestore 
       </div>
     </div>
   )
+}
+SnapshotDiffView.propTypes = {
+  currentContent: PropTypes.string,
+  onClose: PropTypes.func,
+  onRestore: PropTypes.func,
+  snapshotContent: PropTypes.string
 }
 
 export default SnapshotDiffView

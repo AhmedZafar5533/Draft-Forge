@@ -1,5 +1,3 @@
-import React from 'react'
-
 const LoadingSkeleton = () => {
   return (
     <div className="flex-1 flex flex-col pt-12 max-w-[90%] mx-auto w-full px-6 md:px-10">

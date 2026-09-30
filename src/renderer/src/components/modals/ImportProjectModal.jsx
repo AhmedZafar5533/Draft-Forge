@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react'
+import { useCallback, useState, useEffect, useRef } from 'react'
 import {
   X,
   Cloud,
@@ -46,20 +46,7 @@ const ImportProjectModal = () => {
     }
   }, [setImportProgress])
 
-  // Fetch projects when modal opens and user is authenticated
-  useEffect(() => {
-    if (isOpen && isAuth) {
-      fetchProjects()
-    }
-    if (!isOpen) {
-      // Only reset selection state, NOT import progress
-      setSelectedProject(null)
-      setDestPath('')
-      setImportError(null)
-    }
-  }, [isOpen, isAuth])
-
-  const fetchProjects = async () => {
+  const fetchProjects = useCallback(async () => {
     if (!navigator.onLine) {
       addNotification('error', 'No internet connection')
       return
@@ -78,7 +65,20 @@ const ImportProjectModal = () => {
     } finally {
       setIsLoading(false)
     }
-  }
+  }, [addNotification])
+
+  // Fetch projects when modal opens and user is authenticated
+  useEffect(() => {
+    if (isOpen && isAuth) {
+      fetchProjects()
+    }
+    if (!isOpen) {
+      // Only reset selection state, NOT import progress
+      setSelectedProject(null)
+      setDestPath('')
+      setImportError(null)
+    }
+  }, [isOpen, isAuth, fetchProjects])
 
   const handleConnect = async () => {
     if (!navigator.onLine) {
@@ -118,10 +118,7 @@ const ImportProjectModal = () => {
     })
 
     try {
-      const result = await window.api.sync.importProject(
-        selectedProject,
-        destPath
-      )
+      const result = await window.api.sync.importProject(selectedProject, destPath)
       if (result.success) {
         addNotification('success', `Project "${selectedProject}" imported successfully!`)
       } else {
@@ -281,6 +278,19 @@ const ImportProjectModal = () => {
           )}
 
           {/* Error state */}
+          <button
+            className="text-sm underline"
+            onClick={async () => {
+              try {
+                await window.api.sync.importRecoveryKey()
+                setImportError(null)
+              } catch (error) {
+                setImportError(error.message)
+              }
+            }}
+          >
+            Import backup recovery key from another device
+          </button>
           {importError && (
             <div className="mb-4 flex items-start gap-3 p-3 rounded-lg border bg-red-900/20 border-red-700 text-red-300">
               <AlertCircle size={16} className="mt-0.5 flex-shrink-0" />

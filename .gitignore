@@ -5,4 +5,10 @@ out
 .eslintcache
 *.log*
 .env
-.env.local/tmp-character-extractor.mjs
+.env.*
+!.env.example
+!server/.env.example
+tmp-character-extractor.mjs
+
+server/data/
+*.recovery-key.json

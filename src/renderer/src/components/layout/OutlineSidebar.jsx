@@ -1,6 +1,8 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react'
+import PropTypes from 'prop-types'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { LayoutList, X, Hash, ChevronRight } from 'lucide-react'
 import { useStore } from '../../store/store'
+import { useEditorProjection } from '../../hooks/useEditorProjection'
 
 const OutlineSidebar = ({ editor }) => {
   const {
@@ -11,7 +13,6 @@ const OutlineSidebar = ({ editor }) => {
     windowWidth
   } = useStore()
 
-  const [headings, setHeadings] = useState([])
   const [isResizing, setIsResizing] = useState(false)
   const sidebarRef = useRef(null)
   const isOverlayMode = windowWidth < 900
@@ -47,10 +48,9 @@ const OutlineSidebar = ({ editor }) => {
     }
   }, [isResizing, resize, stopResizing])
 
-  const extractHeadings = useCallback((editorInstance) => {
-    if (!editorInstance) return []
+  const extractHeadings = useCallback((document) => {
     const items = []
-    editorInstance.state.doc.descendants((node, pos) => {
+    document.descendants((node, pos) => {
       if (node.type.name === 'heading') {
         items.push({
           level: node.attrs.level,
@@ -62,26 +62,7 @@ const OutlineSidebar = ({ editor }) => {
     return items
   }, [])
 
-  useEffect(() => {
-    if (!editor || !isOutlineSidebarOpen) return
-
-    let timer = null
-    const updateHeadings = () => {
-      if (timer) clearTimeout(timer)
-      timer = setTimeout(() => {
-        if (!editor.isDestroyed) {
-          setHeadings(extractHeadings(editor))
-        }
-      }, 500)
-    }
-
-    setHeadings(extractHeadings(editor))
-    editor.on('update', updateHeadings)
-    return () => {
-      if (timer) clearTimeout(timer)
-      editor.off('update', updateHeadings)
-    }
-  }, [editor, extractHeadings, isOutlineSidebarOpen])
+  const headings = useEditorProjection(isOutlineSidebarOpen ? editor : null, extractHeadings, 500)
 
   const scrollToHeading = (pos) => {
     if (!editor) return
@@ -200,6 +181,9 @@ const OutlineSidebar = ({ editor }) => {
       </div>
     </div>
   )
+}
+OutlineSidebar.propTypes = {
+  editor: PropTypes.object
 }
 
 export default OutlineSidebar

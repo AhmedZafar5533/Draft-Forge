@@ -1,6 +1,6 @@
 import chokidar from 'chokidar'
 import { join, basename, extname } from 'path'
-import { webContents } from 'electron'
+
 // Note: We can't easily import 'mainWindow' directly if it's not exported.
 // We'll rely on sending to all windows or passing the window/sender provided in setup.
 
@@ -17,7 +17,7 @@ export const startWatcher = (projectPath, onUpdate) => {
   const watchPaths = [join(projectPath, 'Documents'), join(projectPath, 'Notes')]
 
   watcher = chokidar.watch(watchPaths, {
-    ignored: /(^|[\/\\])\../, // ignore dotfiles
+    ignored: /(^|[/\\])\../, // ignore dotfiles
     persistent: true,
     ignoreInitial: true, // Don't trigger on existing files at startup
     depth: 1 // Only watch immediate children (since we have flat structure on disk mostly)

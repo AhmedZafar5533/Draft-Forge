@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react'
+import PropTypes from 'prop-types'
+import { useState, useEffect, useRef } from 'react'
 import {
   FolderOpen,
   Plus,
@@ -45,9 +46,7 @@ const ActionCard = ({ icon: Icon, title, subtitle, onClick, disabled, color, chi
       hoverIconBg: 'group-hover:bg-violet-100/80 dark:group-hover:bg-violet-500/15'
     }
   }
-
   const c = palettes[color] || palettes.blue
-
   return (
     <button
       onClick={onClick}
@@ -80,13 +79,17 @@ const ActionCard = ({ icon: Icon, title, subtitle, onClick, disabled, color, chi
         <div>
           <div
             className="text-[13px] font-semibold leading-tight"
-            style={{ color: 'var(--color-notion-text)' }}
+            style={{
+              color: 'var(--color-notion-text)'
+            }}
           >
             {title}
           </div>
           <div
             className="text-[10.5px] mt-0.5 leading-tight"
-            style={{ color: 'var(--color-notion-text-dim)' }}
+            style={{
+              color: 'var(--color-notion-text-dim)'
+            }}
           >
             {subtitle}
           </div>
@@ -95,6 +98,15 @@ const ActionCard = ({ icon: Icon, title, subtitle, onClick, disabled, color, chi
       {children}
     </button>
   )
+}
+ActionCard.propTypes = {
+  children: PropTypes.node,
+  color: PropTypes.string,
+  disabled: PropTypes.bool,
+  icon: PropTypes.elementType,
+  onClick: PropTypes.func,
+  subtitle: PropTypes.string,
+  title: PropTypes.string
 }
 
 /* ─── Recent Project Row ───────────────────────────────────────── */
@@ -108,7 +120,9 @@ const ProjectRow = ({ project, onClick, onRemove, formatDate }) => {
         transition-all duration-150 ease-out
         group/row
       "
-      style={{ color: 'var(--color-notion-text)' }}
+      style={{
+        color: 'var(--color-notion-text)'
+      }}
       onMouseEnter={(e) => {
         e.currentTarget.style.background = 'var(--color-notion-hover)'
       }}
@@ -133,13 +147,18 @@ const ProjectRow = ({ project, onClick, onRemove, formatDate }) => {
       <div className="flex-1 min-w-0 text-left">
         <div
           className="text-[13px] font-medium truncate"
-          style={{ color: 'var(--color-notion-text)' }}
+          style={{
+            color: 'var(--color-notion-text)'
+          }}
         >
           {project.name}
         </div>
         <div
           className="text-[11px] truncate mt-0.5"
-          style={{ color: 'var(--color-notion-text-dim)', opacity: 0.6 }}
+          style={{
+            color: 'var(--color-notion-text-dim)',
+            opacity: 0.6
+          }}
         >
           {project.path}
         </div>
@@ -149,7 +168,10 @@ const ProjectRow = ({ project, onClick, onRemove, formatDate }) => {
       <div className="flex items-center gap-1.5 flex-shrink-0">
         <span
           className="text-[10.5px] tabular-nums"
-          style={{ color: 'var(--color-notion-text-dim)', opacity: 0.5 }}
+          style={{
+            color: 'var(--color-notion-text-dim)',
+            opacity: 0.5
+          }}
         >
           {formatDate(project.last_opened)}
         </span>
@@ -185,6 +207,12 @@ const ProjectRow = ({ project, onClick, onRemove, formatDate }) => {
     </button>
   )
 }
+ProjectRow.propTypes = {
+  formatDate: PropTypes.func,
+  onClick: PropTypes.func,
+  onRemove: PropTypes.func,
+  project: PropTypes.object
+}
 
 /* ─── Welcome Screen ───────────────────────────────────────────── */
 const WelcomeScreen = () => {
@@ -199,9 +227,7 @@ const WelcomeScreen = () => {
     removeFromRecentProjects,
     clearError
   } = useProjectStore()
-
-  const { theme, isAuth, openImportModal } = useStore()
-
+  const { theme, openImportModal } = useStore()
   const [newProjectName, setNewProjectName] = useState('')
   const [showNewProjectInput, setShowNewProjectInput] = useState(false)
   const [isClosingModal, setIsClosingModal] = useState(false)
@@ -211,24 +237,20 @@ const WelcomeScreen = () => {
   const [scrivProgress, setScrivProgress] = useState(null)
   const progressHandlerRef = useRef(null)
   const inputRef = useRef(null)
-
   useEffect(() => {
     loadRecentProjects()
   }, [loadRecentProjects])
-
   useEffect(() => {
     const root = document.documentElement
     const darkThemes = ['midnight', 'zenith']
     root.dataset.theme = theme
     root.classList.toggle('dark', darkThemes.includes(theme))
   }, [theme])
-
   useEffect(() => {
     if (showNewProjectInput && inputRef.current) {
       setTimeout(() => inputRef.current?.focus(), 50)
     }
   }, [showNewProjectInput])
-
   const handleCreateProject = async () => {
     if (!newProjectName.trim()) return
     const result = await createProject(newProjectName.trim())
@@ -237,7 +259,6 @@ const WelcomeScreen = () => {
       closeModal()
     }
   }
-
   const closeModal = () => {
     setIsClosingModal(true)
     setTimeout(() => {
@@ -245,7 +266,6 @@ const WelcomeScreen = () => {
       setIsClosingModal(false)
     }, 150)
   }
-
   const closeImportOptions = () => {
     setIsClosingImportOptions(true)
     setTimeout(() => {
@@ -253,11 +273,9 @@ const WelcomeScreen = () => {
       setIsClosingImportOptions(false)
     }, 150)
   }
-
   const handleOpenRecent = async (path) => {
     await openProject(path)
   }
-
   const handleScrivenerImport = async () => {
     if (scrivImporting) return
     setScrivImporting(true)
@@ -284,12 +302,10 @@ const WelcomeScreen = () => {
       setScrivProgress(null)
     }
   }
-
   const handleRemoveRecent = async (e, path) => {
     e.stopPropagation()
     await removeFromRecentProjects(path)
   }
-
   const formatDate = (dateString) => {
     const date = new Date(dateString)
     const now = new Date()
@@ -303,25 +319,33 @@ const WelcomeScreen = () => {
     if (days < 7) return `${days}d ago`
     return date.toLocaleDateString()
   }
-
   return (
     <div
       className="h-full flex items-center justify-center p-8 relative overflow-hidden"
-      style={{ background: 'var(--welcome-bg)', color: 'var(--color-notion-text)' }}
+      style={{
+        background: 'var(--welcome-bg)',
+        color: 'var(--color-notion-text)'
+      }}
     >
       {/* Ambient gradients */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none opacity-40">
         <div
           className="absolute top-[-20%] left-[-10%] w-[500px] h-[500px] rounded-full blur-[140px]"
-          style={{ background: 'color-mix(in srgb, var(--color-notion-accent) 15%, transparent)' }}
+          style={{
+            background: 'color-mix(in srgb, var(--color-notion-accent) 15%, transparent)'
+          }}
         />
         <div
           className="absolute bottom-[-20%] right-[-10%] w-[400px] h-[400px] rounded-full blur-[140px]"
-          style={{ background: 'color-mix(in srgb, var(--color-notion-accent) 10%, transparent)' }}
+          style={{
+            background: 'color-mix(in srgb, var(--color-notion-accent) 10%, transparent)'
+          }}
         />
         <div
           className="absolute top-[50%] right-[15%] w-[250px] h-[250px] rounded-full blur-[120px]"
-          style={{ background: 'color-mix(in srgb, var(--color-notion-accent) 6%, transparent)' }}
+          style={{
+            background: 'color-mix(in srgb, var(--color-notion-accent) 6%, transparent)'
+          }}
         />
       </div>
 
@@ -348,11 +372,18 @@ const WelcomeScreen = () => {
 
           <h1
             className="text-[22px] font-semibold tracking-tight leading-tight mb-1.5"
-            style={{ color: 'var(--color-notion-text)' }}
+            style={{
+              color: 'var(--color-notion-text)'
+            }}
           >
             Zen Writer
           </h1>
-          <p className="text-[13px]" style={{ color: 'var(--color-notion-text-dim)' }}>
+          <p
+            className="text-[13px]"
+            style={{
+              color: 'var(--color-notion-text-dim)'
+            }}
+          >
             Your distraction-free writing sanctuary
           </p>
         </div>
@@ -440,7 +471,9 @@ const WelcomeScreen = () => {
                 ${isClosingModal ? 'opacity-0' : 'opacity-100'}
               `}
               onClick={closeModal}
-              style={{ animation: !isClosingModal ? 'fadeIn 150ms ease-out' : undefined }}
+              style={{
+                animation: !isClosingModal ? 'fadeIn 150ms ease-out' : undefined
+              }}
             />
 
             {/* Modal */}
@@ -451,11 +484,7 @@ const WelcomeScreen = () => {
                 shadow-2xl shadow-black/8 dark:shadow-black/30
                 overflow-hidden
                 transition-all duration-200
-                ${
-                  isClosingModal
-                    ? 'opacity-0 scale-[0.97] translate-y-1'
-                    : 'opacity-100 scale-100 translate-y-0'
-                }
+                ${isClosingModal ? 'opacity-0 scale-[0.97] translate-y-1' : 'opacity-100 scale-100 translate-y-0'}
               `}
               style={{
                 background: 'var(--color-notion-bg)',
@@ -468,7 +497,9 @@ const WelcomeScreen = () => {
               {/* Header */}
               <div
                 className="px-5 py-4"
-                style={{ borderBottom: '1px solid var(--color-notion-border)' }}
+                style={{
+                  borderBottom: '1px solid var(--color-notion-border)'
+                }}
               >
                 <div className="flex items-center gap-2.5">
                   <div
@@ -482,13 +513,17 @@ const WelcomeScreen = () => {
                   <div>
                     <h3
                       className="text-[14px] font-semibold leading-tight"
-                      style={{ color: 'var(--color-notion-text)' }}
+                      style={{
+                        color: 'var(--color-notion-text)'
+                      }}
                     >
                       New Project
                     </h3>
                     <p
                       className="text-[10.5px] mt-0.5"
-                      style={{ color: 'var(--color-notion-text-dim)' }}
+                      style={{
+                        color: 'var(--color-notion-text-dim)'
+                      }}
                     >
                       Give your project a name to get started
                     </p>
@@ -529,7 +564,9 @@ const WelcomeScreen = () => {
               {/* Footer */}
               <div
                 className="px-5 py-3 flex items-center justify-end gap-2"
-                style={{ borderTop: '1px solid var(--color-notion-border)' }}
+                style={{
+                  borderTop: '1px solid var(--color-notion-border)'
+                }}
               >
                 <button
                   onClick={closeModal}
@@ -538,7 +575,9 @@ const WelcomeScreen = () => {
                     text-[12px] font-medium
                     transition-colors duration-150
                   "
-                  style={{ color: 'var(--color-notion-text-dim)' }}
+                  style={{
+                    color: 'var(--color-notion-text-dim)'
+                  }}
                   onMouseEnter={(e) => {
                     e.currentTarget.style.background = 'var(--color-notion-hover)'
                     e.currentTarget.style.color = 'var(--color-notion-text)'
@@ -592,7 +631,9 @@ const WelcomeScreen = () => {
                 ${isClosingImportOptions ? 'opacity-0' : 'opacity-100'}
               `}
               onClick={closeImportOptions}
-              style={{ animation: !isClosingImportOptions ? 'fadeIn 150ms ease-out' : undefined }}
+              style={{
+                animation: !isClosingImportOptions ? 'fadeIn 150ms ease-out' : undefined
+              }}
             />
 
             <div
@@ -602,11 +643,7 @@ const WelcomeScreen = () => {
                 shadow-2xl shadow-black/8 dark:shadow-black/30
                 overflow-hidden
                 transition-all duration-200
-                ${
-                  isClosingImportOptions
-                    ? 'opacity-0 scale-[0.97] translate-y-1'
-                    : 'opacity-100 scale-100 translate-y-0'
-                }
+                ${isClosingImportOptions ? 'opacity-0 scale-[0.97] translate-y-1' : 'opacity-100 scale-100 translate-y-0'}
               `}
               style={{
                 background: 'var(--color-notion-bg)',
@@ -619,7 +656,9 @@ const WelcomeScreen = () => {
               {/* Header */}
               <div
                 className="px-5 py-4"
-                style={{ borderBottom: '1px solid var(--color-notion-border)' }}
+                style={{
+                  borderBottom: '1px solid var(--color-notion-border)'
+                }}
               >
                 <div className="flex items-center gap-2.5">
                   <div className="w-7 h-7 rounded-lg flex items-center justify-center bg-emerald-50 dark:bg-emerald-900/20">
@@ -632,13 +671,17 @@ const WelcomeScreen = () => {
                   <div>
                     <h3
                       className="text-[14px] font-semibold leading-tight"
-                      style={{ color: 'var(--color-notion-text)' }}
+                      style={{
+                        color: 'var(--color-notion-text)'
+                      }}
                     >
                       Import Project
                     </h3>
                     <p
                       className="text-[10.5px] mt-0.5"
-                      style={{ color: 'var(--color-notion-text-dim)' }}
+                      style={{
+                        color: 'var(--color-notion-text-dim)'
+                      }}
                     >
                       Select your import source
                     </p>
@@ -667,11 +710,18 @@ const WelcomeScreen = () => {
                   <div className="text-center">
                     <div
                       className="text-[13px] font-semibold"
-                      style={{ color: 'var(--color-notion-text)' }}
+                      style={{
+                        color: 'var(--color-notion-text)'
+                      }}
                     >
                       Google Drive
                     </div>
-                    <div className="text-[10px]" style={{ color: 'var(--color-notion-text-dim)' }}>
+                    <div
+                      className="text-[10px]"
+                      style={{
+                        color: 'var(--color-notion-text-dim)'
+                      }}
+                    >
                       Download from cloud
                     </div>
                   </div>
@@ -705,11 +755,18 @@ const WelcomeScreen = () => {
                   <div className="text-center">
                     <div
                       className="text-[13px] font-semibold"
-                      style={{ color: 'var(--color-notion-text)' }}
+                      style={{
+                        color: 'var(--color-notion-text)'
+                      }}
                     >
                       Scrivener
                     </div>
-                    <div className="text-[10px]" style={{ color: 'var(--color-notion-text-dim)' }}>
+                    <div
+                      className="text-[10px]"
+                      style={{
+                        color: 'var(--color-notion-text-dim)'
+                      }}
+                    >
                       Import .scriv file
                     </div>
                   </div>
@@ -719,12 +776,16 @@ const WelcomeScreen = () => {
               {/* Footer */}
               <div
                 className="px-5 py-3 flex justify-end"
-                style={{ borderTop: '1px solid var(--color-notion-border)' }}
+                style={{
+                  borderTop: '1px solid var(--color-notion-border)'
+                }}
               >
                 <button
                   onClick={closeImportOptions}
                   className="px-3.5 py-1.5 rounded-md text-[12px] font-medium hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
-                  style={{ color: 'var(--color-notion-text-dim)' }}
+                  style={{
+                    color: 'var(--color-notion-text-dim)'
+                  }}
                 >
                   Cancel
                 </button>
@@ -744,13 +805,18 @@ const WelcomeScreen = () => {
           {/* Section header */}
           <div
             className="px-4 py-2.5 flex items-center justify-between"
-            style={{ borderBottom: '1px solid var(--color-notion-border)' }}
+            style={{
+              borderBottom: '1px solid var(--color-notion-border)'
+            }}
           >
             <div className="flex items-center gap-2">
               <Clock size={12} strokeWidth={2} className="text-stone-300 dark:text-stone-600" />
               <span
                 className="text-[11px] font-semibold uppercase tracking-[0.06em]"
-                style={{ color: 'var(--color-notion-text-dim)', opacity: 0.55 }}
+                style={{
+                  color: 'var(--color-notion-text-dim)',
+                  opacity: 0.55
+                }}
               >
                 Recent Projects
               </span>
@@ -804,13 +870,18 @@ const WelcomeScreen = () => {
               </div>
               <p
                 className="text-[13px] font-medium mb-0.5"
-                style={{ color: 'var(--color-notion-text-dim)' }}
+                style={{
+                  color: 'var(--color-notion-text-dim)'
+                }}
               >
                 No recent projects
               </p>
               <p
                 className="text-[11px] text-center max-w-[200px] leading-relaxed"
-                style={{ color: 'var(--color-notion-text-dim)', opacity: 0.5 }}
+                style={{
+                  color: 'var(--color-notion-text-dim)',
+                  opacity: 0.5
+                }}
               >
                 Create a new project or import from Google Drive to get started
               </p>
@@ -845,7 +916,10 @@ const WelcomeScreen = () => {
         <div className="mt-5 text-center">
           <span
             className="text-[10.5px]"
-            style={{ color: 'var(--color-notion-text-dim)', opacity: 0.35 }}
+            style={{
+              color: 'var(--color-notion-text-dim)',
+              opacity: 0.35
+            }}
           >
             Projects are stored locally on your computer
           </span>
@@ -875,5 +949,4 @@ const WelcomeScreen = () => {
     </div>
   )
 }
-
 export default WelcomeScreen

@@ -1,3 +1,4 @@
+import { persistDocument } from '../../utils/pendingSaves'
 /**
  * File System Slice - Manages file tree structure
  * Now integrated with project system for persistence
@@ -30,14 +31,22 @@ export const createFileSystemSlice = (set, get) => ({
     })),
 
   selectedItemId: null,
+  lastActiveDocumentId: null,
 
   // Tab Actions
-  setActiveTabId: (id) => set({ activeTabId: id }),
+  setActiveTabId: (id) =>
+    set((state) => ({
+      activeTabId: id,
+      lastActiveDocumentId:
+        id && id !== 'ai-chat' && state.items[id]?.type === 'file' ? id : state.lastActiveDocumentId
+    })),
   addOpenTab: (id) =>
     set((state) => ({
       openTabs: state.openTabs.includes(id) ? state.openTabs : [...state.openTabs, id],
       activeTabId: id,
-      selectedItemId: id // Sync selection too
+      selectedItemId: id, // Sync selection too
+      lastActiveDocumentId:
+        id && id !== 'ai-chat' && state.items[id]?.type === 'file' ? id : state.lastActiveDocumentId
     })),
 
   // Inline Creation State
@@ -89,6 +98,7 @@ export const createFileSystemSlice = (set, get) => ({
     set({
       items: {},
       selectedItemId: null,
+      lastActiveDocumentId: null,
       openTabs: [],
       activeTabId: null,
       openNotes: [],
@@ -102,6 +112,10 @@ export const createFileSystemSlice = (set, get) => ({
     const state = get()
     const item = state.items[id]
     const updates = { selectedItemId: id }
+
+    if (item && item.type === 'file' && id !== 'ai-chat') {
+      updates.lastActiveDocumentId = id
+    }
 
     // Auto-open Story Bible if a Note is selected
     if (item && item.type === 'note') {
@@ -129,7 +143,9 @@ export const createFileSystemSlice = (set, get) => ({
 
     // Persist to file system via IPC (pass jsonOnly: true for fast auto-save without heavy DOCX compilation)
     try {
-      const result = await window.api.file.write(id, content, { jsonOnly: true })
+      const result = await persistDocument(id, () =>
+        window.api.file.write(id, content, { jsonOnly: true, allowEmpty: true })
+      )
       if (!result.success) {
         console.error('Failed to save content:', result.error)
         get().addNotification(
@@ -137,9 +153,11 @@ export const createFileSystemSlice = (set, get) => ({
           `Save failed: ${result.error}. Please close the file if it is open in Word/another app.`
         )
       }
+      return result
     } catch (error) {
       console.error('Failed to save content:', error)
       get().addNotification('error', `Failed to save content: ${error.message}`)
+      return { success: false, error: error.message }
     }
   },
 

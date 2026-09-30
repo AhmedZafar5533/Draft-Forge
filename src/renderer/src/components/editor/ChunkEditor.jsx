@@ -1,24 +1,28 @@
+import PropTypes from 'prop-types'
 import React, { useEffect, useRef, useMemo, useCallback } from 'react'
 import { useEditor, EditorContent } from '@tiptap/react'
 import { getEditorExtensions } from './editorConfig'
 import { useStore } from '../../store/store'
-
-const ChunkEditor = ({ fileId, chunkId, index, totalChunks, isActive, setContainerHeight }) => {
+const ChunkEditor = ({ fileId, chunkId, index, setContainerHeight }) => {
   const chunkData = useStore(
     useCallback((state) => state.items[fileId]?.chunks?.[chunkId], [fileId, chunkId])
   )
   const updateChunkContent = useStore((state) => state.updateChunkContent)
-
   const fontFamily = useStore((state) => state.fontFamily)
   const fontSize = useStore((state) => state.fontSize)
-
   const extensions = useMemo(() => getEditorExtensions(), [])
   const saveTimeout = useRef(null)
-
   const editor = useEditor(
     {
       extensions,
-      content: chunkData?.content || { type: 'doc', content: [{ type: 'paragraph' }] },
+      content: chunkData?.content || {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph'
+          }
+        ]
+      },
       editorProps: {
         attributes: {
           class:
@@ -31,7 +35,13 @@ const ChunkEditor = ({ fileId, chunkId, index, totalChunks, isActive, setContain
             const { selection } = view.state
             if (selection.empty && selection.from === 1) {
               window.dispatchEvent(
-                new CustomEvent('focus-chunk', { detail: { fileId, index: index - 1, pos: 'end' } })
+                new CustomEvent('focus-chunk', {
+                  detail: {
+                    fileId,
+                    index: index - 1,
+                    pos: 'end'
+                  }
+                })
               )
               return true
             }
@@ -41,7 +51,11 @@ const ChunkEditor = ({ fileId, chunkId, index, totalChunks, isActive, setContain
             if (selection.empty && selection.from === doc.content.size - 1) {
               window.dispatchEvent(
                 new CustomEvent('focus-chunk', {
-                  detail: { fileId, index: index + 1, pos: 'start' }
+                  detail: {
+                    fileId,
+                    index: index + 1,
+                    pos: 'start'
+                  }
                 })
               )
               return true
@@ -51,7 +65,13 @@ const ChunkEditor = ({ fileId, chunkId, index, totalChunks, isActive, setContain
             const { selection } = view.state
             if (selection.empty && selection.from === 1 && index > 0) {
               window.dispatchEvent(
-                new CustomEvent('merge-chunk', { detail: { fileId, chunkId, index } })
+                new CustomEvent('merge-chunk', {
+                  detail: {
+                    fileId,
+                    chunkId,
+                    index
+                  }
+                })
               )
               return true
             }
@@ -102,14 +122,19 @@ const ChunkEditor = ({ fileId, chunkId, index, totalChunks, isActive, setContain
     observer.observe(innerRef.current)
     return () => observer.disconnect()
   }, [setContainerHeight])
-
   if (!editor) return null
-
   return (
     <div ref={innerRef} className="chunk-editor-inner mb-6">
       <EditorContent editor={editor} />
     </div>
   )
 }
-
+ChunkEditor.propTypes = {
+  chunkId: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
+  fileId: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
+  index: PropTypes.number,
+  isActive: PropTypes.bool,
+  setContainerHeight: PropTypes.func,
+  totalChunks: PropTypes.number
+}
 export default React.memo(ChunkEditor)

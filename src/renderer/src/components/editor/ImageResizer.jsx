@@ -1,19 +1,21 @@
-import React, { useRef, useState, useEffect } from 'react'
-import { NodeViewWrapper, NodeViewContent } from '@tiptap/react'
+import PropTypes from 'prop-types'
+import { useRef, useState, useEffect } from 'react'
+import { NodeViewWrapper } from '@tiptap/react'
 
 const ImageResizer = ({ node, updateAttributes, selected }) => {
-  const [width, setWidth] = useState(node.attrs.width || '100%')
+  const [resizedWidth, setWidth] = useState(null)
   const [isResizing, setIsResizing] = useState(false)
   const imageRef = useRef(null)
   const resizeStartRef = useRef({ x: 0, w: 0, dir: '' })
+  const cleanupDrag = useRef(null)
+  useEffect(() => () => cleanupDrag.current?.(), [])
 
-  useEffect(() => {
-    setWidth(node.attrs.width || '100%')
-  }, [node.attrs.width])
+  const width = isResizing ? resizedWidth || node.attrs.width || '100%' : node.attrs.width || '100%'
 
   const handleMouseDown = (e, direction) => {
     e.preventDefault()
     e.stopPropagation()
+    cleanupDrag.current?.()
     setIsResizing(true)
 
     // Set global cursor to match operation
@@ -23,7 +25,8 @@ const ImageResizer = ({ node, updateAttributes, selected }) => {
       sw: 'sw-resize',
       se: 'se-resize'
     }
-    document.body.style.cursor = cursorMap[direction]
+    const previousCursor = document.body.style.cursor
+    document.body.style.setProperty('cursor', cursorMap[direction])
 
     const startX = e.clientX
     const startWidth = imageRef.current ? imageRef.current.offsetWidth : 0
@@ -43,14 +46,18 @@ const ImageResizer = ({ node, updateAttributes, selected }) => {
 
     const handleMouseUp = () => {
       setIsResizing(false)
-      document.body.style.cursor = '' // Reset cursor
 
       if (imageRef.current) {
         updateAttributes({ width: `${imageRef.current.offsetWidth}px` })
       }
 
+      cleanupDrag.current?.()
+    }
+    cleanupDrag.current = () => {
       document.removeEventListener('mousemove', handleMouseMove)
       document.removeEventListener('mouseup', handleMouseUp)
+      document.body.style.cursor = previousCursor
+      cleanupDrag.current = null
     }
 
     document.addEventListener('mousemove', handleMouseMove)
@@ -94,6 +101,11 @@ const ImageResizer = ({ node, updateAttributes, selected }) => {
       </div>
     </NodeViewWrapper>
   )
+}
+ImageResizer.propTypes = {
+  node: PropTypes.object,
+  selected: PropTypes.bool,
+  updateAttributes: PropTypes.func
 }
 
 export default ImageResizer

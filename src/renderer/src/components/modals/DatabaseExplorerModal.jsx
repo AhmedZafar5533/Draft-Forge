@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react'
+import PropTypes from 'prop-types'
+import { useState, useEffect, useCallback } from 'react'
 import {
   Database,
   Play,
@@ -6,8 +7,6 @@ import {
   Copy,
   X,
   ChevronRight,
-  Trash2,
-  Download,
   Code,
   AlertTriangle,
   RefreshCw,
@@ -16,8 +15,6 @@ import {
 } from 'lucide-react'
 
 export const DatabaseExplorerModal = ({ isOpen, onClose }) => {
-  if (!isOpen) return null
-
   const [query, setQuery] = useState("SELECT name FROM sqlite_master WHERE type='table';")
   const [tables, setTables] = useState([])
   const [activeTable, setActiveTable] = useState(null)
@@ -75,14 +72,28 @@ export const DatabaseExplorerModal = ({ isOpen, onClose }) => {
 
   // Initial load
   useEffect(() => {
+    if (!isOpen) return
+    let cancelled = false
     refreshTables()
-    handleExecute()
-  }, [refreshTables])
+    window.api.debug
+      .dbQuery("SELECT name FROM sqlite_master WHERE type='table';")
+      .then((res) => {
+        if (cancelled) return
+        if (res.success) setResults({ columns: res.columns || [], rows: res.rows || [] })
+        else setError(res.error || 'Unable to read database tables')
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err.message)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [isOpen, refreshTables])
 
   // Select a table and browse its data
   const handleSelectTable = (tableName) => {
     setActiveTable(tableName)
-    const sql = `SELECT * FROM ${tableName} LIMIT 100;`
+    const sql = `SELECT * FROM "${tableName.replace(/"/g, '""')}" LIMIT 100;`
     setQuery(sql)
     handleExecute(sql)
   }
@@ -132,6 +143,8 @@ export const DatabaseExplorerModal = ({ isOpen, onClose }) => {
       String(val).toLowerCase().includes(searchTerm.toLowerCase())
     )
   })
+
+  if (!isOpen) return null
 
   return (
     <div
@@ -416,6 +429,10 @@ export const DatabaseExplorerModal = ({ isOpen, onClose }) => {
       </div>
     </div>
   )
+}
+DatabaseExplorerModal.propTypes = {
+  isOpen: PropTypes.bool,
+  onClose: PropTypes.func
 }
 
 export default DatabaseExplorerModal

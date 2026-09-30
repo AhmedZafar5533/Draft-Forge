@@ -1,4 +1,5 @@
-import React, { useState, useRef, useEffect } from 'react'
+import PropTypes from 'prop-types'
+import { useState, useRef, useEffect } from 'react'
 import { ChevronDown } from 'lucide-react'
 
 const Dropdown = ({
@@ -94,6 +95,15 @@ const Dropdown = ({
       </div>
     </div>
   )
+}
+Dropdown.propTypes = {
+  onChange: PropTypes.func,
+  options: PropTypes.array,
+  renderOption: PropTypes.func,
+  renderValue: PropTypes.func,
+  tooltip: PropTypes.string,
+  value: PropTypes.oneOfType([PropTypes.string, PropTypes.number, PropTypes.object]),
+  width: PropTypes.oneOfType([PropTypes.number, PropTypes.string])
 }
 
 export default Dropdown

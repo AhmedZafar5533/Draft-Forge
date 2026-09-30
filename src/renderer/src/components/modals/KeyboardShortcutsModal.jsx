@@ -1,5 +1,5 @@
-import React, { useEffect } from 'react'
-import { X, Command, Keyboard } from 'lucide-react'
+import { useEffect } from 'react'
+import { X, Keyboard } from 'lucide-react'
 import { useStore } from '../../store/store'
 
 const SHORTCUTS = {

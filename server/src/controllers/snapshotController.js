@@ -1,6 +1,7 @@
 'use strict'
 
 const aiService = require('../services/aiService')
+const { parseModelJson, assertSafeJson, fail } = require('../services/validation')
 
 const SNAPSHOT_SYSTEM_PROMPT = `You are a meticulous story-session archivist. Given a block of conversation turns, produce ONLY a valid JSON object with this exact schema. No prose. No markdown. No fences.
 
@@ -33,20 +34,37 @@ RULES:
 - This JSON covers ONLY these turns. It is one chunk in a series.
 - Output ONLY the JSON object. Nothing else.`
 
-
 class SnapshotController {
   async handleSnapshot(req, res) {
     try {
       const { turns = [], startTurn = 0, endTurn = 0 } = req.body
 
+      assertSafeJson(req.body)
+      if (
+        !Array.isArray(turns) ||
+        turns.length > 10 ||
+        !Number.isInteger(startTurn) ||
+        !Number.isInteger(endTurn) ||
+        startTurn < 1 ||
+        endTurn - startTurn + 1 !== turns.length
+      )
+        fail('Invalid snapshot turn range')
       if (!turns.length) {
         return res.status(400).json({ error: 'No turns provided for snapshot' })
       }
 
+      if (
+        !turns.every(
+          (turn) => turn && typeof turn.user === 'string' && typeof turn.assistant === 'string'
+        )
+      )
+        fail('Invalid snapshot messages')
       // format last 5 turns formatted as "User: ...\nAssistant: ..."
-      const formattedTurns = turns.map(t => {
-        return `User: ${t.user}\nAssistant: ${t.assistant}`
-      }).join('\n\n')
+      const formattedTurns = turns
+        .map((t) => {
+          return `User: ${t.user}\nAssistant: ${t.assistant}`
+        })
+        .join('\n\n')
 
       const userContent = [
         '<turns>',
@@ -69,18 +87,11 @@ class SnapshotController {
 
       console.log(`[Snapshot] Requesting snapshot for turns ${startTurn}-${endTurn}...`)
       const completion = await aiService.getChatCompletion(messages, 'snapshot')
-      
-      // Clean fences if model returned them despite system prompt rules
-      let cleaned = completion.content.trim()
-      cleaned = cleaned.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/, '').trim()
-      
-      let snapshotObj
-      try {
-        snapshotObj = JSON.parse(cleaned)
-      } catch (err) {
-        console.error('[Snapshot] Failed to parse snapshot JSON response:', cleaned)
-        throw new Error('Invalid JSON format returned by snapshot model')
-      }
+
+      const snapshotObj = parseModelJson(completion.content)
+      for (const key of ['decisions_made', 'open_questions', 'dialogue_and_key_details'])
+        if (!Array.isArray(snapshotObj[key])) fail(`Invalid snapshot ${key}`, 502)
+      if (typeof snapshotObj.summary !== 'string') fail('Invalid snapshot summary', 502)
 
       // Override turns_covered with exact values if necessary
       snapshotObj.turns_covered = [startTurn, endTurn]
@@ -88,7 +99,7 @@ class SnapshotController {
       return res.json({ snapshot: snapshotObj })
     } catch (err) {
       console.error('[SnapshotController] Error:', err.message)
-      return res.status(500).json({ error: 'Failed to generate snapshot' })
+      return res.status(err.status || 500).json({ error: 'Failed to generate snapshot' })
     }
   }
 }

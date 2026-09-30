@@ -1,4 +1,5 @@
-import React from 'react'
+import PropTypes from 'prop-types'
+
 import { BookOpen, Plus, Pencil, Trash2, AlertTriangle, CheckCircle } from 'lucide-react'
 
 /**
@@ -47,7 +48,7 @@ const BibleUpdateSummary = ({ patch, extractedIdea }) => {
         <div className="px-4 py-3 space-y-3 text-[12px]">
           {extractedIdea && (
             <p className="text-[11px] text-amber-700 dark:text-amber-300 italic leading-relaxed">
-              "{extractedIdea}"
+              &quot;{extractedIdea}&quot;
             </p>
           )}
 
@@ -131,6 +132,10 @@ const BibleUpdateSummary = ({ patch, extractedIdea }) => {
     </>
   )
 }
+BibleUpdateSummary.propTypes = {
+  extractedIdea: PropTypes.string,
+  patch: PropTypes.object
+}
 
 // ── Section subcomponent ──────────────────────────────────────────────────────
 const UpdateSection = ({
@@ -163,5 +168,15 @@ const UpdateSection = ({
     ))}
   </div>
 )
+UpdateSection.propTypes = {
+  badge: PropTypes.node,
+  badgeClass: PropTypes.string,
+  icon: PropTypes.elementType,
+  items: PropTypes.array,
+  label: PropTypes.node,
+  labelClass: PropTypes.string,
+  prefix: PropTypes.string,
+  textClass: PropTypes.string
+}
 
 export default BibleUpdateSummary

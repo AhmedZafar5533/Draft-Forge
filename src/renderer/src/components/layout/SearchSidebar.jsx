@@ -1,14 +1,6 @@
+import PropTypes from 'prop-types'
 import React, { useState, useEffect, useRef, useCallback } from 'react'
-import {
-  Search,
-  FileText,
-  ChevronRight,
-  Loader2,
-  X,
-  PanelRightClose,
-  SearchX,
-  Sparkles
-} from 'lucide-react'
+import { Search, FileText, ChevronRight, Loader2, X, PanelRightClose, SearchX } from 'lucide-react'
 import { useStore } from '../../store/store'
 
 /* ─── Match Snippet ────────────────────────────────────────────── */
@@ -41,6 +33,12 @@ const HighlightedSnippet = React.memo(({ snippet, query }) => {
     </>
   )
 })
+HighlightedSnippet.displayName = 'HighlightedSnippet'
+
+HighlightedSnippet.propTypes = {
+  query: PropTypes.string,
+  snippet: PropTypes.string
+}
 
 /* ─── Single Match Row ─────────────────────────────────────────── */
 const MatchRow = React.memo(({ match, query, index, onClick }) => {
@@ -76,6 +74,14 @@ const MatchRow = React.memo(({ match, query, index, onClick }) => {
     </button>
   )
 })
+MatchRow.displayName = 'MatchRow'
+
+MatchRow.propTypes = {
+  index: PropTypes.number,
+  match: PropTypes.object,
+  onClick: PropTypes.func,
+  query: PropTypes.string
+}
 
 /* ─── File Result Group ────────────────────────────────────────── */
 const FileResult = React.memo(({ result, query, onResultClick }) => {
@@ -171,6 +177,13 @@ const FileResult = React.memo(({ result, query, onResultClick }) => {
     </div>
   )
 })
+FileResult.displayName = 'FileResult'
+
+FileResult.propTypes = {
+  onResultClick: PropTypes.func,
+  query: PropTypes.string,
+  result: PropTypes.object
+}
 
 /* ─── Search Sidebar ───────────────────────────────────────────── */
 const SearchSidebar = () => {

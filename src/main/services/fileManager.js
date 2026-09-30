@@ -1,3 +1,5 @@
+import { resolveWithin } from './projectPaths.js'
+import { writeAtomicFile } from '../../shared/atomicFile.js'
 /**
  * File Manager Service - Handles project and file operations
  * Manages project folders, manifest.json, and file I/O
@@ -9,16 +11,12 @@ import {
   readFileSync,
   writeFileSync,
   unlinkSync,
-  renameSync,
-  readdirSync,
   statSync,
-  rmSync,
   appendFileSync
 } from 'fs'
 import crypto from 'crypto'
 import { jsonToDocx, docxToHtml } from './docxService.js'
 import snapshotManager from './snapshotManager.js'
-import { webContents } from 'electron'
 
 // Helper: Find item by file path
 const findItemByPath = (tree, searchPath) => {
@@ -52,9 +50,10 @@ export const safeWriteFileSync = (targetPath, content, encoding = 'utf-8') => {
   try {
     const dir = dirname(targetPath)
     if (!existsSync(dir)) {
-      mkdirSync(dir, { recursive: true })
+      mkdirSync(dir, {
+        recursive: true
+      })
     }
-
     if (existsSync(targetPath)) {
       try {
         const stats = statSync(targetPath)
@@ -66,20 +65,11 @@ export const safeWriteFileSync = (targetPath, content, encoding = 'utf-8') => {
         console.warn('[FileManager] Failed to create .bak copy:', e.message)
       }
     }
-
-    const tempPath = targetPath + `.tmp_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`
-    writeFileSync(tempPath, content, encoding)
-    renameSync(tempPath, targetPath)
+    writeAtomicFile(targetPath, content, { encoding })
     return true
   } catch (err) {
     console.error(`[FileManager] Atomic write failed for ${targetPath}:`, err)
-    try {
-      writeFileSync(targetPath, content, encoding)
-      return true
-    } catch (fallbackErr) {
-      console.error(`[FileManager] Direct write fallback failed for ${targetPath}:`, fallbackErr)
-      return false
-    }
+    throw err
   }
 }
 
@@ -89,7 +79,6 @@ export const safeWriteFileSync = (targetPath, content, encoding = 'utf-8') => {
  */
 export const safeReadFileSync = (targetPath, encoding = 'utf-8') => {
   const bakPath = targetPath + '.bak'
-
   if (existsSync(targetPath)) {
     try {
       const stats = statSync(targetPath)
@@ -101,10 +90,12 @@ export const safeReadFileSync = (targetPath, encoding = 'utf-8') => {
         return content
       }
     } catch (err) {
-      console.warn(`[FileManager] Primary file ${targetPath} corrupted/empty. Attempting recovery from .bak...`, err.message)
+      console.warn(
+        `[FileManager] Primary file ${targetPath} corrupted/empty. Attempting recovery from .bak...`,
+        err.message
+      )
     }
   }
-
   if (existsSync(bakPath)) {
     try {
       const bakStats = statSync(bakPath)
@@ -116,14 +107,15 @@ export const safeReadFileSync = (targetPath, encoding = 'utf-8') => {
         console.log(`[FileManager] Successfully recovered ${targetPath} from .bak backup!`)
         try {
           writeFileSync(targetPath, bakContent, encoding)
-        } catch (e) {}
+        } catch {
+          /* Optional operation; failure leaves the current state unchanged. */
+        }
         return bakContent
       }
     } catch (bakErr) {
       console.error(`[FileManager] .bak recovery failed for ${targetPath}:`, bakErr.message)
     }
   }
-
   return null
 }
 
@@ -133,9 +125,10 @@ export const safeReadFileSync = (targetPath, encoding = 'utf-8') => {
 const extractImages = (content, projectPath) => {
   const assetsDir = join(projectPath, 'assets')
   if (!existsSync(assetsDir)) {
-    mkdirSync(assetsDir, { recursive: true })
+    mkdirSync(assetsDir, {
+      recursive: true
+    })
   }
-
   const processNode = (node) => {
     if (node.type === 'image' && node.attrs && node.attrs.src) {
       const src = node.attrs.src
@@ -183,7 +176,6 @@ const extractImages = (content, projectPath) => {
         }
       }
     }
-
     if (node.content) {
       node.content.forEach(processNode)
     }
@@ -191,19 +183,17 @@ const extractImages = (content, projectPath) => {
 
   // Deep clone to avoid mutating original if needed (though we usually want to mutate for save)
   const processedContent = JSON.parse(JSON.stringify(content))
-
   if (processedContent.content) {
     processedContent.content.forEach(processNode)
   } else if (Array.isArray(processedContent)) {
     // Handle array input just in case
     processedContent.forEach(processNode)
   }
-
   return processedContent
 }
 
 // Helper: Resolve relative assets paths to absolute file:// URLs for Renderer
-const resolveImagePaths = (content, projectPath) => {
+const resolveImagePaths = (content, _projectPath) => {
   const processNode = (node) => {
     if (node.type === 'image' && node.attrs && node.attrs.src) {
       const src = node.attrs.src
@@ -220,12 +210,10 @@ const resolveImagePaths = (content, projectPath) => {
         node.attrs.src = `media://${encodedPath}`
       }
     }
-
     if (node.content) {
       node.content.forEach(processNode)
     }
   }
-
   const processedContent = JSON.parse(JSON.stringify(content))
   if (processedContent.content) {
     processedContent.content.forEach(processNode)
@@ -246,28 +234,33 @@ const getUniqueFilePath = (dir, baseName, extension) => {
   let fileName = `${baseName}${extension}`
   let filePath = join(dir, fileName)
   let counter = 1
-
   while (existsSync(filePath)) {
     fileName = `${baseName} (${counter})${extension}`
     filePath = join(dir, fileName)
     counter++
   }
-
-  return { fileName, filePath }
+  return {
+    fileName,
+    filePath
+  }
 }
 
 // Default manifest structure - uses project name as root, no default folders
 const createDefaultManifest = (name, projectPath) => ({
+  id: crypto.randomUUID(),
   name,
   version: '1.0',
-  projectPath, // Store project path for reference
+  projectPath,
+  // Store project path for reference
   created: new Date().toISOString(),
   lastModified: new Date().toISOString(),
   tree: {
     root: {
       id: 'root',
-      type: 'project-root', // Special type for project root (non-draggable)
-      name, // Use project name as root folder name (like VS Code)
+      type: 'project-root',
+      // Special type for project root (non-draggable)
+      name,
+      // Use project name as root folder name (like VS Code)
       icon: 'folder-open',
       children: [] // Start with no default folders - clean slate
     }
@@ -285,10 +278,8 @@ export const createProject = (projectPath, name) => {
   try {
     const sanitized = sanitizeFileName(name) || 'Untitled Project'
     const baseDirName = basename(projectPath)
-
     const normBase = baseDirName.toLowerCase().replace(/[-_\s]+/g, '')
     const normName = sanitized.toLowerCase().replace(/[-_\s]+/g, '')
-
     let targetPath = projectPath
     if (normBase !== normName) {
       targetPath = join(projectPath, sanitized)
@@ -296,25 +287,38 @@ export const createProject = (projectPath, name) => {
 
     // Create project directory
     if (!existsSync(targetPath)) {
-      mkdirSync(targetPath, { recursive: true })
+      mkdirSync(targetPath, {
+        recursive: true
+      })
     }
 
     // Create subdirectories for files and notes
     const filesDir = join(targetPath, 'Documents')
     const notesDir = join(targetPath, 'Notes')
-
-    if (!existsSync(filesDir)) mkdirSync(filesDir, { recursive: true })
-    if (!existsSync(notesDir)) mkdirSync(notesDir, { recursive: true })
+    if (!existsSync(filesDir))
+      mkdirSync(filesDir, {
+        recursive: true
+      })
+    if (!existsSync(notesDir))
+      mkdirSync(notesDir, {
+        recursive: true
+      })
 
     // Create manifest.json
     const manifest = createDefaultManifest(name, targetPath)
     const manifestPath = join(targetPath, 'manifest.json')
     safeWriteFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf-8')
-
-    return { success: true, manifest, path: targetPath }
+    return {
+      success: true,
+      manifest,
+      path: targetPath
+    }
   } catch (error) {
     console.error('[FileManager] Create project error:', error)
-    return { success: false, error: error.message }
+    return {
+      success: false,
+      error: error.message
+    }
   }
 }
 
@@ -324,16 +328,21 @@ export const createProject = (projectPath, name) => {
 export const openProject = (projectPath) => {
   try {
     const manifestPath = join(projectPath, 'manifest.json')
-
     if (!existsSync(manifestPath) && !existsSync(manifestPath + '.bak')) {
-      return { success: false, error: 'Invalid project: manifest.json not found' }
+      return {
+        success: false,
+        error: 'Invalid project: manifest.json not found'
+      }
     }
-
     const manifestContent = safeReadFileSync(manifestPath, 'utf-8')
     if (!manifestContent) {
-      return { success: false, error: 'Failed to read manifest.json or backup' }
+      return {
+        success: false,
+        error: 'Failed to read manifest.json or backup'
+      }
     }
     const manifest = JSON.parse(manifestContent)
+    if (!manifest.id) manifest.id = crypto.randomUUID()
 
     // Update project path in manifest (in case folder was moved)
     manifest.projectPath = projectPath
@@ -346,14 +355,12 @@ export const openProject = (projectPath) => {
     }
 
     // HYDRATION STEP: Sync Manifest with Note Files (Source of Truth)
-    let manifestDirty = false
     const notesDir = join(projectPath, 'Notes')
-
     if (existsSync(notesDir)) {
       Object.values(manifest.tree).forEach((item) => {
         if (item.type === 'note' && item.filePath && item.filePath.endsWith('.json')) {
           try {
-            const fullPath = join(projectPath, item.filePath)
+            const fullPath = resolveWithin(projectPath, item.filePath)
             if (existsSync(fullPath)) {
               const content = safeReadFileSync(fullPath, 'utf-8')
               if (content) {
@@ -361,12 +368,15 @@ export const openProject = (projectPath) => {
                   const noteData = JSON.parse(content)
                   if (noteData.priority && noteData.priority !== item.priority) {
                     item.priority = noteData.priority
-                    manifestDirty = true
                   }
-                } catch (e) {}
+                } catch {
+                  /* Optional operation; failure leaves the current state unchanged. */
+                }
               }
             }
-          } catch (e) {}
+          } catch {
+            /* Optional operation; failure leaves the current state unchanged. */
+          }
         }
       })
     }
@@ -376,11 +386,17 @@ export const openProject = (projectPath) => {
 
     // Save valid manifest back to disk if we made corrections
     safeWriteFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf-8')
-
-    return { success: true, manifest, path: projectPath }
+    return {
+      success: true,
+      manifest,
+      path: projectPath
+    }
   } catch (error) {
     console.error('[FileManager] Open project error:', error)
-    return { success: false, error: error.message }
+    return {
+      success: false,
+      error: error.message
+    }
   }
 }
 
@@ -392,10 +408,15 @@ export const saveProject = (projectPath, manifest) => {
     const manifestPath = join(projectPath, 'manifest.json')
     manifest.lastModified = new Date().toISOString()
     safeWriteFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf-8')
-    return { success: true }
+    return {
+      success: true
+    }
   } catch (error) {
     console.error('[FileManager] Save project error:', error)
-    return { success: false, error: error.message }
+    return {
+      success: false,
+      error: error.message
+    }
   }
 }
 
@@ -410,9 +431,11 @@ export const createFile = async (projectPath, manifest, parentId, name) => {
   try {
     const fileId = `file-${generateId()}`
     const sanitizedName = sanitizeFileName(name)
-
     const filesDir = join(projectPath, 'Documents')
-    if (!existsSync(filesDir)) mkdirSync(filesDir, { recursive: true })
+    if (!existsSync(filesDir))
+      mkdirSync(filesDir, {
+        recursive: true
+      })
 
     // Use Human-Readable Name (Immutable from this point on)
     const { fileName, filePath } = getUniqueFilePath(filesDir, sanitizedName, '.docx')
@@ -424,7 +447,11 @@ export const createFile = async (projectPath, manifest, parentId, name) => {
     // Initial Content (Empty Paragraph)
     const initialJson = {
       type: 'doc',
-      content: [{ type: 'paragraph' }]
+      content: [
+        {
+          type: 'paragraph'
+        }
+      ]
     }
 
     // 1. Write Canonical (DOCX)
@@ -438,12 +465,13 @@ export const createFile = async (projectPath, manifest, parentId, name) => {
     const newItem = {
       id: fileId,
       type: 'file',
-      name, // User-facing name
-      filePath: `Documents/${fileName}`, // Point to Canonical
+      name,
+      // User-facing name
+      filePath: `Documents/${fileName}`,
+      // Point to Canonical
       icon: 'file',
       children: []
     }
-
     manifest.tree[fileId] = newItem
 
     // Add to parent
@@ -451,14 +479,20 @@ export const createFile = async (projectPath, manifest, parentId, name) => {
       if (!manifest.tree[parentId].children) manifest.tree[parentId].children = []
       manifest.tree[parentId].children.push(fileId)
     }
-
     saveProject(projectPath, manifest)
 
     // console.log('[FileManager] File created (DOCX):', fileName)
-    return { success: true, item: newItem, id: fileId }
+    return {
+      success: true,
+      item: newItem,
+      id: fileId
+    }
   } catch (error) {
     console.error('[FileManager] Create file error:', error)
-    return { success: false, error: error.message }
+    return {
+      success: false,
+      error: error.message
+    }
   }
 }
 
@@ -469,9 +503,11 @@ export const createNote = (projectPath, manifest, parentId, name, priority = 'lo
   try {
     const noteId = `note-${generateId()}`
     const sanitizedName = sanitizeFileName(name)
-
     const notesDir = join(projectPath, 'Notes')
-    if (!existsSync(notesDir)) mkdirSync(notesDir, { recursive: true })
+    if (!existsSync(notesDir))
+      mkdirSync(notesDir, {
+        recursive: true
+      })
 
     // Human-Readable Name
     const { fileName, filePath } = getUniqueFilePath(notesDir, sanitizedName, '.json')
@@ -497,7 +533,6 @@ export const createNote = (projectPath, manifest, parentId, name, priority = 'lo
       icon: 'sticky-note',
       priority
     }
-
     manifest.tree[noteId] = newItem
 
     // Add to parent's children
@@ -512,10 +547,17 @@ export const createNote = (projectPath, manifest, parentId, name, priority = 'lo
     saveProject(projectPath, manifest)
 
     // console.log('[FileManager] Note created:', fileName)
-    return { success: true, item: newItem, id: noteId }
+    return {
+      success: true,
+      item: newItem,
+      id: noteId
+    }
   } catch (error) {
     console.error('[FileManager] Create note error:', error)
-    return { success: false, error: error.message }
+    return {
+      success: false,
+      error: error.message
+    }
   }
 }
 
@@ -534,7 +576,6 @@ export const createFolder = (projectPath, manifest, parentId, name, icon = 'fold
       icon,
       children: []
     }
-
     manifest.tree[folderId] = newItem
 
     // Add to parent's children
@@ -549,10 +590,17 @@ export const createFolder = (projectPath, manifest, parentId, name, icon = 'fold
     saveProject(projectPath, manifest)
 
     // console.log('[FileManager] Folder created:', name, 'Icon:', icon)
-    return { success: true, item: newItem, id: folderId }
+    return {
+      success: true,
+      item: newItem,
+      id: folderId
+    }
   } catch (error) {
     console.error('[FileManager] Create folder error:', error)
-    return { success: false, error: error.message }
+    return {
+      success: false,
+      error: error.message
+    }
   }
 }
 
@@ -561,37 +609,56 @@ export const createFolder = (projectPath, manifest, parentId, name, icon = 'fold
  */
 export const readFile = async (projectPath, item) => {
   try {
-    if (!item.filePath) return { success: false, error: 'No file path' }
-    const fullPath = join(projectPath, item.filePath)
+    if (!item.filePath)
+      return {
+        success: false,
+        error: 'No file path'
+      }
+    const fullPath = resolveWithin(projectPath, item.filePath)
 
     // 1. Legacy Support (.html or .json)
     if (item.filePath.endsWith('.html') || item.filePath.endsWith('.json')) {
       // Fallback to simpler sync read logic (or inline here)
-      if (!existsSync(fullPath)) return { success: true, content: '' }
+      if (!existsSync(fullPath))
+        return {
+          success: true,
+          content: ''
+        }
       const content = readFileSync(fullPath, 'utf-8')
       if (item.filePath.endsWith('.json')) {
         try {
           const parsed = JSON.parse(content)
           // Handle both 'content' (Notes) and 'body' (Legacy) fields
-          return { success: true, content: parsed.content || parsed.body || '' }
-        } catch (e) {
-          return { success: false, error: 'Invalid JSON' }
+          return {
+            success: true,
+            content: parsed.content || parsed.body || ''
+          }
+        } catch {
+          return {
+            success: false,
+            error: 'Invalid JSON'
+          }
         }
       }
       if (item.filePath.endsWith('.html')) {
         const match = content.match(/<body[^>]*>([\s\S]*?)<\/body>/i)
-        return { success: true, content: match ? match[1].trim() : content }
+        return {
+          success: true,
+          content: match ? match[1].trim() : content
+        }
       }
     }
 
     // 2. DOCX Canonical Logic
     if (item.filePath.endsWith('.docx')) {
       const jsonPath = fullPath.replace('.docx', '.json')
-
       const docxExists = existsSync(fullPath)
       const jsonExists = existsSync(jsonPath)
-
-      if (!docxExists && !jsonExists) return { success: true, content: '' } // New/Empty
+      if (!docxExists && !jsonExists)
+        return {
+          success: true,
+          content: ''
+        } // New/Empty
 
       // Check Cache Freshness
       let useCache = false
@@ -605,7 +672,6 @@ export const readFile = async (projectPath, item) => {
       } else if (jsonExists && !docxExists) {
         useCache = true
       }
-
       if (useCache) {
         // Return Cache (JSON)
         const jsonContent = readFileSync(jsonPath, 'utf-8')
@@ -614,8 +680,11 @@ export const readFile = async (projectPath, item) => {
           const parsed = JSON.parse(jsonContent)
           // Resolve Image Paths for Renderer
           const resolved = resolveImagePaths(parsed, projectPath)
-          return { success: true, content: resolved }
-        } catch (e) {
+          return {
+            success: true,
+            content: resolved
+          }
+        } catch {
           console.warn('Invalid JSON cache, falling back to DOCX')
           useCache = false
         }
@@ -626,19 +695,31 @@ export const readFile = async (projectPath, item) => {
         try {
           const buffer = readFileSync(fullPath)
           const html = await docxToHtml(buffer)
-          return { success: true, content: html } // Tiptap hydrates HTML
+          return {
+            success: true,
+            content: html
+          } // Tiptap hydrates HTML
         } catch (e) {
           console.error('Failed to parse DOCX:', e)
-          return { success: false, error: 'Failed to open DOCX file' }
+          return {
+            success: false,
+            error: 'Failed to open DOCX file'
+          }
         }
       }
     }
 
     // Default catch-all
-    return { success: true, content: '' }
+    return {
+      success: true,
+      content: ''
+    }
   } catch (error) {
     console.error('[FileManager] Read file error:', error)
-    return { success: false, error: error.message }
+    return {
+      success: false,
+      error: error.message
+    }
   }
 }
 
@@ -649,10 +730,12 @@ export const readFile = async (projectPath, item) => {
 export const writeFile = async (projectPath, item, content, options = {}) => {
   try {
     if (!item.filePath) {
-      return { success: false, error: 'Item has no file path' }
+      return {
+        success: false,
+        error: 'Item has no file path'
+      }
     }
-    const fullPath = join(projectPath, item.filePath)
-    const { isRestore } = options
+    const fullPath = resolveWithin(projectPath, item.filePath)
 
     // 1. Legacy/Note (.html/.json)
     if (!item.filePath.endsWith('.docx')) {
@@ -685,17 +768,15 @@ export const writeFile = async (projectPath, item, content, options = {}) => {
               const parsed = JSON.parse(content)
               const extracted = extractImages(parsed, projectPath)
               newContent = JSON.stringify(extracted)
-            } catch (e) {
+            } catch {
               // Not JSON or invalid, keep as is
             }
           }
-
           const newData = {
             ...existingData,
             content: newContent,
             lastModified: new Date().toISOString()
           }
-
           contentToWrite = JSON.stringify(newData, null, 2)
         } catch (e) {
           console.error('[FileManager] Error preparing JSON write:', e)
@@ -710,15 +791,15 @@ export const writeFile = async (projectPath, item, content, options = {}) => {
       else {
         contentToWrite = typeof content === 'string' ? content : JSON.stringify(content)
       }
-
       safeWriteFileSync(fullPath, contentToWrite, 'utf-8')
-      return { success: true }
+      return {
+        success: true
+      }
     }
 
     // 2. DOCX Canonical Logic
     if (item.filePath.endsWith('.docx')) {
       const jsonPath = fullPath.replace('.docx', '.json')
-
       let jsonObject, jsonString
 
       // Handle both Object (new) and String (legacy/serialization) inputs
@@ -728,7 +809,10 @@ export const writeFile = async (projectPath, item, content, options = {}) => {
           jsonString = content
         } catch (e) {
           console.error('Invalid JSON string passed to writeFile:', e)
-          return { success: false, error: 'Invalid content format' }
+          return {
+            success: false,
+            error: 'Invalid content format'
+          }
         }
       } else {
         jsonObject = content
@@ -746,7 +830,6 @@ export const writeFile = async (projectPath, item, content, options = {}) => {
             jsonObject.content.length === 0 ||
             (jsonObject.content.length === 1 &&
               (!jsonObject.content[0].content || jsonObject.content[0].content.length === 0))
-
           if (isIncomingEmpty) {
             try {
               const existingJson = readFileSync(jsonPath, 'utf-8')
@@ -755,20 +838,25 @@ export const writeFile = async (projectPath, item, content, options = {}) => {
                   '[FileManager] Blocked blank auto-save from overwriting existing non-empty file:',
                   jsonPath
                 )
-                return { success: true }
+                return {
+                  success: true
+                }
               }
-            } catch (e) {}
+            } catch {
+              /* Optional operation; failure leaves the current state unchanged. */
+            }
           }
         }
-
         try {
           const processedObject = extractImages(jsonObject, projectPath)
           jsonString = JSON.stringify(processedObject)
-        } catch (e) {
+        } catch {
           // If image processing fails, proceed with original string
         }
         safeWriteFileSync(jsonPath, jsonString, 'utf-8')
-        return { success: true }
+        return {
+          success: true
+        }
       }
 
       // --- SNAPSHOT CHECK REMOVED ---
@@ -813,12 +901,16 @@ export const writeFile = async (projectPath, item, content, options = {}) => {
 
       // Save Cache (JSON) - Write LAST to ensure timestamp is newer
       safeWriteFileSync(jsonPath, jsonString, 'utf-8')
-
-      return { success: true }
+      return {
+        success: true
+      }
     }
   } catch (error) {
     console.error('[FileManager] Write file error:', error)
-    return { success: false, error: error.message }
+    return {
+      success: false,
+      error: error.message
+    }
   }
 }
 
@@ -846,21 +938,17 @@ const extractAssetPaths = (content, assets = new Set()) => {
       }
     }
   }
-
   if (content.content) {
     extractAssetPaths(content.content, assets)
   }
-
   return assets
 }
 
 // Helper: Scan entire project for used assets
 const getAllUsedAssets = (projectPath, manifest, excludeItemId = null) => {
   const usedAssets = new Set()
-
   const visitItem = (itemId) => {
     if (itemId === excludeItemId) return
-
     const item = manifest.tree[itemId]
     if (!item) return
 
@@ -868,13 +956,12 @@ const getAllUsedAssets = (projectPath, manifest, excludeItemId = null) => {
     if (item.filePath && (item.filePath.endsWith('.docx') || item.filePath.endsWith('.json'))) {
       try {
         // For DOCX, we read the JSON cache
-        let targetPath = join(projectPath, item.filePath)
+        let targetPath = resolveWithin(projectPath, item.filePath)
         if (item.filePath.endsWith('.docx')) {
           const jsonPath = targetPath.replace('.docx', '.json')
           if (existsSync(jsonPath)) targetPath = jsonPath
           else return // No cache, maybe strict DOCX parse needed? Skipping for perf
         }
-
         if (existsSync(targetPath)) {
           const content = readFileSync(targetPath, 'utf-8')
           const json = JSON.parse(content)
@@ -882,11 +969,10 @@ const getAllUsedAssets = (projectPath, manifest, excludeItemId = null) => {
           const docContent = json.content || json // handle different structures
           extractAssetPaths(docContent, usedAssets)
         }
-      } catch (e) {
+      } catch {
         // Ignore read errors
       }
     }
-
     if (item.children) {
       item.children.forEach(visitItem)
     }
@@ -896,7 +982,6 @@ const getAllUsedAssets = (projectPath, manifest, excludeItemId = null) => {
   if (manifest && manifest.tree && manifest.tree.root) {
     manifest.tree.root.children.forEach(visitItem)
   }
-
   return usedAssets
 }
 
@@ -907,32 +992,34 @@ export const deleteItem = (projectPath, manifest, itemId) => {
   try {
     const item = manifest.tree[itemId]
     if (!item) {
-      return { success: false, error: 'Item not found' }
+      return {
+        success: false,
+        error: 'Item not found'
+      }
     }
 
     // --- ASSET CLEANUP LOGIC START ---
     // Before deleting, find out what assets ONLY this file uses
     let assetsToDelete = new Set()
-
     if (item.type === 'file' || item.type === 'note') {
       try {
         // 1. Find assets in THIS file
         const myAssets = new Set()
-        let targetPath = join(projectPath, item.filePath)
+        let targetPath = resolveWithin(projectPath, item.filePath)
 
         // Prefer JSON cache for docx
         if (item.filePath.endsWith('.docx')) {
           const jsonPath = targetPath.replace('.docx', '.json')
           if (existsSync(jsonPath)) targetPath = jsonPath
         }
-
         if (existsSync(targetPath)) {
           const content = readFileSync(targetPath, 'utf-8')
           let json
           try {
             json = JSON.parse(content)
-          } catch (e) {}
-
+          } catch {
+            /* Optional operation; failure leaves the current state unchanged. */
+          }
           if (json) {
             // Extract
             extractAssetPaths(json.content || json, myAssets)
@@ -959,7 +1046,7 @@ export const deleteItem = (projectPath, manifest, itemId) => {
 
     // Delete actual file if exists
     if (item.filePath) {
-      const fullPath = join(projectPath, item.filePath)
+      const fullPath = resolveWithin(projectPath, item.filePath)
 
       // 1. Delete Main File
       if (existsSync(fullPath)) {
@@ -969,7 +1056,6 @@ export const deleteItem = (projectPath, manifest, itemId) => {
           console.error('[FileManager] Failed to delete main file:', e)
         }
       }
-
       const ext = path.extname(fullPath).toLowerCase()
 
       // 2. Delete JSON Cache (for DOCX)
@@ -1029,10 +1115,15 @@ export const deleteItem = (projectPath, manifest, itemId) => {
     saveProject(projectPath, manifest)
 
     // console.log('[FileManager] Item deleted:', itemId)
-    return { success: true }
+    return {
+      success: true
+    }
   } catch (error) {
     console.error('[FileManager] Delete item error:', error)
-    return { success: false, error: error.message }
+    return {
+      success: false,
+      error: error.message
+    }
   }
 }
 
@@ -1043,21 +1134,27 @@ export const renameItem = (projectPath, manifest, itemId, newName) => {
   try {
     const item = manifest.tree[itemId]
     if (!item) {
-      return { success: false, error: 'Item not found' }
+      return {
+        success: false,
+        error: 'Item not found'
+      }
     }
-
-    const oldName = item.name
-    // ONLY update metadata name. Never touch disk files.
+    item.name // ONLY update metadata name. Never touch disk files.
     item.name = newName
 
     // Save manifest
     saveProject(projectPath, manifest)
 
     // console.log('[FileManager] Item renamed (Metadata only):', oldName, '->', newName)
-    return { success: true }
+    return {
+      success: true
+    }
   } catch (error) {
     console.error('[FileManager] Rename item error:', error)
-    return { success: false, error: error.message }
+    return {
+      success: false,
+      error: error.message
+    }
   }
 }
 
@@ -1068,9 +1165,11 @@ export const moveItem = (projectPath, manifest, itemId, newParentId, newIndex) =
   try {
     const item = manifest.tree[itemId]
     const newParent = manifest.tree[newParentId]
-
     if (!item || !newParent) {
-      return { success: false, error: 'Item or parent not found' }
+      return {
+        success: false,
+        error: 'Item or parent not found'
+      }
     }
 
     // Remove from old parent
@@ -1084,7 +1183,6 @@ export const moveItem = (projectPath, manifest, itemId, newParentId, newIndex) =
     if (!newParent.children) {
       newParent.children = []
     }
-
     if (typeof newIndex === 'number' && newIndex >= 0) {
       newParent.children.splice(newIndex, 0, itemId)
     } else {
@@ -1095,10 +1193,15 @@ export const moveItem = (projectPath, manifest, itemId, newParentId, newIndex) =
     saveProject(projectPath, manifest)
 
     // console.log('[FileManager] Item moved:', itemId, '->', newParentId)
-    return { success: true }
+    return {
+      success: true
+    }
   } catch (error) {
     console.error('[FileManager] Move item error:', error)
-    return { success: false, error: error.message }
+    return {
+      success: false,
+      error: error.message
+    }
   }
 }
 
@@ -1120,16 +1223,20 @@ export const updateItemPriority = (projectPath, manifest, itemId, priority) => {
     // The 'manifest' argument passed in might be stale if multiple operations happened quickly
     const manifestPath = join(projectPath, 'manifest.json')
     if (!existsSync(manifestPath)) {
-      return { success: false, error: 'Manifest not found on disk' }
+      return {
+        success: false,
+        error: 'Manifest not found on disk'
+      }
     }
-
     const diskManifestContent = readFileSync(manifestPath, 'utf-8')
     const diskManifest = JSON.parse(diskManifestContent)
-
     const item = diskManifest.tree[itemId]
     if (!item) {
       console.error('[FileManager] Item not found in disk manifest:', itemId)
-      return { success: false, error: 'Item not found' }
+      return {
+        success: false,
+        error: 'Item not found'
+      }
     }
 
     // console.log(`[FileManager] updating priority for ${itemId} from ${item.priority} to ${priority}`)
@@ -1151,7 +1258,6 @@ export const updateItemPriority = (projectPath, manifest, itemId, priority) => {
       const savedManifestContent = readFileSync(manifestPath, 'utf-8')
       const savedManifest = JSON.parse(savedManifestContent)
       const savedItem = savedManifest.tree[itemId]
-
       if (savedItem?.priority !== priority) {
         console.error('[FileManager] CRITICAL: Persistence FAILED. Disk validation failed.')
       } else {
@@ -1160,7 +1266,7 @@ export const updateItemPriority = (projectPath, manifest, itemId, priority) => {
 
       // Sync to Note JSON file if applicable
       if (item.type === 'note' && item.filePath && item.filePath.endsWith('.json')) {
-        const notePath = join(projectPath, item.filePath)
+        const notePath = resolveWithin(projectPath, item.filePath)
         if (existsSync(notePath)) {
           try {
             const content = readFileSync(notePath, 'utf-8')
@@ -1181,11 +1287,15 @@ export const updateItemPriority = (projectPath, manifest, itemId, priority) => {
     } catch (e) {
       console.error('[FileManager] Verification failed:', e)
     }
-
-    return { success: true }
+    return {
+      success: true
+    }
   } catch (error) {
     console.error('[FileManager] Update priority error:', error)
-    return { success: false, error: error.message }
+    return {
+      success: false,
+      error: error.message
+    }
   }
 }
 
@@ -1197,7 +1307,6 @@ export const handleExternalChange = (projectPath, manifest, eventType, absoluteF
     const relativePath = path.relative(projectPath, absoluteFilePath).replace(/\\/g, '/') // Force forward slashes for manifest consistency
 
     console.log('[FileManager] External change:', eventType, relativePath)
-
     if (eventType === 'unlink') {
       // Find item
       const item = findItemByPath(manifest.tree, relativePath)
@@ -1205,28 +1314,41 @@ export const handleExternalChange = (projectPath, manifest, eventType, absoluteF
         // Delete from tree (skip file deletion since it's already gone)
         // We use a modified delete logic: remove from parent, remove from tree.
         deleteItem(projectPath, manifest, item.id)
-        return { success: true }
+        return {
+          success: true
+        }
       }
     } else if (eventType === 'add') {
       const fileName = path.basename(absoluteFilePath)
-      if (fileName.startsWith('~$')) return { success: true, noop: true }
+      if (fileName.startsWith('~$'))
+        return {
+          success: true,
+          noop: true
+        }
 
       // Check for duplicates more aggressively (ignore extension for existence check?)
       // Specific fix for Notes: App uses .json, Watcher sees .txt
       // If we see .txt, check if .json version exists in tree
       const ext = path.extname(absoluteFilePath).toLowerCase()
-
       if (ext === '.txt') {
         const jsonPath = relativePath.replace(/\.txt$/, '.json')
         const existing = findItemByPath(manifest.tree, jsonPath)
         console.log(
           `[FileManager] Checking for duplicate note: ${jsonPath} -> Found: ${!!existing}`
         )
-        if (existing) return { success: true, noop: true }
+        if (existing)
+          return {
+            success: true,
+            noop: true
+          }
       }
 
       // Standard check
-      if (findItemByPath(manifest.tree, relativePath)) return { success: true, noop: true }
+      if (findItemByPath(manifest.tree, relativePath))
+        return {
+          success: true,
+          noop: true
+        }
 
       // Determine type
       let type = 'file'
@@ -1239,7 +1361,6 @@ export const handleExternalChange = (projectPath, manifest, eventType, absoluteF
       // Create Item
       const name = path.basename(absoluteFilePath, ext)
       const id = `${type}-${generateId()}`
-
       const newItem = {
         id,
         type,
@@ -1248,24 +1369,29 @@ export const handleExternalChange = (projectPath, manifest, eventType, absoluteF
         icon,
         children: []
       }
-
       if (type === 'note') newItem.priority = 'low'
-
       manifest.tree[id] = newItem
 
       // Add to root
       if (manifest.tree.root) {
         manifest.tree.root.children.push(id)
       }
-
       saveProject(projectPath, manifest)
-      return { success: true, item: newItem }
+      return {
+        success: true,
+        item: newItem
+      }
     }
-
-    return { success: true, noop: true }
+    return {
+      success: true,
+      noop: true
+    }
   } catch (error) {
     console.error('[FileManager] Handle external change error:', error)
-    return { success: false, error: error.message }
+    return {
+      success: false,
+      error: error.message
+    }
   }
 }
 
@@ -1273,10 +1399,8 @@ export const handleExternalChange = (projectPath, manifest, eventType, absoluteF
 const extractTextFromTiptap = (node) => {
   if (!node) return ''
   if (typeof node === 'string') return node
-
   let text = ''
   if (node.text) text += node.text
-
   if (node.content && Array.isArray(node.content)) {
     node.content.forEach((child) => {
       text += ' ' + extractTextFromTiptap(child)
@@ -1292,37 +1416,37 @@ export const getFileStats = async (projectPath, manifest, fileIds) => {
   console.log('[FileManager] getFileStats called')
   console.log('[FileManager] projectPath:', projectPath)
   console.log('[FileManager] fileIds:', fileIds)
-
   if (!fileIds || !Array.isArray(fileIds) || !manifest?.tree) {
     console.log('[FileManager] Invalid input to getFileStats')
     return []
   }
-
   const stats = []
-
   for (const id of fileIds) {
     try {
       const item = manifest.tree[id]
       console.log('[FileManager] Processing item:', id, item)
-
       if (!item) {
         console.log('[FileManager] Item not found in manifest tree for id:', id)
-        stats.push({ id, wordCount: 0 })
+        stats.push({
+          id,
+          wordCount: 0
+        })
         continue
       }
 
       // Check if it has filePath
       if (!item.filePath) {
         console.log('[FileManager] No filePath for item:', id, 'type:', item.type)
-        stats.push({ id, wordCount: 0 })
+        stats.push({
+          id,
+          wordCount: 0
+        })
         continue
       }
-
-      const fullPath = join(projectPath, item.filePath)
+      const fullPath = resolveWithin(projectPath, item.filePath)
       console.log('[FileManager] fullPath:', fullPath)
       console.log('[FileManager] filePath ends with .docx?', item.filePath.endsWith('.docx'))
       console.log('[FileManager] filePath ends with .json?', item.filePath.endsWith('.json'))
-
       let content = ''
 
       // Try JSON cache first for DOCX files
@@ -1330,7 +1454,6 @@ export const getFileStats = async (projectPath, manifest, fileIds) => {
         const jsonPath = fullPath.replace('.docx', '.json')
         console.log('[FileManager] Looking for JSON cache at:', jsonPath)
         console.log('[FileManager] JSON exists?', existsSync(jsonPath))
-
         if (existsSync(jsonPath)) {
           try {
             const jsonContent = readFileSync(jsonPath, 'utf-8')
@@ -1345,7 +1468,6 @@ export const getFileStats = async (projectPath, manifest, fileIds) => {
         // Notes or direct JSON files
         console.log('[FileManager] JSON file, checking existence at:', fullPath)
         console.log('[FileManager] JSON exists?', existsSync(fullPath))
-
         if (existsSync(fullPath)) {
           try {
             const jsonContent = readFileSync(fullPath, 'utf-8')
@@ -1368,23 +1490,26 @@ export const getFileStats = async (projectPath, manifest, fileIds) => {
       } else {
         console.log('[FileManager] Unknown file extension for:', item.filePath)
       }
-
       const wordCount = content
         .trim()
         .split(/\s+/)
         .filter((w) => w.length > 0).length
       console.log('[FileManager] Word count for', id, ':', wordCount)
-      stats.push({ id, wordCount })
+      stats.push({
+        id,
+        wordCount
+      })
     } catch (e) {
       console.warn(`[FileManager] Error for ${id}:`, e?.message || e)
-      stats.push({ id, wordCount: 0 })
+      stats.push({
+        id,
+        wordCount: 0
+      })
     }
   }
-
   console.log('[FileManager] Returning stats:', stats)
   return stats
 }
-
 export default {
   createProject,
   openProject,

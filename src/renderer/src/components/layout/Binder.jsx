@@ -1,8 +1,8 @@
+import PropTypes from 'prop-types'
 import React, { useState, useCallback, useRef, useMemo, useEffect } from 'react'
 import {
   Users,
   MapPin,
-  ChevronDown,
   ChevronRight,
   PanelLeftClose,
   PanelLeft,
@@ -12,13 +12,10 @@ import {
   Lightbulb,
   Box,
   Trash,
-  Plus,
   FolderPlus,
   FilePlus,
   StickyNote,
   FolderOpen,
-  FolderInput,
-  NotebookPen,
   Check,
   CloudOff,
   RefreshCw,
@@ -39,7 +36,7 @@ import {
 import { useShallow } from 'zustand/react/shallow'
 
 import { useStore } from '../../store/store'
-import CreateItemModal from '../ui/CreateItemModal'
+
 import FileContextMenu from '../ui/FileContextMenu'
 import Tooltip from '../ui/Tooltip'
 
@@ -151,6 +148,12 @@ const CreationInput = ({ type, onSubmit, onCancel, initialValue = '' }) => {
     </div>
   )
 }
+CreationInput.propTypes = {
+  initialValue: PropTypes.oneOfType([PropTypes.string, PropTypes.number, PropTypes.object]),
+  onCancel: PropTypes.func,
+  onSubmit: PropTypes.func,
+  type: PropTypes.string
+}
 
 /* ─── Hover action button ──────────────────────────────────────── */
 const ActionButton = ({
@@ -178,6 +181,14 @@ const ActionButton = ({
     </button>
   </Tooltip>
 )
+ActionButton.propTypes = {
+  colorClass: PropTypes.string,
+  icon: PropTypes.elementType,
+  onClick: PropTypes.func,
+  onMouseDown: PropTypes.func,
+  size: PropTypes.number,
+  tooltip: PropTypes.string
+}
 
 /* ─── File Item (presentation only) ────────────────────────────── */
 const FileItemContent = React.memo(
@@ -200,8 +211,12 @@ const FileItemContent = React.memo(
     const isFolder = item.type === 'folder'
     const canHaveChildren = !isNote
 
-    const wordCount = useStore(useCallback((state) => state.fileWordCounts?.[item.id] || 0, [item.id]))
-    const sessionWords = useStore(useCallback((state) => state.fileSessionWords?.[item.id] || 0, [item.id]))
+    const wordCount = useStore(
+      useCallback((state) => state.fileWordCounts?.[item.id] || 0, [item.id])
+    )
+    const sessionWords = useStore(
+      useCallback((state) => state.fileSessionWords?.[item.id] || 0, [item.id])
+    )
 
     const handleToggleClick = (e) => {
       e.stopPropagation()
@@ -240,9 +255,10 @@ const FileItemContent = React.memo(
           cursor-pointer text-[13px]
           transition-all duration-150 ease-out
           rounded-md group/item select-none
-          ${isSelected
-            ? 'bg-blue-50/80 dark:bg-blue-900/20 font-medium'
-            : 'hover:bg-stone-50 dark:hover:bg-stone-800/40'
+          ${
+            isSelected
+              ? 'bg-blue-50/80 dark:bg-blue-900/20 font-medium'
+              : 'hover:bg-stone-50 dark:hover:bg-stone-800/40'
           }
           ${className || ''}
         `}
@@ -392,6 +408,21 @@ const FileItemContent = React.memo(
     )
   }
 )
+FileItemContent.displayName = 'FileItemContent'
+
+FileItemContent.propTypes = {
+  className: PropTypes.string,
+  hasChildren: PropTypes.bool,
+  isOpen: PropTypes.bool,
+  isSelected: PropTypes.bool,
+  item: PropTypes.object,
+  onAddFile: PropTypes.func,
+  onAddFolder: PropTypes.func,
+  onAddNote: PropTypes.func,
+  onClick: PropTypes.func,
+  onToggle: PropTypes.func,
+  style: PropTypes.object
+}
 
 /* ─── Connected Binder Item ────────────────────────────────────── */
 const ConnectedBinderItem = ({
@@ -428,18 +459,18 @@ const ConnectedBinderItem = ({
 
   const selectedItemId = useStore((state) => state.selectedItemId)
 
-  if (!item) return null
-
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: id,
-    data: { type: item.type, item }
+    data: { type: item?.type, item }
   })
 
   const { setNodeRef: setDropRef, isOver } = useDroppable({
     id: id,
-    data: { type: item.type, item },
-    disabled: item.type === 'note'
+    data: { type: item?.type, item },
+    disabled: item?.type === 'note'
   })
+
+  if (!item) return null
 
   const isSelected = selectedItemId === id
   const isOpen = openFolders[id]
@@ -530,6 +561,22 @@ const ConnectedBinderItem = ({
     </div>
   )
 }
+ConnectedBinderItem.propTypes = {
+  addItem: PropTypes.func,
+  cancelCreation: PropTypes.func,
+  creationState: PropTypes.object,
+  handleContextMenu: PropTypes.func,
+  handleCreateClick: PropTypes.func,
+  handleSelect: PropTypes.func,
+  handleToggle: PropTypes.func,
+  id: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
+  level: PropTypes.number,
+  moveItem: PropTypes.func,
+  openFolders: PropTypes.object,
+  renameItem: PropTypes.func,
+  renamingId: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
+  setRenamingId: PropTypes.func
+}
 
 /* ─── Project Root Section ─────────────────────────────────────── */
 const ConnectedProjectRoot = ({
@@ -550,12 +597,12 @@ const ConnectedProjectRoot = ({
     })
   )
 
-  if (!item) return null
-
   const { setNodeRef, isOver } = useDroppable({
     id: id,
-    data: { type: item.type, item }
+    data: { type: item?.type, item }
   })
+
+  if (!item) return null
 
   const isOpen = openFolders[id] ?? true
   const Icon = ICON_MAP[item.icon] || FolderOpen
@@ -571,9 +618,10 @@ const ConnectedProjectRoot = ({
           cursor-pointer rounded-md
           transition-all duration-150
           group/root
-          ${isOver
-            ? 'bg-blue-50 dark:bg-blue-900/30 ring-1 ring-inset ring-blue-400/40'
-            : 'hover:bg-stone-50 dark:hover:bg-stone-800/40'
+          ${
+            isOver
+              ? 'bg-blue-50 dark:bg-blue-900/30 ring-1 ring-inset ring-blue-400/40'
+              : 'hover:bg-stone-50 dark:hover:bg-stone-800/40'
           }
         `}
       >
@@ -671,6 +719,15 @@ const ConnectedProjectRoot = ({
     </div>
   )
 }
+ConnectedProjectRoot.propTypes = {
+  addItem: PropTypes.func,
+  cancelCreation: PropTypes.func,
+  creationState: PropTypes.object,
+  handleCreateClick: PropTypes.func,
+  handleToggle: PropTypes.func,
+  id: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
+  openFolders: PropTypes.object
+}
 
 /* ─── Drag Preview ─────────────────────────────────────────────── */
 const DragPreview = ({ id }) => {
@@ -734,6 +791,9 @@ const DragPreview = ({ id }) => {
     </div>
   )
 }
+DragPreview.propTypes = {
+  id: PropTypes.oneOfType([PropTypes.string, PropTypes.number])
+}
 
 /* ─── Binder Footer ────────────────────────────────────────────── */
 const BinderFooter = React.memo(() => {
@@ -750,8 +810,8 @@ const BinderFooter = React.memo(() => {
   const isSelectedFile = selectedItem?.type === 'file'
   const targetFileId = isSelectedFile ? selectedItemId : activeTabId
   const targetFile = items[targetFileId]
-  const displayWords = targetFileId ? (fileWordCounts[targetFileId] || 0) : 0
-  const displaySessionWords = targetFileId ? (fileSessionWords[targetFileId] || 0) : 0
+  const displayWords = targetFileId ? fileWordCounts[targetFileId] || 0 : 0
+  const displaySessionWords = targetFileId ? fileSessionWords[targetFileId] || 0 : 0
 
   const [isOnline, setIsOnline] = useState(navigator.onLine)
 
@@ -857,6 +917,7 @@ const BinderFooter = React.memo(() => {
     </div>
   )
 })
+BinderFooter.displayName = 'BinderFooter'
 
 /* ─── Binder Sidebar ───────────────────────────────────────────── */
 const Binder = () => {
@@ -1209,9 +1270,10 @@ const Binder = () => {
             <div
               className={`
                 w-[3px] h-8 rounded-full transition-all duration-200
-                ${isResizing
-                  ? 'bg-blue-500/60 scale-y-100'
-                  : 'bg-transparent group-hover/resize:bg-blue-400/40 scale-y-75 group-hover/resize:scale-y-100'
+                ${
+                  isResizing
+                    ? 'bg-blue-500/60 scale-y-100'
+                    : 'bg-transparent group-hover/resize:bg-blue-400/40 scale-y-75 group-hover/resize:scale-y-100'
                 }
               `}
             />

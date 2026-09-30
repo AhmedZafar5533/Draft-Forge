@@ -621,7 +621,7 @@ class ContextAnalyzer {
   _findCapitalizedWords() {
     const caps = new Map()
     const regex =
-      /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ'''`\-]*[a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]?)\b/g
+      /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ'''`-]*[a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]?)\b/g
 
     let match
     while ((match = regex.exec(this.text)) !== null) {
@@ -737,8 +737,8 @@ function normalizeName(raw) {
   return String(raw)
     .replace(/[""]/g, '"')
     .replace(/['']/g, "'")
-    .replace(/^[\s("'""''—–\-]+/, '')
-    .replace(/[\s)"""''.,!?;:—–\-]+$/, '')
+    .replace(/^[\s("'""''—–-]+/, '')
+    .replace(/[\s)"""''.,!?;:—–-]+$/, '')
     .replace(/['']s$/i, '')
     .trim()
 }
@@ -869,7 +869,7 @@ class ExtractedName {
   }
 
   get normalizedKey() {
-    return (this.firstName || this.fullName).toLowerCase().replace(/['''`\-]/g, '')
+    return (this.firstName || this.fullName).toLowerCase().replace(/['''`-]/g, '')
   }
 
   matches(other, threshold = CONFIG.similarityThreshold) {
@@ -934,7 +934,7 @@ function extractTitledNames(text, analyzer = null) {
   analyzer = analyzer || getOrCreateAnalyzer(text)
 
   const regex =
-    /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+)(?:\s+([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ'''`\-]*)){1,4}/g
+    /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ]+)(?:\s+([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ'''`-]*)){1,4}/g
 
   let match
   while ((match = regex.exec(text)) !== null) {
@@ -980,14 +980,14 @@ function extractMultiWordNames(text, analyzer = null) {
   analyzer = analyzer || getOrCreateAnalyzer(text)
 
   const twoWordRegex =
-    /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ'''`\-]+)\s+([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ'''`\-]+)\b/g
+    /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ'''`-]+)\s+([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ'''`-]+)\b/g
 
   let match
   while ((match = twoWordRegex.exec(text)) !== null) {
     const [, first, second] = match
 
     // Priority 2: reject punctuation-contaminated tokens
-    if (/[?!",;:()\[\]]/.test(first) || /[?!",;:()\[\]]/.test(second)) continue
+    if (/[?!",;:()[\]]/.test(first) || /[?!",;:()[\]]/.test(second)) continue
 
     if (isTitle(first)) continue
     if (isFalsePositive(first)) continue
@@ -1226,7 +1226,7 @@ function extractContextualNames(text, analyzer = null) {
   // Priority 2: Speech attribution using compromise POS fallback
   // Pattern 1: "quote" Name verb
   const postQuoteRegex =
-    /["'""][^""'"]{1,200}["'""]\s*,?\s*([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ'''`\-]+)/g
+    /["'""][^""'"]{1,200}["'""]\s*,?\s*([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ'''`-]+)/g
   let m
   while ((m = postQuoteRegex.exec(text)) !== null) {
     const name = m[1]
@@ -1255,7 +1255,7 @@ function extractContextualNames(text, analyzer = null) {
 
   // Pattern 2: Name verb "quote"
   const preQuoteRegex =
-    /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ'''`\-]+)\s+(\w+)\s*,?\s*["'""][^""'"]{1,200}["'""]/g
+    /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ'''`-]+)\s+(\w+)\s*,?\s*["'""][^""'"]{1,200}["'""]/g
   while ((m = preQuoteRegex.exec(text)) !== null) {
     const name = m[1]
     const verb = m[2]
@@ -1319,7 +1319,7 @@ function extractContextualNames(text, analyzer = null) {
 
   // Possessive patterns
   const possessiveRegex =
-    /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ'''`\-]+)['''`]s\s+(?!said|asked)/g
+    /\b([A-ZÀÁÂÄÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÖÕØÙÚÛÜÝŸ][a-zàáâäãåæçèéêëìíîïñòóôöõøùúûüýÿ'''`-]+)['''`]s\s+(?!said|asked)/g
 
   let match
   while ((match = possessiveRegex.exec(text)) !== null) {

@@ -1,3 +1,4 @@
+import { flushPendingSaves } from '../utils/pendingSaves'
 /**
  * Project Store - Manages project state and IPC communication
  */
@@ -67,6 +68,7 @@ export const useProjectStore = create(
           }
 
           // Create project
+          await flushPendingSaves()
           const result = await window.api.project.create(folderPath, name)
 
           if (result.success) {
@@ -110,6 +112,7 @@ export const useProjectStore = create(
         try {
           set({ isLoading: true, error: null })
 
+          await flushPendingSaves()
           const result = await window.api.project.open(path)
 
           if (result.success) {
@@ -178,6 +181,7 @@ export const useProjectStore = create(
       closeProject: async () => {
         try {
           if (isElectron()) {
+            await flushPendingSaves()
             await window.api.project.close()
           }
           useStore.getState().clearItems()

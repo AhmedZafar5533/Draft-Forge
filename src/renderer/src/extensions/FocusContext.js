@@ -13,14 +13,13 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view'
  */
 export const FocusContext = Extension.create({
   name: 'focusContext',
-
   addProseMirrorPlugins() {
     return [
       new Plugin({
         key: new PluginKey('focusContext'),
         props: {
           decorations: ({ doc, selection }) => {
-            const { isEmpty, $head } = selection
+            const { $head } = selection
 
             // Only active if we have a cursor
             // (We apply classes always, CSS controls visibility via .focus-mode-editor parent)
@@ -42,18 +41,9 @@ export const FocusContext = Extension.create({
                 break
               }
             }
-
             if (currentBlockPos === -1) return DecorationSet.empty
 
             // Helper to add decoration to a node at pos
-            const addDeco = (pos, node) => {
-              if (!node) return
-              decorations.push(
-                Decoration.node(pos, pos + node.nodeSize, {
-                  class: 'focus-visible'
-                })
-              )
-            }
 
             // 2. Decorate Current Block
             const currentNode = doc.nodeAt(currentBlockPos)
@@ -80,27 +70,22 @@ export const FocusContext = Extension.create({
               // Start position of current node is currentBlockPos.
               // Previous node ends at currentBlockPos.
               let currentPosTracker = currentBlockPos
-
               while (found < 2 && currentIndex >= 0) {
                 const prevNode = parent.child(currentIndex)
                 if (!prevNode) break
-
                 const prevNodeStart = currentPosTracker - prevNode.nodeSize
-
                 decorations.push(
                   Decoration.node(prevNodeStart, prevNodeStart + prevNode.nodeSize, {
                     class: 'focus-visible'
                   })
                 )
-
                 currentPosTracker = prevNodeStart
                 currentIndex--
                 found++
               }
-            } catch (e) {
+            } catch {
               // Ignore resolve errors in edge cases
             }
-
             return DecorationSet.create(doc, decorations)
           }
         }
@@ -108,5 +93,4 @@ export const FocusContext = Extension.create({
     ]
   }
 })
-
 export default FocusContext

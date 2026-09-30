@@ -1,9 +1,10 @@
-import React, { useEffect, useState, useRef } from 'react'
-import { Search, ArrowUp, ArrowDown, X } from 'lucide-react'
+import PropTypes from 'prop-types'
+import { useEffect, useState, useRef, useCallback } from 'react'
+import { ArrowUp, ArrowDown, X } from 'lucide-react'
 import { useStore } from '../../store/store'
 
 const SearchWidget = ({ editor, style }) => {
-  const [searchTerm, setSearchTerm] = useState('')
+  const [searchTerm, setSearchTerm] = useState(editor?.storage.search?.searchTerm || '')
   const [isMounted, setIsMounted] = useState(false) // Controls mounting
   const [isVisible, setIsVisible] = useState(false) // Controls opacity/transform
   const [matchCount, setMatchCount] = useState({ current: 0, total: 0 })
@@ -12,19 +13,18 @@ const SearchWidget = ({ editor, style }) => {
   const activeSnapshot = useStore((state) => state.activeSnapshot)
   const shouldClearOnClose = useRef(true)
   const wasOpenBeforeSnapshot = useRef(false)
-
-  // Initialize searchTerm from editor storage if exists
-  useEffect(() => {
-    if (editor && editor.storage.search?.searchTerm) {
-      setSearchTerm(editor.storage.search.searchTerm)
-    }
-  }, [editor, isMounted])
+  const [previousEditor, setPreviousEditor] = useState(editor)
+  if (previousEditor !== editor) {
+    setPreviousEditor(editor)
+    setSearchTerm(editor?.storage.search?.searchTerm || '')
+  }
 
   const [replaceTerm, setReplaceTerm] = useState('')
   const [isReplaceVisible, setIsReplaceVisible] = useState(false)
 
   // Handle Open/Close Logic
-  const openSearch = () => {
+  const openSearch = useCallback(() => {
+    if (!isMounted) setSearchTerm(editor?.storage.search?.searchTerm || '')
     setIsMounted(true)
     shouldClearOnClose.current = true
     // Small delay to allow mount before transitioning in
@@ -33,28 +33,29 @@ const SearchWidget = ({ editor, style }) => {
       // Focus after animation starts
       setTimeout(() => inputRef.current?.focus(), 100)
     })
-  }
+  }, [editor, isMounted])
 
-  const closeSearch = (suspended = false) => {
+  const closeSearch = useCallback((suspended = false) => {
     shouldClearOnClose.current = !suspended
     setIsVisible(false) // Trigger exit animation
     setIsReplaceVisible(false)
-  }
+  }, [])
 
-  // Handle Snapshot View Toggle
+  // Suspend search during an external snapshot view without discarding its query.
   useEffect(() => {
-    if (activeSnapshot) {
-      if (isVisible) {
-        wasOpenBeforeSnapshot.current = true
-        closeSearch(true) // Suspend
-      }
-    } else {
-      if (wasOpenBeforeSnapshot.current) {
+    const frame = requestAnimationFrame(() => {
+      if (activeSnapshot) {
+        if (isVisible) {
+          wasOpenBeforeSnapshot.current = true
+          closeSearch(true)
+        }
+      } else if (wasOpenBeforeSnapshot.current) {
         openSearch()
         wasOpenBeforeSnapshot.current = false
       }
-    }
-  }, [activeSnapshot])
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [activeSnapshot, isVisible, openSearch, closeSearch])
 
   // Handle Transition End
   const onTransitionEnd = () => {
@@ -110,7 +111,7 @@ const SearchWidget = ({ editor, style }) => {
 
     window.addEventListener('keydown', handleKeyDown, true)
     return () => window.removeEventListener('keydown', handleKeyDown, true)
-  }, [isVisible, isReplaceVisible, editor]) // Add dependencies
+  }, [isVisible, isReplaceVisible, editor, openSearch, closeSearch]) // Add dependencies
 
   // Sync with Editor Storage
   useEffect(() => {
@@ -302,6 +303,10 @@ const SearchWidget = ({ editor, style }) => {
       )}
     </div>
   )
+}
+SearchWidget.propTypes = {
+  editor: PropTypes.object,
+  style: PropTypes.object
 }
 
 export default SearchWidget

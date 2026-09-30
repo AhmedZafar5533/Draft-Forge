@@ -1,18 +1,7 @@
 'use strict'
-
-/**
- * bibleStore.js
- * Server-side JSON file store for project story bibles and change logs.
- * Bible is keyed by a hash of the project_id (project path).
- * No external dependencies — uses only Node built-ins.
- */
-
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
-
-const DATA_DIR = path.join(__dirname, '..', '..', 'data', 'bibles')
-const CHANGELOG_DIR = path.join(__dirname, '..', '..', 'data', 'changelogs')
 
 const EMPTY_BIBLE = {
   metadata: {
@@ -43,252 +32,238 @@ const EMPTY_BIBLE = {
   }
 }
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
-
-function ensureDir(dir) {
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
+const { fail, assertSafeJson, assertIdentifier } = require('./validation')
+const scalarFields = {
+  metadata: ['title', 'genre', 'tone', 'pov_style', 'narrative_tense', 'target_audience'],
+  world: ['setting'],
+  plot: ['premise'],
+  style_guide: ['author_notes']
 }
-
-/**
- * Derive a short, filesystem-safe key from the project path.
- * We take the last segment of the path + a short hash to avoid collisions.
- */
-function getProjectKey(projectId) {
-  if (!projectId) return 'default'
-  const hash = crypto.createHash('sha256').update(String(projectId)).digest('hex').slice(0, 12)
-  return hash
+const arrayFields = {
+  metadata: ['themes'],
+  world: ['factions', 'lore'],
+  plot: ['open_threads', 'chapter_log'],
+  style_guide: ['motifs', 'tone_markers']
 }
+const characterFields = new Set([
+  'name',
+  'age',
+  'gender',
+  'role',
+  'motivation',
+  'traits',
+  'arc_status',
+  'secret',
+  'voice',
+  'relationships',
+  'backstory',
+  'key_item',
+  'appearance',
+  'status',
+  'aliases',
+  'authorship'
+])
+const characterArrays = new Set(['traits', 'relationships', 'aliases'])
 
-// ── Dot-path Traversal Helpers ────────────────────────────────────────────────
-
-/**
- * Read a value from an object by dot-path.
- * e.g. getByPath(obj, 'plot.open_threads') → []
- */
-function getByPath(obj, dotPath) {
-  return dotPath.split('.').reduce((acc, key) => (acc != null ? acc[key] : undefined), obj)
-}
-
-/**
- * Set a value in an object by dot-path, creating intermediate objects as needed.
- * e.g. setByPath(obj, 'metadata.genre', 'fantasy')
- */
-function setByPath(obj, dotPath, value) {
-  const parts = dotPath.split('.')
-  let cursor = obj
-  for (let i = 0; i < parts.length - 1; i++) {
-    const key = parts[i]
-    if (cursor[key] == null || typeof cursor[key] !== 'object') cursor[key] = {}
-    cursor = cursor[key]
+function validateBible(bible) {
+  assertSafeJson(bible)
+  if (!bible || Array.isArray(bible) || typeof bible !== 'object') fail('Invalid bible')
+  for (const key of Object.keys(bible))
+    if (!['metadata', 'world', 'characters', 'plot', 'style_guide', '_revision'].includes(key))
+      fail(`Unknown bible field: ${key}`)
+  for (const group of ['metadata', 'world', 'plot', 'style_guide']) {
+    const obj = bible[group]
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) fail(`Invalid ${group}`)
+    const allowed = [
+      ...scalarFields[group],
+      ...arrayFields[group],
+      ...(group === 'plot' ? ['acts'] : [])
+    ]
+    for (const key of Object.keys(obj))
+      if (!allowed.includes(key)) fail(`Unknown field: ${group}.${key}`)
+    for (const key of scalarFields[group])
+      if (obj[key] != null && typeof obj[key] !== 'string') fail(`${group}.${key} must be text`)
+    for (const key of arrayFields[group])
+      if (obj[key] != null && !Array.isArray(obj[key])) fail(`${group}.${key} must be an array`)
+    if (
+      group === 'plot' &&
+      obj.acts != null &&
+      typeof obj.acts !== 'string' &&
+      !Array.isArray(obj.acts)
+    )
+      fail('plot.acts must be text or an array')
   }
-  cursor[parts[parts.length - 1]] = value
-}
-
-/**
- * Delete a field from an object by dot-path.
- * e.g. deleteByPath(obj, 'world.factions')
- */
-function deleteByPath(obj, dotPath) {
-  const parts = dotPath.split('.')
-  const parent = parts.slice(0, -1).reduce((acc, key) => (acc != null ? acc[key] : undefined), obj)
-  if (parent != null) delete parent[parts[parts.length - 1]]
-}
-
-// ── Bible CRUD ────────────────────────────────────────────────────────────────
-
-/**
- * Retrieve the story bible for a project.
- * Returns a deep copy of EMPTY_BIBLE if none exists yet.
- */
-function getStoryBible(projectId) {
-  ensureDir(DATA_DIR)
-  const filePath = path.join(DATA_DIR, `${getProjectKey(projectId)}.json`)
-  if (!fs.existsSync(filePath)) return JSON.parse(JSON.stringify(EMPTY_BIBLE))
-  try {
-    return JSON.parse(fs.readFileSync(filePath, 'utf-8'))
-  } catch (err) {
-    console.error('[bibleStore] Failed to read bible:', err.message)
-    return JSON.parse(JSON.stringify(EMPTY_BIBLE))
+  if (!Array.isArray(bible.characters)) fail('characters must be an array')
+  for (const char of bible.characters) {
+    if (!char || typeof char.name !== 'string' || !char.name.trim())
+      fail('Character name is required')
+    for (const [key, val] of Object.entries(char)) {
+      if (!characterFields.has(key)) fail(`Unknown character field: ${key}`)
+      if (
+        characterArrays.has(key)
+          ? !Array.isArray(val)
+          : typeof val !== 'string' && !(key === 'age' && typeof val === 'number')
+      )
+        fail(`Invalid character ${key}`)
+    }
   }
-}
-
-/**
- * Persist the story bible for a project.
- */
-function saveStoryBible(projectId, bible) {
-  ensureDir(DATA_DIR)
-  const filePath = path.join(DATA_DIR, `${getProjectKey(projectId)}.json`)
-  try {
-    fs.writeFileSync(filePath, JSON.stringify(bible, null, 2), 'utf-8')
-    return true
-  } catch (err) {
-    console.error('[bibleStore] Failed to save bible:', err.message)
-    return false
-  }
-}
-
-/**
- * Apply a JSON merge patch to the existing bible and save.
- * patch = { adding[], modifying[], removing[], consequences[] }
- * This function applies the semantic changes to the bible structure.
- */
-function applyBiblePatch(projectId, patch) {
-  const bible = getStoryBible(projectId)
-
-  // ── adding[] ────────────────────────────────────────────────────────────────
-  // Each item: { field, value, authorship }
-  if (patch.adding?.length) {
-    patch.adding.forEach((item) => {
-      const field = item.field || ''
-      const value = item.value
-      if (!field || value == null) return
-
-      // Special case: characters array — upsert by name
-      if (field.startsWith('characters.')) {
-        const parts = field.split('.')
-        const charName = parts[1]
-        const subField = parts.slice(2).join('.')
-        let char = bible.characters.find((c) => c.name?.toLowerCase() === charName.toLowerCase())
-        if (!char) {
-          // New character — create shell and push
-          char = { name: charName }
-          bible.characters.push(char)
-        }
-        if (subField) {
-          setByPath(char, subField, value)
-        } else {
-          // field = "characters.<name>" — merge value object if object, else set name
-          if (typeof value === 'object' && !Array.isArray(value)) {
-            Object.assign(char, value)
-          } else {
-            char.name = String(value)
-          }
-        }
-        return
-      }
-
-      // Special case: array fields — append rather than overwrite
-      const existing = getByPath(bible, field)
-      if (Array.isArray(existing)) {
-        if (!existing.includes(value)) existing.push(value)
-        return
-      }
-
-      // Default: create or overwrite via dot-path
-      setByPath(bible, field, value)
-    })
-  }
-
-  // ── modifying[] ─────────────────────────────────────────────────────────────
-  // Each item: { field, previous, updated }
-  if (patch.modifying?.length) {
-    patch.modifying.forEach((mod) => {
-      const field = mod.field
-      // Accept both new "updated" key and legacy "to" key for safety
-      const newValue = mod.updated ?? mod.to
-      if (!field || newValue == null) return
-
-      // Special case: characters array — find by name segment
-      if (field.startsWith('characters.')) {
-        const parts = field.split('.')
-        const charName = parts[1]
-        const subField = parts.slice(2).join('.')
-        const char = bible.characters.find((c) => c.name?.toLowerCase() === charName.toLowerCase())
-        if (char && subField) {
-          setByPath(char, subField, newValue)
-        }
-        return
-      }
-
-      setByPath(bible, field, newValue)
-    })
-  }
-
-  // ── removing[] ──────────────────────────────────────────────────────────────
-  // Each item: { field, reason }
-  if (patch.removing?.length) {
-    patch.removing.forEach((item) => {
-      // Accept plain strings (legacy) or new object shape
-      const field = typeof item === 'string' ? item : item.field
-      if (!field) return
-
-      // If the target is an array field, try to filter the value out
-      const existing = getByPath(bible, field)
-      if (Array.isArray(existing)) {
-        // Remove by matching the reason/field label if that was a value in the array
-        const toRemove = typeof item === 'object' ? item.field : item
-        setByPath(
-          bible,
-          field,
-          existing.filter((v) => v !== toRemove)
-        )
-      } else {
-        deleteByPath(bible, field)
-      }
-    })
-  }
-
-  // ── consequences[] ──────────────────────────────────────────────────────────
-  // Each item: { severity, description, action_required }
-  // Only surface high/medium or action_required consequences as open threads.
-  if (patch.consequences?.length) {
-    patch.consequences.forEach((item) => {
-      // Accept plain strings (legacy) or new object shape
-      const desc = typeof item === 'string' ? item : item.description
-      const severity = typeof item === 'object' ? item.severity || 'medium' : 'medium'
-      const actionRequired = typeof item === 'object' ? item.action_required : true
-
-      if (!desc) return
-      const shouldAdd = actionRequired || severity === 'high' || severity === 'medium'
-      if (shouldAdd && !bible.plot.open_threads.includes(desc)) {
-        bible.plot.open_threads.push(desc)
-      }
-    })
-  }
-
-  // conflicts_with_bible[] is informational only — no bible mutation needed.
-
-  saveStoryBible(projectId, bible)
   return bible
 }
 
-// ── Change Log ────────────────────────────────────────────────────────────────
+function getProjectKey(projectId, ownerId) {
+  assertIdentifier(projectId)
+  assertIdentifier(ownerId, 'owner')
+  return crypto
+    .createHash('sha256')
+    .update(JSON.stringify([ownerId, projectId]))
+    .digest('hex')
+}
 
-function appendChangeLog(projectId, patch) {
-  ensureDir(CHANGELOG_DIR)
-  const filePath = path.join(CHANGELOG_DIR, `${getProjectKey(projectId)}.json`)
-  let log = []
-  if (fs.existsSync(filePath)) {
+function createBibleStore(root = path.join(__dirname, '..', '..', 'data', 'owned-bibles')) {
+  const fileFor = (project, owner) => path.join(root, `${getProjectKey(project, owner)}.json`)
+  function read(project, owner) {
+    const file = fileFor(project, owner)
+    if (!fs.existsSync(file))
+      return { bible: { ...structuredClone(EMPTY_BIBLE), _revision: 0 }, log: [] }
+    const record = JSON.parse(fs.readFileSync(file, 'utf8'))
+    validateBible(record.bible)
+    return record
+  }
+  function write(project, owner, record) {
+    fs.mkdirSync(root, { recursive: true })
+    const target = fileFor(project, owner)
+    const temp = target + '.' + crypto.randomUUID() + '.tmp'
+    let descriptor
     try {
-      log = JSON.parse(fs.readFileSync(filePath, 'utf-8'))
-    } catch {}
+      descriptor = fs.openSync(temp, 'wx', 0o600)
+      fs.writeFileSync(descriptor, JSON.stringify(record, null, 2))
+      fs.fsyncSync(descriptor)
+      fs.closeSync(descriptor)
+      descriptor = undefined
+      fs.renameSync(temp, target)
+      if (process.platform !== 'win32') {
+        descriptor = fs.openSync(root, 'r')
+        fs.fsyncSync(descriptor)
+        fs.closeSync(descriptor)
+        descriptor = undefined
+      }
+    } finally {
+      if (descriptor !== undefined) fs.closeSync(descriptor)
+      if (fs.existsSync(temp)) fs.unlinkSync(temp)
+    }
   }
-  log.unshift({ patch, applied_at: new Date().toISOString() })
-  if (log.length > 20) log = log.slice(0, 20)
-  try {
-    fs.writeFileSync(filePath, JSON.stringify(log, null, 2), 'utf-8')
-  } catch (err) {
-    console.error('[bibleStore] Failed to write change log:', err.message)
+  function saveStoryBible(project, bible, owner, expectedRevision, patch = null) {
+    validateBible(bible)
+    const record = read(project, owner)
+    if (!Number.isInteger(expectedRevision) || expectedRevision !== record.bible._revision)
+      fail('Story bible changed. Reload it before saving.', 409)
+    const saved = { ...structuredClone(bible), _revision: expectedRevision + 1 }
+    const log = patch
+      ? [{ patch, applied_at: new Date().toISOString() }, ...record.log].slice(0, 100)
+      : record.log
+    write(project, owner, { bible: saved, log })
+    return saved
+  }
+  function applyBiblePatch(project, patch, owner, expectedRevision) {
+    assertSafeJson(patch)
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) fail('Invalid patch')
+    for (const key of Object.keys(patch))
+      if (
+        !['adding', 'modifying', 'removing', 'consequences', 'conflicts_with_bible'].includes(key)
+      )
+        fail('Unknown patch operation')
+    const bible = structuredClone(read(project, owner).bible)
+    function target(field, create) {
+      if (typeof field !== 'string') fail('Patch field is required')
+      const parts = field.split('.')
+      if (parts.some((key) => !key || ['__proto__', 'constructor', 'prototype'].includes(key)))
+        fail('Unsafe patch path')
+      if (parts[0] === 'characters' && parts.length >= 2) {
+        const rest = parts.slice(1).join('.')
+        const existing = bible.characters
+          .slice()
+          .sort((a, b) => b.name.length - a.name.length)
+          .find(
+            (c) =>
+              rest.toLowerCase() === c.name.toLowerCase() ||
+              rest.toLowerCase().startsWith(c.name.toLowerCase() + '.')
+          )
+        const lastKey = parts.at(-1)
+        const hasField = existing
+          ? rest.length > existing.name.length
+          : characterFields.has(lastKey) && parts.length >= 3
+        const name = existing?.name || (hasField ? parts.slice(1, -1).join('.') : rest)
+        const key = hasField ? (existing ? rest.slice(existing.name.length + 1) : lastKey) : null
+        if (key && !characterFields.has(key)) fail('Unknown character field')
+        let char = existing
+        if (!char && create) {
+          char = { name }
+          bible.characters.push(char)
+        }
+        if (!key) return { char, name, wholeCharacter: true }
+        return { object: char, key }
+      }
+      if (parts.length !== 2 || !Object.hasOwn(bible, parts[0]) || parts[0] === '_revision')
+        fail('Invalid patch path')
+      const allowed = [
+        ...(scalarFields[parts[0]] || []),
+        ...(arrayFields[parts[0]] || []),
+        ...(parts[0] === 'plot' ? ['acts'] : [])
+      ]
+      if (!allowed.includes(parts[1])) fail('Unknown patch field')
+      return { object: bible[parts[0]], key: parts[1] }
+    }
+    for (const operation of ['adding', 'modifying', 'removing']) {
+      const entries = patch[operation] || []
+      if (!Array.isArray(entries) || entries.length > 200) fail('Invalid patch entries')
+      for (const raw of entries) {
+        const item = typeof raw === 'string' ? { field: raw } : raw
+        if (!item || typeof item !== 'object') fail('Invalid patch entry')
+        const t = target(item.field, operation === 'adding')
+        const value = operation === 'modifying' ? (item.updated ?? item.to) : item.value
+        if (t.wholeCharacter) {
+          if (operation === 'removing')
+            bible.characters = bible.characters.filter((c) => c !== t.char)
+          else if (value && typeof value === 'object' && !Array.isArray(value))
+            Object.assign(t.char, value, { name: t.name })
+          else fail('Whole-character additions and edits require an object')
+          continue
+        }
+        if (!t.object) fail('Character not found')
+        if (operation === 'removing') {
+          if (Array.isArray(t.object[t.key])) {
+            if (item.value == null) fail('An array removal must specify its value')
+            t.object[t.key] = t.object[t.key].filter(
+              (v) => JSON.stringify(v) !== JSON.stringify(item.value)
+            )
+          } else t.object[t.key] = ''
+        } else if (operation === 'adding' && Array.isArray(t.object[t.key])) {
+          for (const v of Array.isArray(value) ? value : [value]) {
+            if (!t.object[t.key].some((old) => JSON.stringify(old) === JSON.stringify(v)))
+              t.object[t.key].push(v)
+          }
+        } else t.object[t.key] = structuredClone(value)
+      }
+    }
+    for (const consequence of patch.consequences || []) {
+      const text = typeof consequence === 'string' ? consequence : consequence.description
+      if (
+        text &&
+        (typeof consequence === 'string' ||
+          consequence.action_required ||
+          ['high', 'medium'].includes(consequence.severity)) &&
+        !bible.plot.open_threads.includes(text)
+      )
+        bible.plot.open_threads.push(text)
+    }
+    return saveStoryBible(project, bible, owner, expectedRevision, patch)
+  }
+  return {
+    getStoryBible: (project, owner) => read(project, owner).bible,
+    saveStoryBible,
+    applyBiblePatch,
+    getChangeLog: (project, limit = 5, owner) => read(project, owner).log.slice(0, limit)
   }
 }
 
-function getChangeLog(projectId, limit = 5) {
-  ensureDir(CHANGELOG_DIR)
-  const filePath = path.join(CHANGELOG_DIR, `${getProjectKey(projectId)}.json`)
-  if (!fs.existsSync(filePath)) return []
-  try {
-    const log = JSON.parse(fs.readFileSync(filePath, 'utf-8'))
-    return log.slice(0, limit)
-  } catch {
-    return []
-  }
-}
-
-module.exports = {
-  EMPTY_BIBLE,
-  getStoryBible,
-  saveStoryBible,
-  applyBiblePatch,
-  appendChangeLog,
-  getChangeLog
-}
+module.exports = { EMPTY_BIBLE, validateBible, createBibleStore, ...createBibleStore() }

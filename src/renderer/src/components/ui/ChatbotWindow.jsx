@@ -1,6 +1,7 @@
-import React, { useState, useRef, useEffect } from 'react'
+import PropTypes from 'prop-types'
+import { useState, useRef, useEffect } from 'react'
 import { X, Send, Bot, User, MessageSquare, Trash2, Sparkles } from 'lucide-react'
-import { useStore } from '../../store/store'
+
 import { useAIStore } from '../../store/aiStore'
 
 const StreamingText = ({ text, onComplete }) => {
@@ -27,6 +28,10 @@ const StreamingText = ({ text, onComplete }) => {
       )}
     </span>
   )
+}
+StreamingText.propTypes = {
+  onComplete: PropTypes.func,
+  text: PropTypes.string
 }
 
 const ChatbotWindow = () => {

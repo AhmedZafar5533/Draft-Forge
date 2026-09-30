@@ -1,6 +1,10 @@
+import { assertTrustedSender } from './services/ipcSecurity.js'
+import { pruneAnalysisBackups } from './services/analysisRetention.js'
+import { resolveWithin } from './services/projectPaths.js'
+import { pathToFileURL } from 'url'
 // Force Rebuild 3
 import 'dotenv/config'
-import { app, shell, BrowserWindow, ipcMain, dialog, protocol, net, session } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, dialog, protocol, net } from 'electron'
 import { join, basename } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
@@ -25,29 +29,58 @@ import * as fileManager from './services/fileManager.js'
 import { startWatcher, stopWatcher } from './services/watcherService.js'
 import snapshotManager from './services/snapshotManager.js'
 import { exportFilesToDocx } from './services/docxService.js'
-import { writeFileSync, existsSync, rmSync, mkdirSync, readFileSync } from 'fs'
+import {
+  writeFileSync,
+  existsSync,
+  rmSync,
+  mkdirSync,
+  readFileSync,
+  mkdtempSync,
+  renameSync,
+  cpSync
+} from 'fs'
 import nspell from 'nspell'
 import dictionary from 'dictionary-en-us'
 import SyncManager from './services/SyncManager.js'
 import { importScrivenerProject } from './services/scrivenerImporter.js'
 import { saveSessionState, getSessionState } from './sessionStore.js'
-import { recordDailyStats, incrementSessionCount, getWritingStats } from './writingStatsStore.js'
+import {
+  recordDailyStats,
+  incrementSessionCount,
+  getWritingStats,
+  clearWritingStats
+} from './writingStatsStore.js'
 import { processChapterMentions } from './services/characterExtractor.js'
 import StoryBrainManager from './services/StoryBrainManager.js'
+import { importProjectChats } from './services/projectAIMetadata.js'
 
 // Store current project path in memory
 let currentProjectPath = null
 let currentManifest = null
-
+const analysisJobs = new Map()
+function assertProject(projectId) {
+  if (
+    !currentProjectPath ||
+    (projectId !== currentProjectPath &&
+      ![...analysisJobs.values()].some(
+        (job) => job.stage === projectId && job.project === currentProjectPath
+      ))
+  )
+    throw new Error('Project is no longer active')
+}
+let isQuitting = false
 const emergencyFlushAll = () => {
   try {
     console.log('[Main] Emergency crash flush triggered...')
     saveDatabaseSync()
     if (currentProjectPath && currentManifest) {
-      fileManager.saveProject(currentProjectPath, currentManifest)
+      const result = fileManager.saveProject(currentProjectPath, currentManifest)
+      if (!result.success) throw new Error(result.error || 'Project could not be saved')
     }
+    return true
   } catch (e) {
     console.error('[Main] Emergency flush failed:', e)
+    return false
   }
 }
 
@@ -56,13 +89,12 @@ process.on('uncaughtException', (err) => {
   console.error('[Main Process Uncaught Exception]:', err.stack || err)
   emergencyFlushAll()
 })
-
 process.on('unhandledRejection', (reason, promise) => {
   console.error('[Main Process Unhandled Rejection]: at:', promise, 'reason:', reason)
   emergencyFlushAll()
 })
-
 app.on('before-quit', () => {
+  isQuitting = true
   console.log('[Main] App before-quit: flushing all pending database and session changes...')
   emergencyFlushAll()
 })
@@ -71,37 +103,12 @@ app.on('before-quit', () => {
 console.log('[Main] Requesting single instance lock...')
 const gotTheLock = app.requestSingleInstanceLock()
 console.log('[Main] Lock obtained:', gotTheLock)
-
-app.whenReady().then(async () => {
-  try {
-    await session.defaultSession.clearCache()
-    console.log('Cache cleared')
-  } catch (e) {
-    console.error('Cache clear failed', e)
-  }
-
-  // Proactive periodic garbage collection to enforce strict memory footprint
-  if (global.gc) {
-    setInterval(() => {
-      try {
-        global.gc()
-        console.log('[Main] Garbage collection triggered successfully')
-      } catch (e) {
-        console.error('[Main] Periodic GC failed:', e)
-      }
-    }, 60000)
-  }
-})
-app.commandLine.appendSwitch('disable-http-cache')
-app.commandLine.appendSwitch('js-flags', '--expose-gc --max-old-space-size=256')
-app.commandLine.appendSwitch('force-gpu-mem-available-mb', '64')
-app.commandLine.appendSwitch('disable-gpu-process-crash-limit')
 if (!gotTheLock) {
   console.log('[Main] Quitting because lock was not obtained.')
   app.quit()
   process.exit(0) // Force exit if app.quit() is too slow
 } else {
-  app.on('second-instance', (event, commandLine, workingDirectory) => {
+  app.on('second-instance', (_event, _commandLine, _workingDirectory) => {
     console.log('[Main] Second instance detected. Focusing window.')
     // Someone tried to run a second instance, we should focus our window.
     const windows = BrowserWindow.getAllWindows()
@@ -125,6 +132,7 @@ const customWordsFileName = 'custom-dictionary.txt'
 
 // Load custom words from project directory
 async function loadCustomWords() {
+  customWords = new Set()
   if (!currentProjectPath) return
   try {
     const { readFile } = await import('fs/promises')
@@ -160,11 +168,12 @@ async function saveCustomWords() {
 
 // Regex patterns to skip checking
 const IGNORE_PATTERNS = [
-  /^\d+$/, // Numbers
-  /^[\w.-]+@[\w.-]+\.[a-z]{2,}$/i, // Emails
+  /^\d+$/,
+  // Numbers
+  /^[\w.-]+@[\w.-]+\.[a-z]{2,}$/i,
+  // Emails
   /^https?:\/\/.+$/i // URLs
 ]
-
 function shouldIgnoreWord(word) {
   return IGNORE_PATTERNS.some((regex) => regex.test(word))
 }
@@ -184,7 +193,6 @@ function initSpellChecker() {
     }
   })
 }
-
 function createWindow() {
   console.log('[Main] createWindow called')
 
@@ -194,7 +202,6 @@ function createWindow() {
   // while hiding the default caption buttons so our React titlebar takes over visually.
   // On macOS/Linux: frame:false is correct.
   const isWindows = process.platform === 'win32'
-
   const mainWindow = new BrowserWindow({
     width: 900,
     height: 670,
@@ -205,21 +212,24 @@ function createWindow() {
     // On Windows this reserves our 32px title bar area and makes the overlay transparent
     // so our React component's background/border colours show through unobstructed.
     titleBarOverlay: isWindows
-      ? { height: 32, color: '#00000000', symbolColor: '#00000000' }
+      ? {
+          height: 32,
+          color: '#00000000',
+          symbolColor: '#00000000'
+        }
       : false,
     icon,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
-      sandbox: false,
+      sandbox: true,
       spellcheck: false
     }
   })
 
   // Forward renderer console logs to main process terminal
-  mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
+  mainWindow.webContents.on('console-message', (event, level, message, _line, _sourceId) => {
     console.log(`[Renderer] ${message}`)
   })
-
   mainWindow.webContents.on('render-process-gone', (event, details) => {
     console.error('[Main] Renderer process gone (crashed):', details)
     emergencyFlushAll()
@@ -227,7 +237,6 @@ function createWindow() {
       mainWindow.reload()
     }
   })
-
   mainWindow.webContents.on('unresponsive', () => {
     console.warn('[Main] Window unresponsive: triggering emergency flush...')
     emergencyFlushAll()
@@ -244,11 +253,36 @@ function createWindow() {
     mainWindow.maximize()
     mainWindow.show()
   })
-
   mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url)
-    return { action: 'deny' }
+    if (/^https?:/.test(details.url)) shell.openExternal(details.url)
+    return {
+      action: 'deny'
+    }
   })
+  mainWindow.webContents.on('will-navigate', (event) => event.preventDefault())
+  let closeApproved = false
+  mainWindow.on('close', (event) => {
+    if (!closeApproved) {
+      event.preventDefault()
+      mainWindow.webContents.send('app:beforeClose')
+    }
+  })
+  const ready = (event, success) => {
+    assertTrustedSender(event)
+    if (event.sender !== mainWindow.webContents || !success) return
+    if (!emergencyFlushAll()) {
+      dialog.showErrorBox(
+        'Could not save',
+        'The app will stay open because pending data could not be saved.'
+      )
+      return
+    }
+    closeApproved = true
+    if (isQuitting) app.quit()
+    else mainWindow.close()
+  }
+  ipcMain.on('app:closeReady', ready)
+  mainWindow.on('closed', () => ipcMain.removeListener('app:closeReady', ready))
 
   // Spellcheck Context Menu
   mainWindow.webContents.on('context-menu', (event, params) => {
@@ -280,7 +314,6 @@ function createWindow() {
   } else {
     mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
   }
-
   return mainWindow
 }
 
@@ -315,7 +348,7 @@ const onWatcherUpdate = ({ type, filePath, projectPath }) => {
 if (!gotTheLock) {
   app.quit()
 } else {
-  app.on('second-instance', (event, commandLine, workingDirectory) => {
+  app.on('second-instance', (_event, _commandLine, _workingDirectory) => {
     // Someone tried to run a second instance, we should focus our window.
     const windows = BrowserWindow.getAllWindows()
     if (windows.length > 0) {
@@ -334,14 +367,18 @@ function registerIPCHandlers() {
   const safeHandle = (channel, handler) => {
     try {
       ipcMain.removeHandler(channel)
-    } catch (e) {
+    } catch {
       // Ignore
     }
     ipcMain.handle(channel, async (event, ...args) => {
       try {
+        assertTrustedSender(event)
         return await handler(event, ...args)
       } catch (err) {
-        console.error(`[Main Process IPC Error] Error in handler for channel "${channel}":`, err.stack || err)
+        console.error(
+          `[Main Process IPC Error] Error in handler for channel "${channel}":`,
+          err.stack || err
+        )
         throw err
       }
     })
@@ -361,7 +398,6 @@ function registerIPCHandlers() {
     if (!currentProjectPath) return false
     return await saveSessionState(currentProjectPath, data)
   })
-
   safeHandle('session:get', async () => {
     if (!currentProjectPath) return null
     return await getSessionState(currentProjectPath)
@@ -372,20 +408,16 @@ function registerIPCHandlers() {
     if (!currentProjectPath) return false
     return await recordDailyStats(currentProjectPath, wordsDelta, minutesDelta, fileId, fileName)
   })
-
   safeHandle('stats:get', async () => {
     if (!currentProjectPath) return null
     return await getWritingStats(currentProjectPath)
   })
-
   safeHandle('stats:incrementSession', async () => {
     if (!currentProjectPath) return
     return await incrementSessionCount(currentProjectPath)
   })
-
   safeHandle('stats:clear', async () => {
     if (!currentProjectPath) return
-    const { clearWritingStats } = await import('./writingStatsStore.js')
     return await clearWritingStats(currentProjectPath)
   })
 
@@ -393,6 +425,7 @@ function registerIPCHandlers() {
   safeHandle('project:create', async (event, { path, name }) => {
     const result = fileManager.createProject(path, name)
     if (result.success) {
+      if (currentProjectPath) StoryBrainManager.close(currentProjectPath)
       currentProjectPath = result.path
       currentManifest = result.manifest
       addRecentProject(result.manifest.name, result.path)
@@ -407,8 +440,14 @@ function registerIPCHandlers() {
   safeHandle('project:open', async (event, { path }) => {
     const result = fileManager.openProject(path)
     if (result.success) {
+      if (currentProjectPath) StoryBrainManager.close(currentProjectPath)
       currentProjectPath = path
       currentManifest = result.manifest
+      try {
+        importProjectChats(path, result.manifest.id)
+      } catch (error) {
+        console.error('[Project] Conversation restore failed:', error.message)
+      }
       addRecentProject(result.manifest.name, path)
       startWatcher(path, onWatcherUpdate)
       await loadCustomWords() // Load custom dictionary for this project
@@ -420,13 +459,17 @@ function registerIPCHandlers() {
   // Save project manifest
   safeHandle('project:save', async () => {
     if (!currentProjectPath || !currentManifest) {
-      return { success: false, error: 'No project loaded' }
+      return {
+        success: false,
+        error: 'No project loaded'
+      }
     }
     return fileManager.saveProject(currentProjectPath, currentManifest)
   })
 
   // Close project
   safeHandle('project:close', async () => {
+    if (currentProjectPath) StoryBrainManager.close(currentProjectPath)
     currentProjectPath = null
     currentManifest = null
     stopWatcher()
@@ -439,9 +482,13 @@ function registerIPCHandlers() {
     if (global.gc) {
       try {
         global.gc()
-      } catch (e) {}
+      } catch {
+        /* Optional operation; failure leaves the current state unchanged. */
+      }
     }
-    return { success: true }
+    return {
+      success: true
+    }
   })
 
   // Show folder picker dialog
@@ -473,54 +520,13 @@ function registerIPCHandlers() {
   safeHandle('project:search', async (event, { query }) => {
     if (!currentProjectPath || !query) return []
     try {
-      const { readdir, readFile } = await import('fs/promises')
-      const { join, extname } = await import('path')
-
-      const results = []
       const lowerQuery = query.toLowerCase()
 
       // Recursive scan
-      async function scanDir(dir) {
-        const entries = await readdir(dir, { withFileTypes: true })
-        for (const entry of entries) {
-          const fullPath = join(dir, entry.name)
-
-          if (entry.isDirectory()) {
-            if (entry.name === '.git' || entry.name === 'node_modules' || entry.name === '.trash')
-              continue
-            await scanDir(fullPath)
-          } else if (entry.isFile()) {
-            const ext = extname(entry.name).toLowerCase()
-            // Only scan json (our format) and maybe txt/md if supported
-            if (ext === '.json') {
-              try {
-                const content = await readFile(fullPath, 'utf-8')
-                // Parse JSON to find text
-                // Our format: { id, type, content: { type: 'doc', content: [...] } }
-                // Or just simple text search on the raw JSON string is faster/easier for now?
-                // Raw JSON search finds "text": "..." values.
-                // But we need to map back to a "fileId" that the renderer understands.
-
-                // The renderer knows files by ID in the tree.
-                // We need to resolve file path to ID?
-                // `currentManifest.tree` has IDs. Items have `path` (relative?).
-                // The manifest tree is ID -> Item.
-
-                // Better approach: Iterate the manifest tree instead of FS!
-                // The manifest has all valid project files.
-                // And their IDs.
-              } catch (err) {
-                // ignore read errors
-              }
-            }
-          }
-        }
-      }
 
       // REVISED APPROACH: Iterate Manifest Tree
       // This ensures we only search actual project files and have their IDs ready.
       if (!currentManifest || !currentManifest.tree) return []
-
       const searchPromises = Object.entries(currentManifest.tree).map(async ([id, item]) => {
         if (item.type !== 'file' && item.type !== 'note') return null // Only search files/notes
 
@@ -534,7 +540,6 @@ function registerIPCHandlers() {
 
           // Check success
           if (!raw || !raw.success) return null
-
           let textContent = ''
           if (typeof raw.content === 'string') {
             textContent = raw.content
@@ -550,7 +555,6 @@ function registerIPCHandlers() {
             }
             textContent = extract(raw.content)
           }
-
           const lowerText = textContent.toLowerCase()
           const matches = []
           let index = lowerText.indexOf(lowerQuery)
@@ -559,19 +563,25 @@ function registerIPCHandlers() {
             const start = Math.max(0, index - 20)
             const end = Math.min(textContent.length, index + query.length + 20)
             const snippet = '...' + textContent.slice(start, end).replace(/\n/g, ' ') + '...'
-            matches.push({ index, snippet })
+            matches.push({
+              index,
+              snippet
+            })
             index = lowerText.indexOf(lowerQuery, index + 1)
           }
-
           if (matches.length > 0) {
-            return { fileId: id, name: item.name, path: item.path, matches }
+            return {
+              fileId: id,
+              name: item.name,
+              path: item.path,
+              matches
+            }
           }
-        } catch (err) {
+        } catch {
           // Ignore
         }
         return null
       })
-
       const resultsOrNull = await Promise.all(searchPromises)
       return resultsOrNull.filter(Boolean)
     } catch (err) {
@@ -587,7 +597,10 @@ function registerIPCHandlers() {
   // Create file
   safeHandle('file:create', async (event, { parentId, name }) => {
     if (!currentProjectPath || !currentManifest) {
-      return { success: false, error: 'No project loaded' }
+      return {
+        success: false,
+        error: 'No project loaded'
+      }
     }
     return fileManager.createFile(currentProjectPath, currentManifest, parentId, name)
   })
@@ -595,7 +608,10 @@ function registerIPCHandlers() {
   // Create note
   safeHandle('note:create', async (event, { parentId, name, priority }) => {
     if (!currentProjectPath || !currentManifest) {
-      return { success: false, error: 'No project loaded' }
+      return {
+        success: false,
+        error: 'No project loaded'
+      }
     }
     return fileManager.createNote(currentProjectPath, currentManifest, parentId, name, priority)
   })
@@ -603,7 +619,10 @@ function registerIPCHandlers() {
   // Create folder
   safeHandle('folder:create', async (event, { parentId, name, icon }) => {
     if (!currentProjectPath || !currentManifest) {
-      return { success: false, error: 'No project loaded' }
+      return {
+        success: false,
+        error: 'No project loaded'
+      }
     }
     return fileManager.createFolder(currentProjectPath, currentManifest, parentId, name, icon)
   })
@@ -611,11 +630,17 @@ function registerIPCHandlers() {
   // Read file content
   safeHandle('file:read', async (event, { itemId }) => {
     if (!currentProjectPath || !currentManifest) {
-      return { success: false, error: 'No project loaded' }
+      return {
+        success: false,
+        error: 'No project loaded'
+      }
     }
     const item = currentManifest.tree[itemId]
     if (!item) {
-      return { success: false, error: 'Item not found' }
+      return {
+        success: false,
+        error: 'Item not found'
+      }
     }
     return fileManager.readFile(currentProjectPath, item)
   })
@@ -623,11 +648,17 @@ function registerIPCHandlers() {
   // Write file content
   safeHandle('file:write', async (event, { fileId, content, options }) => {
     if (!currentProjectPath || !currentManifest) {
-      return { success: false, error: 'No project loaded' }
+      return {
+        success: false,
+        error: 'No project loaded'
+      }
     }
     const item = currentManifest.tree[fileId]
-    if (!item) return { success: false, error: 'File item not found' }
-
+    if (!item)
+      return {
+        success: false,
+        error: 'File item not found'
+      }
     return fileManager.writeFile(currentProjectPath, item, content, options)
   })
 
@@ -635,7 +666,10 @@ function registerIPCHandlers() {
   safeHandle('file:getStats', async (event, { fileIds }) => {
     console.log(fileIds)
     if (!currentProjectPath || !currentManifest) {
-      return { success: false, error: 'No project loaded' }
+      return {
+        success: false,
+        error: 'No project loaded'
+      }
     }
     return fileManager.getFileStats(currentProjectPath, currentManifest, fileIds)
   })
@@ -643,13 +677,18 @@ function registerIPCHandlers() {
   // Delete item
   safeHandle('item:delete', async (event, { itemId }) => {
     if (!currentProjectPath || !currentManifest) {
-      return { success: false, error: 'No project loaded' }
+      return {
+        success: false,
+        error: 'No project loaded'
+      }
     }
     const result = await fileManager.deleteItem(currentProjectPath, currentManifest, itemId)
     if (result.success) {
       try {
         await snapshotManager.clearCache(itemId)
-      } catch (e) {}
+      } catch {
+        /* Optional operation; failure leaves the current state unchanged. */
+      }
     }
     return result
   })
@@ -657,7 +696,10 @@ function registerIPCHandlers() {
   // Rename item
   safeHandle('item:rename', async (event, { itemId, newName }) => {
     if (!currentProjectPath || !currentManifest) {
-      return { success: false, error: 'No project loaded' }
+      return {
+        success: false,
+        error: 'No project loaded'
+      }
     }
     return fileManager.renameItem(currentProjectPath, currentManifest, itemId, newName)
   })
@@ -665,7 +707,10 @@ function registerIPCHandlers() {
   // Move item
   safeHandle('item:move', async (event, { itemId, newParentId, newIndex }) => {
     if (!currentProjectPath || !currentManifest) {
-      return { success: false, error: 'No project loaded' }
+      return {
+        success: false,
+        error: 'No project loaded'
+      }
     }
     return fileManager.moveItem(currentProjectPath, currentManifest, itemId, newParentId, newIndex)
   })
@@ -673,7 +718,10 @@ function registerIPCHandlers() {
   // Update item priority
   safeHandle('item:updatePriority', async (event, { itemId, priority }) => {
     if (!currentProjectPath || !currentManifest) {
-      return { success: false, error: 'No project loaded' }
+      return {
+        success: false,
+        error: 'No project loaded'
+      }
     }
     return fileManager.updateItemPriority(currentProjectPath, currentManifest, itemId, priority)
   })
@@ -690,7 +738,10 @@ function registerIPCHandlers() {
   // Update manifest tree from renderer
   safeHandle('project:updateTree', async (event, { tree }) => {
     if (!currentProjectPath || !currentManifest) {
-      return { success: false, error: 'No project loaded' }
+      return {
+        success: false,
+        error: 'No project loaded'
+      }
     }
     currentManifest.tree = tree
     return fileManager.saveProject(currentProjectPath, currentManifest)
@@ -703,17 +754,29 @@ function registerIPCHandlers() {
   // Note: snapshotManager imported at top level
 
   safeHandle('snapshot:saveDiff', async (event, { fileId, content }) => {
-    if (!currentProjectPath) return { success: false, error: 'No project' }
+    if (typeof fileId !== 'string' || !currentManifest?.tree?.[fileId] || /[\\/\0]/.test(fileId))
+      throw new Error('Invalid document identifier')
+    if (!currentProjectPath)
+      return {
+        success: false,
+        error: 'No project'
+      }
     return snapshotManager.saveDiff(currentProjectPath, fileId, content)
   })
-
   safeHandle('snapshot:list', async (event, { fileId }) => {
+    if (typeof fileId !== 'string' || !currentManifest?.tree?.[fileId] || /[\\/\0]/.test(fileId))
+      throw new Error('Invalid document identifier')
     if (!currentProjectPath) return []
     return snapshotManager.getSnapshots(currentProjectPath, fileId)
   })
-
   safeHandle('snapshot:create', async (event, { fileId, content, label, isManual }) => {
-    if (!currentProjectPath) return { success: false, error: 'No project loaded' }
+    if (typeof fileId !== 'string' || !currentManifest?.tree?.[fileId] || /[\\/\0]/.test(fileId))
+      throw new Error('Invalid document identifier')
+    if (!currentProjectPath)
+      return {
+        success: false,
+        error: 'No project loaded'
+      }
     return snapshotManager.createSnapshot(
       currentProjectPath,
       fileId,
@@ -722,14 +785,24 @@ function registerIPCHandlers() {
       isManual || false
     )
   })
-
   safeHandle('snapshot:get', async (event, { fileId, snapshotId }) => {
-    if (!currentProjectPath) return { success: false, error: 'No project loaded' }
+    if (typeof fileId !== 'string' || !currentManifest?.tree?.[fileId] || /[\\/\0]/.test(fileId))
+      throw new Error('Invalid document identifier')
+    if (!currentProjectPath)
+      return {
+        success: false,
+        error: 'No project loaded'
+      }
     return snapshotManager.getSnapshotContent(currentProjectPath, fileId, snapshotId)
   })
-
   safeHandle('snapshot:prune', async (event, { fileId }) => {
-    if (!currentProjectPath) return { success: false, error: 'No project loaded' }
+    if (typeof fileId !== 'string' || !currentManifest?.tree?.[fileId] || /[\\/\0]/.test(fileId))
+      throw new Error('Invalid document identifier')
+    if (!currentProjectPath)
+      return {
+        success: false,
+        error: 'No project loaded'
+      }
     return snapshotManager.pruneDuplicates(currentProjectPath, fileId)
   })
 
@@ -742,14 +815,12 @@ function registerIPCHandlers() {
       win.webContents.replaceMisspelling(word)
     }
   })
-
   safeHandle('spellcheck:add', (event, { word }) => {
     const win = BrowserWindow.fromWebContents(event.sender)
     if (win) {
       win.webContents.session.addWordToSpellCheckerDictionary(word)
     }
   })
-
   safeHandle('spellcheck:getCustomWords', async (event) => {
     const win = BrowserWindow.fromWebContents(event.sender)
     if (win) {
@@ -766,13 +837,11 @@ function registerIPCHandlers() {
   // Returns: { word, localIndex, length }[]
   safeHandle('spell:checkParagraph', async (event, { text }) => {
     if (!spellDictionary || !text) return []
-
     return new Promise((resolve) => {
       const errors = []
       // Match words (including contractions like "don't")
       const wordRegex = /[a-zA-Z]+(?:['’][a-zA-Z]+)?/g
       let match
-
       const processChunk = () => {
         const startTime = Date.now()
         // Process for max 8ms to maintain high frame rate (60fps target is ~16ms)
@@ -783,7 +852,6 @@ function registerIPCHandlers() {
           // Skip very short words and all-caps (likely acronyms)
           if (word.length < 2) continue
           if (word === word.toUpperCase() && word.length <= 4) continue
-
           const normalizedWord = word.replace(/’/g, "'")
           if (shouldIgnoreWord(normalizedWord)) continue
           // Skip words in custom dictionary
@@ -806,7 +874,6 @@ function registerIPCHandlers() {
         }
         resolve(errors)
       }
-
       processChunk()
     })
   })
@@ -815,28 +882,22 @@ function registerIPCHandlers() {
   // Returns: string[] (list of misspelled words)
   safeHandle('spell:checkWords', async (event, { words }) => {
     if (!spellDictionary || !words || words.length === 0) return []
-
     return new Promise((resolve) => {
       const misspelled = []
       let index = 0
-
       const processChunk = () => {
         const startTime = Date.now()
         // Process for max 8ms then yield to keep Electron responsive
         while (index < words.length) {
           const word = words[index++]
-
           if (word.length < 2) continue
           if (word === word.toUpperCase() && word.length <= 4) continue
-
           const normalizedWord = word.replace(/’/g, "'")
           if (shouldIgnoreWord(normalizedWord)) continue
           if (customWords.has(normalizedWord.toLowerCase())) continue
-
           if (!spellDictionary.correct(normalizedWord)) {
             misspelled.push(word)
           }
-
           if (Date.now() - startTime > 8) {
             setImmediate(processChunk)
             return
@@ -844,7 +905,6 @@ function registerIPCHandlers() {
         }
         resolve(misspelled)
       }
-
       processChunk()
     })
   })
@@ -858,8 +918,11 @@ function registerIPCHandlers() {
 
   // Add word to custom dictionary
   safeHandle('spell:addWord', async (event, { word }) => {
-    if (!word) return { success: false, error: 'No word provided' }
-
+    if (!word)
+      return {
+        success: false,
+        error: 'No word provided'
+      }
     try {
       // Add to our custom word list and persist
       customWords.add(word.toLowerCase())
@@ -870,85 +933,188 @@ function registerIPCHandlers() {
       if (win) {
         win.webContents.session.addWordToSpellCheckerDictionary(word)
       }
-
-      return { success: true }
+      return {
+        success: true
+      }
     } catch (err) {
       console.error('[Spell] Failed to add word:', err)
-      return { success: false, error: err.message }
+      return {
+        success: false,
+        error: err.message
+      }
     }
   })
-
   safeHandle('debug:log', (event, message) => {
     console.log(message)
   })
 
   // AI Chat Handlers
+  safeHandle('bible:readBackup', async () => {
+    if (!currentProjectPath) return null
+    const file = join(currentProjectPath, '.ai', 'bible.json')
+    if (!existsSync(file)) return null
+    const backup = JSON.parse(readFileSync(file, 'utf8'))
+    if (
+      backup.projectId !== currentManifest.id ||
+      backup.ownerId !== SyncManager.userParams?.userId
+    )
+      return null
+    return backup.bible
+  })
   safeHandle('chat:saveSession', async (event, { session }) => {
     return saveChatSession(session)
   })
-
   safeHandle('chat:getSessions', async (event, { projectId } = {}) => {
     return getChatSessions(projectId)
   })
-
   safeHandle('chat:deleteSession', async (event, { sessionId }) => {
     return deleteChatSession(sessionId)
   })
-
-  safeHandle('chat:saveSnapshot', async (event, { sessionId, chunkIndex, turnsCovered, snapshot }) => {
-    return saveSnapshot(sessionId, chunkIndex, turnsCovered, snapshot)
-  })
-
+  safeHandle(
+    'chat:saveSnapshot',
+    async (event, { sessionId, chunkIndex, turnsCovered, snapshot }) => {
+      return saveSnapshot(sessionId, chunkIndex, turnsCovered, snapshot)
+    }
+  )
   safeHandle('chat:getSnapshots', async (event, { sessionId }) => {
     return getSnapshots(sessionId)
+  })
+  safeHandle('consistency:beginAnalysis', async (event, { projectId, startIndex = 0 }) => {
+    assertProject(projectId)
+    if ([...analysisJobs.values()].some((job) => job.project === projectId))
+      throw new Error('An analysis is already running for this project')
+    const stage = mkdtempSync(join(projectId, '.analysis-'))
+    const id = basename(stage)
+    try {
+      if (startIndex > 0 && existsSync(join(projectId, '.consistency')))
+        cpSync(join(projectId, '.consistency'), join(stage, '.consistency'), {
+          recursive: true
+        })
+      const replayFrom = await StoryBrainManager.rewind(stage, startIndex)
+      analysisJobs.set(id, {
+        project: projectId,
+        stage
+      })
+      return {
+        id,
+        path: stage,
+        startIndex: replayFrom
+      }
+    } catch (error) {
+      StoryBrainManager.close(stage)
+      rmSync(stage, {
+        recursive: true,
+        force: true
+      })
+      throw error
+    }
+  })
+  safeHandle('consistency:finishAnalysis', async (event, { jobId, commit }) => {
+    const job = analysisJobs.get(jobId)
+    if (!job) throw new Error('Unknown analysis job')
+    try {
+      StoryBrainManager.close(job.stage)
+      if (commit) {
+        assertProject(job.project)
+        StoryBrainManager.close(job.project)
+        const current = join(job.project, '.consistency')
+        const previous = join(job.project, `.consistency-backup-${Date.now()}`)
+        if (existsSync(current)) renameSync(current, previous)
+        try {
+          renameSync(join(job.stage, '.consistency'), current)
+        } catch (error) {
+          if (existsSync(previous)) renameSync(previous, current)
+          throw error
+        }
+        try {
+          pruneAnalysisBackups(job.project, { dryRun: false })
+        } catch (error) {
+          console.warn('[Analysis retention]', error.message)
+        }
+      }
+      return {
+        success: true
+      }
+    } finally {
+      analysisJobs.delete(jobId)
+      rmSync(job.stage, {
+        recursive: true,
+        force: true
+      })
+    }
   })
 
   // Consistency SQLite Story Brain Handlers
   safeHandle('consistency:wipe', async (event, { projectId }) => {
+    assertProject(projectId)
     return await StoryBrainManager.wipe(projectId)
   })
-
-  safeHandle('consistency:readState', async (event, { projectId }) => {
-    return await StoryBrainManager.getState(projectId)
+  safeHandle('consistency:readState', async (event, { projectId, chapterIndex }) => {
+    assertProject(projectId)
+    return await StoryBrainManager.getState(projectId, chapterIndex)
   })
-
   safeHandle('consistency:writeState', async (event, { projectId, state }) => {
+    assertProject(projectId)
     return await StoryBrainManager.commitState(projectId, state)
   })
-
   safeHandle('consistency:queryHistory', async (event, { projectId, entityId }) => {
+    assertProject(projectId)
     return await StoryBrainManager.queryHistory(projectId, entityId)
   })
-
   safeHandle('consistency:queryNeedle', async (event, { projectId, entityNames }) => {
+    assertProject(projectId)
     return await StoryBrainManager.queryDynamicNeedle(projectId, entityNames)
   })
-
   safeHandle('consistency:writeExtraction', async (event, { projectId, filename, content }) => {
+    assertProject(projectId)
     const dir = join(projectId, '.consistency', 'extractions')
+    if (
+      typeof filename !== 'string' ||
+      basename(filename) !== filename ||
+      !filename.endsWith('.json')
+    )
+      throw new Error('Invalid extraction filename')
     if (!existsSync(dir)) {
-      mkdirSync(dir, { recursive: true })
+      mkdirSync(dir, {
+        recursive: true
+      })
     }
     writeFileSync(join(dir, filename), content, 'utf-8')
-    return { success: true }
+    return {
+      success: true
+    }
   })
-
   safeHandle('consistency:writeReport', async (event, { projectId, report }) => {
+    assertProject(projectId)
     const dir = join(projectId, '.consistency')
     if (!existsSync(dir)) {
-      mkdirSync(dir, { recursive: true })
+      mkdirSync(dir, {
+        recursive: true
+      })
     }
     writeFileSync(join(dir, 'consistency_report.md'), report, 'utf-8')
-    return { success: true }
+    return {
+      success: true
+    }
+  })
+  safeHandle('consistency:readSummaries', async (event, { projectId }) => {
+    assertProject(projectId)
+    return await StoryBrainManager.getChapterSummaries(projectId)
+  })
+  safeHandle('consistency:writeSummaries', async (event, { projectId, summaries }) => {
+    assertProject(projectId)
+    return await StoryBrainManager.saveChapterSummaries(projectId, summaries)
   })
 
   // Export Handler
   safeHandle('export:saveDocx', async (event, { fileIds, options }) => {
     try {
       if (!currentProjectPath || !currentManifest) {
-        return { success: false, error: 'No project open' }
+        return {
+          success: false,
+          error: 'No project open'
+        }
       }
-
       const filesData = []
       for (const id of fileIds) {
         const item = currentManifest.tree[id]
@@ -957,7 +1123,6 @@ function registerIPCHandlers() {
           // It returns { success: true, content: ... }
           // content might be Tiptap JSON object or String
           const result = await fileManager.readFile(currentProjectPath, item)
-
           if (result.success) {
             let content = result.content
             if (typeof content === 'string') {
@@ -968,7 +1133,7 @@ function registerIPCHandlers() {
                   // If wrapped in { content: ... } or { body: ... }, normalize?
                   // Tiptap JSON usually starts with { type: 'doc' ... }
                 }
-              } catch (e) {
+              } catch {
                 // If parse fails, it might be HTML string (legacy)
                 // docxService needs Tiptap JSON.
                 // If we have HTML, we might need to convert HTML -> Tiptap JSON?
@@ -976,13 +1141,18 @@ function registerIPCHandlers() {
                 // For now, assume Tiptap JSON is present (as per fileManager logic).
               }
             }
-            filesData.push({ title: item.name, content })
+            filesData.push({
+              title: item.name,
+              content
+            })
           }
         }
       }
-
       if (filesData.length === 0) {
-        return { success: false, error: 'No files to export' }
+        return {
+          success: false,
+          error: 'No files to export'
+        }
       }
 
       // Generate Buffer
@@ -997,17 +1167,31 @@ function registerIPCHandlers() {
       const { filePath, canceled } = await dialog.showSaveDialog({
         title: 'Export to Word',
         defaultPath: defaultName,
-        filters: [{ name: 'Word Document', extensions: ['docx'] }]
+        filters: [
+          {
+            name: 'Word Document',
+            extensions: ['docx']
+          }
+        ]
       })
-
-      if (canceled || !filePath) return { success: false, canceled: true }
+      if (canceled || !filePath)
+        return {
+          success: false,
+          canceled: true
+        }
 
       // Write File
       writeFileSync(filePath, buffer)
-      return { success: true, filePath }
+      return {
+        success: true,
+        filePath
+      }
     } catch (error) {
       console.error('Export failed:', error)
-      return { success: false, error: error.message }
+      return {
+        success: false,
+        error: error.message
+      }
     }
   })
 
@@ -1015,9 +1199,11 @@ function registerIPCHandlers() {
   safeHandle('export:savePdf', async (event, { fileIds, options }) => {
     try {
       if (!currentProjectPath || !currentManifest) {
-        return { success: false, error: 'No project open' }
+        return {
+          success: false,
+          error: 'No project open'
+        }
       }
-
       const filesData = []
       // Re-use logic for file reading (duplicate for now to avoid refactor risk)
       for (const id of fileIds) {
@@ -1029,14 +1215,22 @@ function registerIPCHandlers() {
             if (typeof content === 'string') {
               try {
                 if (content.trim().startsWith('{')) content = JSON.parse(content)
-              } catch (e) {}
+              } catch {
+                /* Optional operation; failure leaves the current state unchanged. */
+              }
             }
-            filesData.push({ title: item.name, content })
+            filesData.push({
+              title: item.name,
+              content
+            })
           }
         }
       }
-
-      if (filesData.length === 0) return { success: false, error: 'No files to export' }
+      if (filesData.length === 0)
+        return {
+          success: false,
+          error: 'No files to export'
+        }
 
       // Determine default filename
       let baseName = currentManifest.name
@@ -1048,25 +1242,34 @@ function registerIPCHandlers() {
 
       // Simple sanitize for filename (remove invalid chars)
       const safeName = baseName.replace(/[<>:"/\\|?*]/g, '_')
-
       const now = new Date()
       const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-
       const defaultName = filesData.length === 1 ? `${safeName}.pdf` : `${safeName}_${dateStr}.pdf`
 
       // 1. Show Save Dialog FIRST to get the user's chosen filename
       const { filePath, canceled } = await dialog.showSaveDialog({
         title: 'Export to PDF',
         defaultPath: defaultName,
-        filters: [{ name: 'PDF Document', extensions: ['pdf'] }]
+        filters: [
+          {
+            name: 'PDF Document',
+            extensions: ['pdf']
+          }
+        ]
       })
-
-      if (canceled || !filePath) return { success: false, canceled: true }
+      if (canceled || !filePath)
+        return {
+          success: false,
+          canceled: true
+        }
 
       // 2. Derive Page Title from the chosen filename
       // removing usage of extension for the title
       const chosenFileName = basename(filePath, '.pdf')
-      const pdfOptions = { ...options, pageTitle: chosenFileName }
+      const pdfOptions = {
+        ...options,
+        pageTitle: chosenFileName
+      }
 
       // 3. Generate PDF with the correct title
       const { generatePdf } = await import('./services/pdfService.js')
@@ -1074,10 +1277,16 @@ function registerIPCHandlers() {
 
       // 4. Write File
       writeFileSync(filePath, buffer)
-      return { success: true, filePath }
+      return {
+        success: true,
+        filePath
+      }
     } catch (error) {
       console.error('PDF Export failed:', error)
-      return { success: false, error: error.message }
+      return {
+        success: false,
+        error: error.message
+      }
     }
   })
 
@@ -1092,11 +1301,12 @@ function registerIPCHandlers() {
         properties: ['openDirectory'],
         filters: []
       })
-
       if (scrivResult.canceled || !scrivResult.filePaths[0]) {
-        return { success: false, canceled: true }
+        return {
+          success: false,
+          canceled: true
+        }
       }
-
       const scrivPath = scrivResult.filePaths[0]
 
       // Validate it looks like a .scriv folder
@@ -1115,11 +1325,12 @@ function registerIPCHandlers() {
         defaultPath: projectName,
         properties: ['createDirectory']
       })
-
       if (destResult.canceled || !destResult.filePath) {
-        return { success: false, canceled: true }
+        return {
+          success: false,
+          canceled: true
+        }
       }
-
       const destPath = destResult.filePath
 
       // 3. Run import with progress
@@ -1129,9 +1340,7 @@ function registerIPCHandlers() {
           win.webContents.send('import:scrivener:progress', data)
         }
       }
-
       const result = await importScrivenerProject(scrivPath, destPath, onProgress)
-
       if (result.success) {
         // 4. Open the imported project
         const openResult = fileManager.openProject(destPath)
@@ -1143,13 +1352,18 @@ function registerIPCHandlers() {
           await loadCustomWords()
           SyncManager.setCurrentProject(destPath)
         }
-        return { ...result, manifest: openResult.manifest }
+        return {
+          ...result,
+          manifest: openResult.manifest
+        }
       }
-
       return result
     } catch (error) {
       console.error('[IPC] Scrivener import error:', error)
-      return { success: false, error: error.message }
+      return {
+        success: false,
+        error: error.message
+      }
     }
   })
 
@@ -1159,15 +1373,24 @@ function registerIPCHandlers() {
 
   safeHandle('characters:extract', async (event, { text, docId, projectId }) => {
     try {
-      if (!text || !docId || !projectId) return { success: false, error: 'Missing params' }
+      if (!text || !docId || !projectId)
+        return {
+          success: false,
+          error: 'Missing params'
+        }
       const result = await processChapterMentions(text, docId, projectId)
-      return { success: true, ...result }
+      return {
+        success: true,
+        ...result
+      }
     } catch (err) {
       console.error('[IPC] characters:extract error:', err)
-      return { success: false, error: err.message }
+      return {
+        success: false,
+        error: err.message
+      }
     }
   })
-
   safeHandle('characters:getForProject', async (event, { projectId }) => {
     try {
       if (!projectId) return []
@@ -1180,11 +1403,15 @@ function registerIPCHandlers() {
 
   // Development Database Query Runner
   safeHandle('debug:dbQuery', async (event, { sql }) => {
+    if (!is.dev) throw new Error('Database debugging is disabled in production')
     try {
       return runRawQuery(sql)
     } catch (err) {
       console.error('[IPC] debug:dbQuery error:', err)
-      return { success: false, error: err.message }
+      return {
+        success: false,
+        error: err.message
+      }
     }
   })
 }
@@ -1201,9 +1428,7 @@ app.on('window-all-closed', () => {
 app.on('will-quit', () => {
   closeDatabase()
 })
-
 let splashWindow = null
-
 function createSplashWindow() {
   splashWindow = new BrowserWindow({
     width: 500,
@@ -1219,10 +1444,8 @@ function createSplashWindow() {
       contextIsolation: false // For simple slash screen script
     }
   })
-
   const splashPath = join(__dirname, '../../resources/splash.html')
   splashWindow.loadFile(splashPath)
-
   splashWindow.center()
 }
 
@@ -1245,27 +1468,21 @@ app.whenReady().then(async () => {
 
       // Ensure we have a loaded project
       if (!currentProjectPath) {
-        return new Response('Forbidden', { status: 403 })
+        return new Response('Forbidden', {
+          status: 403
+        })
       }
 
       // Resolve absolute path
       // currentProjectPath is the anchor. decodedPath is "assets/foo.png"
-      const absolutePath = join(currentProjectPath, decodedPath)
-
-      // 🔐 Security check: prevent directory traversal
-      if (!absolutePath.startsWith(currentProjectPath)) {
-        console.error('[Main] Blocked access to:', absolutePath)
-        return new Response('Forbidden', { status: 403 })
-      }
-
-      // Normalize for net.fetch (needs file:///)
-      // absolutePath is D:\Projects\... on Windows
-      const fileUrl = `file:///${absolutePath.replace(/\\/g, '/')}`
-
+      const absolutePath = resolveWithin(currentProjectPath, decodedPath)
+      const fileUrl = pathToFileURL(absolutePath).href
       return net.fetch(fileUrl)
     } catch (error) {
       console.error('[Main] Media protocol error:', error)
-      return new Response('Not Found', { status: 404 })
+      return new Response('Not Found', {
+        status: 404
+      })
     }
   })
 
@@ -1274,8 +1491,11 @@ app.whenReady().then(async () => {
     if (splashWindow && !splashWindow.isDestroyed()) {
       splashWindow.webContents.send('status', 'Initializing database...')
     }
-    await initDatabase()
-
+    if (!(await initDatabase())) {
+      throw new Error(
+        'The local database could not be opened. Existing database files have been preserved. Check the application logs before attempting recovery.'
+      )
+    }
     if (splashWindow && !splashWindow.isDestroyed()) {
       splashWindow.webContents.send('status', 'Loading dictionaries...')
     }
@@ -1296,7 +1516,6 @@ app.whenReady().then(async () => {
     app.on('browser-window-created', (_, window) => {
       optimizer.watchWindowShortcuts(window)
     })
-
     if (splashWindow && !splashWindow.isDestroyed()) {
       splashWindow.webContents.send('status', 'Starting editor...')
     }
@@ -1308,7 +1527,6 @@ app.whenReady().then(async () => {
     // We need to modify createWindow to close splash when main is ready
     const windows = BrowserWindow.getAllWindows()
     const mainWindow = windows.find((w) => w !== splashWindow)
-
     if (mainWindow) {
       mainWindow.once('ready-to-show', () => {
         // Close splash when main is ready
@@ -1321,9 +1539,11 @@ app.whenReady().then(async () => {
     }
   } catch (error) {
     console.error('Startup failed:', error)
-    // If startup fails, close splash maybe? Or show error?
+    if (splashWindow && !splashWindow.isDestroyed()) splashWindow.close()
+    dialog.showErrorBox('Unable to start My Zen App', error.message)
+    app.quit()
+    return
   }
-
   app.on('activate', function () {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
@@ -1333,7 +1553,6 @@ app.whenReady().then(async () => {
     const win = BrowserWindow.fromWebContents(event.sender)
     if (win) win.minimize()
   })
-
   ipcMain.on('window:maximize', (event) => {
     const win = BrowserWindow.fromWebContents(event.sender)
     if (win) {
@@ -1344,7 +1563,6 @@ app.whenReady().then(async () => {
       }
     }
   })
-
   ipcMain.on('window:close', (event) => {
     const win = BrowserWindow.fromWebContents(event.sender)
     if (win) win.close()

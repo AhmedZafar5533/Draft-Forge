@@ -1,72 +1,42 @@
-import { useState, useEffect } from 'react'
+import { useEditorProjection } from './useEditorProjection'
 
 /**
  * Hook to extract and maintain a list of all inline comments from the TipTap editor state.
  * Works by iterating over the document's nodes and finding marks of type `comment`.
  */
-export const useComments = (editor) => {
-  const [comments, setComments] = useState([])
+function extractComments(document) {
+  const newCommentsMap = new Map()
 
-  useEffect(() => {
-    if (!editor) {
-      setComments([])
-      return
-    }
+  document.descendants((node, pos) => {
+    if (!node.isText) return true
 
-    const extractComments = () => {
-      const newCommentsMap = new Map()
+    const commentMarks = node.marks.filter((mark) => mark.type.name === 'comment')
 
-      editor.state.doc.descendants((node, pos) => {
-        if (!node.isText) return true
+    commentMarks.forEach((mark) => {
+      const { id, text, timestamp } = mark.attrs
 
-        const commentMarks = node.marks.filter((mark) => mark.type.name === 'comment')
-
-        commentMarks.forEach((mark) => {
-          const { id, text, timestamp } = mark.attrs
-
-          if (!newCommentsMap.has(id)) {
-            newCommentsMap.set(id, {
-              id,
-              text: text || '',
-              timestamp: timestamp || Date.now(),
-              from: pos,
-              to: pos + node.nodeSize,
-              quote: node.text
-            })
-          } else {
-            // Mark spans multiple nodes. Extend the end position & quote.
-            const existing = newCommentsMap.get(id)
-            existing.to = pos + node.nodeSize
-            existing.quote += node.text
-          }
+      if (!newCommentsMap.has(id)) {
+        newCommentsMap.set(id, {
+          id,
+          text: text || '',
+          timestamp: timestamp || null,
+          from: pos,
+          to: pos + node.nodeSize,
+          quote: node.text
         })
-        return true
-      })
+      } else {
+        // Mark spans multiple nodes. Extend the end position & quote.
+        const existing = newCommentsMap.get(id)
+        existing.to = pos + node.nodeSize
+        existing.quote += node.text
+      }
+    })
+    return true
+  })
 
-      const commentsArray = Array.from(newCommentsMap.values()).sort((a, b) => a.from - b.from)
+  const commentsArray = Array.from(newCommentsMap.values()).sort((a, b) => a.from - b.from)
 
-      setComments(commentsArray)
-    }
-
-    extractComments()
-
-    let timer = null
-    const handleUpdate = () => {
-      if (timer) clearTimeout(timer)
-      timer = setTimeout(() => {
-        if (!editor.isDestroyed) {
-          extractComments()
-        }
-      }, 300)
-    }
-
-    editor.on('update', handleUpdate)
-
-    return () => {
-      if (timer) clearTimeout(timer)
-      editor.off('update', handleUpdate)
-    }
-  }, [editor])
-
-  return comments
+  return commentsArray
 }
+
+export const useComments = (editor) => useEditorProjection(editor, extractComments, 300)

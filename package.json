@@ -1,21 +1,24 @@
 {
   "name": "my-zen-app",
   "version": "1.0.0",
-  "description": "An Electron application with React",
+  "description": "Desktop writing workspace with manuscript editing, continuity analysis and encrypted backups",
   "main": "./out/main/index.js",
-  "author": "example.com",
-  "homepage": "https://electron-vite.org",
+  "author": "My Zen App",
   "scripts": {
     "format": "prettier --write .",
     "lint": "eslint --cache .",
     "start": "electron-vite preview",
     "dev": "electron-vite dev",
-    "build": "electron-vite build",
+    "build": "electron-vite build && node scripts/check-preload.mjs && node scripts/check-renderer-size.mjs",
     "postinstall": "electron-builder install-app-deps",
     "build:unpack": "npm run build && electron-builder --dir",
     "build:win": "npm run build && electron-builder --win",
     "build:mac": "npm run build && electron-builder --mac",
-    "build:linux": "npm run build && electron-builder --linux"
+    "build:linux": "npm run build && electron-builder --linux",
+    "test": "node --test --test-isolation=none --test-reporter=tap server/test/*.test.cjs test/*.test.mjs && npm run test:grammar",
+    "test:grammar": "node test-grammar-checker.mjs",
+    "lint:correctness": "node scripts/check-correctness.mjs",
+    "benchmark:project": "node scripts/benchmark-project.mjs"
   },
   "dependencies": {
     "@electron-toolkit/preload": "^3.0.2",
@@ -33,11 +36,11 @@
     "jszip": "^3.10.1",
     "mammoth": "^1.11.0",
     "nspell": "^2.1.5",
+    "prop-types": "^15.8.1",
     "react-markdown": "^10.1.0",
     "react-syntax-highlighter": "^16.1.1",
     "remark-gfm": "^4.0.1",
     "rfc6902": "^5.1.2",
-    "simple-spellchecker": "^1.0.2",
     "sql.js": "^1.13.0",
     "uuid": "^13.0.0"
   },
@@ -67,7 +70,7 @@
     "@tiptap/starter-kit": "^3.17.1",
     "@vitejs/plugin-react": "^5.1.1",
     "autoprefixer": "^10.4.23",
-    "electron": "^39.2.6",
+    "electron": "^44.5.1",
     "electron-builder": "^26.4.0",
     "electron-vite": "^5.0.0",
     "eslint": "^9.39.1",
@@ -84,5 +87,8 @@
     "tailwindcss": "^4.1.18",
     "vite": "^7.2.6",
     "zustand": "^5.0.10"
+  },
+  "engines": {
+    "node": ">=24.0.0"
   }
 }

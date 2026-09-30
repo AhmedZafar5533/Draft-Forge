@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react'
-import { Check, BookOpen, Ban, X } from 'lucide-react'
+import { useState, useEffect, useRef } from 'react'
+import { Check, BookOpen, Ban } from 'lucide-react'
 
 const SpellCheckMenu = () => {
   const [visible, setVisible] = useState(false)
@@ -41,7 +41,10 @@ const SpellCheckMenu = () => {
       if (visible) setVisible(false)
     }
     window.addEventListener('click', handleGlobalClick)
-    return () => window.removeEventListener('click', handleGlobalClick)
+    return () => {
+      if (typeof removeListener === 'function') removeListener()
+      window.removeEventListener('click', handleGlobalClick)
+    }
   }, [visible])
 
   const handleReplace = (word) => {

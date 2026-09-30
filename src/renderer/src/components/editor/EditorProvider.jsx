@@ -1,4 +1,5 @@
-import React, { createContext, useContext } from 'react'
+import PropTypes from 'prop-types'
+import { EditorContext } from './editorContext'
 import { useEditor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import Placeholder from '@tiptap/extension-placeholder'
@@ -10,18 +11,6 @@ import Link from '@tiptap/extension-link'
 import { TextStyle } from '@tiptap/extension-text-style'
 import { FontFamily } from '@tiptap/extension-font-family'
 import { useStore } from '../../store/store'
-
-// Create Editor Context
-const EditorContext = createContext(null)
-
-// Custom hook to use editor
-export const useEditorContext = () => {
-  const context = useContext(EditorContext)
-  if (!context) {
-    throw new Error('useEditorContext must be used within EditorProvider')
-  }
-  return context
-}
 
 // Editor Provider Component
 export const EditorProvider = ({ children }) => {
@@ -67,6 +56,9 @@ export const EditorProvider = ({ children }) => {
   })
 
   return <EditorContext.Provider value={editor}>{children}</EditorContext.Provider>
+}
+EditorProvider.propTypes = {
+  children: PropTypes.node
 }
 
 export default EditorProvider

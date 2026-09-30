@@ -1,8 +1,6 @@
 const dotenv = require('dotenv')
 dotenv.config()
-
-const { getPresignedUploadUrl, getPresignedDownloadUrl, isConfigured } = require('./src/services/r2Service')
-
+const { getPresignedUploadUrl, isConfigured } = require('./src/services/r2Service')
 async function run() {
   console.log('Is Configured:', isConfigured())
   try {
@@ -12,5 +10,4 @@ async function run() {
     console.error('Error generating upload URL:', err)
   }
 }
-
 run()

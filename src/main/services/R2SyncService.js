@@ -1,5 +1,7 @@
+import SupabaseAuthService from './SupabaseAuthService'
+import { randomUUID } from 'crypto'
 import { net } from 'electron'
-import zlib from 'zlib'
+import { encodeBackup, decodeBackup } from './cloudCodec.js'
 import fs from 'fs'
 import path from 'path'
 
@@ -16,11 +18,13 @@ class R2SyncService {
   constructor() {
     this._token = null
     this._backendUrl = null
+    this.configurationVersion = 0
   }
 
   // ── Configuration ──────────────────────────────────────────────────────────
 
   configure({ token, backendUrl }) {
+    this.configurationVersion++
     this._token = token
     this._backendUrl = backendUrl
   }
@@ -35,6 +39,11 @@ class R2SyncService {
    * Make a JSON request to the backend.
    */
   async _apiRequest(method, endpoint, body = null) {
+    const configurationVersion = this.configurationVersion
+    this._token = await SupabaseAuthService.ensureValidToken()
+    if (configurationVersion !== this.configurationVersion)
+      throw new Error('Cloud account changed during operation')
+    if (!this._token) throw new Error('Please sign in again')
     const url = `${this._backendUrl}${endpoint}`
     const headers = {
       'Content-Type': 'application/json',
@@ -44,12 +53,23 @@ class R2SyncService {
 
     return new Promise((resolve, reject) => {
       const request = net.request({ method, url })
+      const deadline = setTimeout(() => {
+        request.abort()
+        reject(new Error('Cloud request timed out'))
+      }, 30000)
+      request.on('close', () => clearTimeout(deadline))
       Object.entries(headers).forEach(([k, v]) => request.setHeader(k, v))
 
       let rawData = ''
       request.on('response', (response) => {
-        response.on('data', (chunk) => { rawData += chunk.toString() })
+        response.on('data', (chunk) => {
+          rawData += chunk.toString()
+        })
         response.on('end', () => {
+          if (configurationVersion !== this.configurationVersion) {
+            reject(new Error('Cloud account changed during operation'))
+            return
+          }
           try {
             const parsed = JSON.parse(rawData)
             if (response.statusCode >= 400) {
@@ -57,7 +77,7 @@ class R2SyncService {
             } else {
               resolve(parsed)
             }
-          } catch (e) {
+          } catch {
             reject(new Error(`Failed to parse response: ${rawData.slice(0, 200)}`))
           }
         })
@@ -74,11 +94,17 @@ class R2SyncService {
   /**
    * Request a presigned upload or download URL from the backend.
    */
-  async _getPresignedUrl(operation, relativePath, contentType = 'application/octet-stream') {
+  async _getPresignedUrl(
+    operation,
+    relativePath,
+    contentType = 'application/octet-stream',
+    expectedETag = undefined
+  ) {
     const data = await this._apiRequest('POST', '/api/sync/url', {
       operation,
       relativePath,
-      contentType
+      contentType,
+      expectedETag
     })
     return data.url
   }
@@ -105,7 +131,7 @@ class R2SyncService {
       return map
     } catch (err) {
       console.error('[R2SyncService] listProjectFiles error:', err)
-      return new Map()
+      throw err
     }
   }
 
@@ -114,7 +140,7 @@ class R2SyncService {
    */
   async listProjects() {
     const data = await this._apiRequest('GET', '/api/sync/projects')
-    return data.projects || []
+    return (data.projects || []).filter((name) => !name.startsWith('.'))
   }
 
   // ── Upload ─────────────────────────────────────────────────────────────────
@@ -122,24 +148,39 @@ class R2SyncService {
   /**
    * Upload a buffer directly to R2 via a presigned PUT URL.
    */
-  async uploadBuffer(relativePath, buffer, contentType = 'application/octet-stream') {
-    const url = await this._getPresignedUrl('upload', relativePath, contentType)
+  async uploadBuffer(
+    relativePath,
+    buffer,
+    contentType = 'application/octet-stream',
+    expectedETag = undefined
+  ) {
+    const url = await this._getPresignedUrl('upload', relativePath, contentType, expectedETag)
     console.log('[R2SyncService] Uploading buffer to:', url.split('?')[0])
 
     const response = await fetch(url, {
       method: 'PUT',
       headers: {
-        'Content-Type': contentType
+        'Content-Type': contentType,
+        ...(expectedETag === null
+          ? { 'If-None-Match': '*' }
+          : expectedETag
+            ? { 'If-Match': expectedETag }
+            : {})
       },
-      body: buffer
+      body: buffer,
+      signal: AbortSignal.timeout(60000)
     })
 
     if (!response.ok) {
+      if ([409, 412].includes(response.status))
+        throw new Error(
+          'Cloud file changed during upload. Restore to a separate folder before continuing.'
+        )
       const body = await response.text()
       throw new Error(`R2 upload failed: HTTP ${response.status} – ${body.slice(0, 200)}`)
     }
 
-    return { success: true }
+    return { success: true, etag: response.headers.get('etag') }
   }
 
   // ── Download ───────────────────────────────────────────────────────────────
@@ -152,11 +193,14 @@ class R2SyncService {
     console.log('[R2SyncService] Downloading from:', url.split('?')[0])
 
     const response = await fetch(url, {
-      method: 'GET'
+      method: 'GET',
+      signal: AbortSignal.timeout(60000)
     })
 
     if (!response.ok) {
-      throw new Error(`R2 download failed: HTTP ${response.status}`)
+      throw Object.assign(new Error(`R2 download failed: HTTP ${response.status}`), {
+        status: response.status
+      })
     }
 
     const arrayBuffer = await response.arrayBuffer()
@@ -178,23 +222,25 @@ class R2SyncService {
    * @param {object|null} crypto     - CryptoService instance (or null to skip encryption)
    * @returns {Promise<void>}
    */
-  async uploadLocalFile(localFilePath, remoteRelPath, crypto = null) {
+  async uploadLocalFile(
+    localFilePath,
+    remoteRelPath,
+    crypto = null,
+    expectedETag = undefined,
+    content = null
+  ) {
     const filename = path.basename(localFilePath)
     const isAlreadyGzipped = filename.endsWith('.gz')
 
-    let content = fs.readFileSync(localFilePath)
-
-    // Compress (unless already gzipped)
-    let body = isAlreadyGzipped ? content : zlib.gzipSync(content)
-
-    // Encrypt
-    if (crypto && crypto.keyData) {
-      const { encryptedData, iv, authTag } = crypto.encrypt(body)
-      body = Buffer.concat([iv, authTag, encryptedData])
-    }
-
-    await this.uploadBuffer(remoteRelPath, body, 'application/octet-stream')
+    const body = encodeBackup(content ?? fs.readFileSync(localFilePath), crypto, isAlreadyGzipped)
+    const result = await this.uploadBuffer(
+      remoteRelPath,
+      body,
+      'application/octet-stream',
+      expectedETag
+    )
     console.log(`[R2SyncService] Uploaded: ${remoteRelPath}`)
+    return result
   }
 
   /**
@@ -205,29 +251,17 @@ class R2SyncService {
    * @returns {Promise<void>}
    */
   async downloadToFile(remoteRelPath, localFilePath, crypto = null) {
-    let data = await this.downloadFile(remoteRelPath)
-
-    // Decrypt
-    if (crypto && crypto.keyData && data.length > 28) {
-      try {
-        const iv = data.subarray(0, 12)
-        const authTag = data.subarray(12, 28)
-        const ciphertext = data.subarray(28)
-        data = crypto.decrypt(ciphertext, iv, authTag)
-      } catch (e) {
-        console.warn(`[R2SyncService] Decryption failed for ${remoteRelPath}, using raw:`, e.message)
-      }
-    }
-
-    // Decompress (skip for .gz targets)
-    const isGzTarget = localFilePath.endsWith('.gz')
-    if (!isGzTarget) {
-      try { data = zlib.gunzipSync(data) } catch (_) { /* not compressed */ }
-    }
+    const configurationVersion = this.configurationVersion
+    const encoded = await this.downloadFile(remoteRelPath)
+    if (configurationVersion !== this.configurationVersion)
+      throw new Error('Cloud account changed during restore')
+    const data = decodeBackup(encoded, crypto, localFilePath.endsWith('.gz'))
 
     const dir = path.dirname(localFilePath)
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
-    fs.writeFileSync(localFilePath, data)
+    const temp = localFilePath + `.${randomUUID()}.tmp`
+    fs.writeFileSync(temp, data)
+    fs.renameSync(temp, localFilePath)
     console.log(`[R2SyncService] Downloaded: ${remoteRelPath} → ${localFilePath}`)
   }
 }

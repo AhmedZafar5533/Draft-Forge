@@ -1,10 +1,8 @@
 import { Extension } from '@tiptap/core'
 import { Decoration, DecorationSet } from 'prosemirror-view'
 import { Plugin, PluginKey } from 'prosemirror-state'
-
 export const Search = Extension.create({
   name: 'search',
-
   addOptions() {
     return {
       searchTerm: '',
@@ -12,7 +10,6 @@ export const Search = Extension.create({
       searchResultCurrentClass: 'search-result-current'
     }
   },
-
   addStorage() {
     return {
       searchTerm: '',
@@ -20,45 +17,47 @@ export const Search = Extension.create({
       currentIndex: -1
     }
   },
-
   addCommands() {
     return {
       setSearchTerm:
         (searchTerm) =>
-        ({ editor, tr, dispatch }) => {
+        ({ editor, dispatch }) => {
           this.storage.searchTerm = searchTerm
           this.storage.currentIndex = -1 // Reset index on new search
 
           // Trigger update to refresh decorations
           if (dispatch) {
             // We can just use a metadata transaction to trigger plugin update
-            editor.view.dispatch(editor.state.tr.setMeta('search', { searchTerm }))
+            editor.view.dispatch(
+              editor.state.tr.setMeta('search', {
+                searchTerm
+              })
+            )
           }
           return true
         },
-
       clearSearch:
         () =>
         ({ editor, dispatch }) => {
           this.storage.searchTerm = ''
           this.storage.results = []
           this.storage.currentIndex = -1
-
           if (dispatch) {
-            editor.view.dispatch(editor.state.tr.setMeta('search', { clear: true }))
+            editor.view.dispatch(
+              editor.state.tr.setMeta('search', {
+                clear: true
+              })
+            )
           }
           return true
         },
-
       findNext:
         () =>
         ({ editor, view }) => {
           const { results, currentIndex } = this.storage
           if (results.length === 0) return false
-
           const nextIndex = (currentIndex + 1) % results.length
           this.storage.currentIndex = nextIndex
-
           const position = results[nextIndex]
           if (position) {
             // Scroll to view and select (optional, maybe just scroll)
@@ -77,32 +76,34 @@ export const Search = Extension.create({
             tr.scrollIntoView()
 
             // Trigger decoration update for "current" class
-            view.dispatch(tr.setMeta('search', { move: true }))
+            view.dispatch(
+              tr.setMeta('search', {
+                move: true
+              })
+            )
 
             // Manually scroll to the element (fallback)
             requestAnimationFrame(() => {
               const current = view.dom.querySelector(`.${this.options.searchResultCurrentClass}`)
               if (current) {
-                current.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                current.scrollIntoView({
+                  behavior: 'smooth',
+                  block: 'center'
+                })
               }
             })
-
             return true
           }
           return false
         },
-
       findPrevious:
         () =>
         ({ editor, view }) => {
           const { results, currentIndex } = this.storage
           if (results.length === 0) return false
-
           let prevIndex = currentIndex - 1
           if (prevIndex < 0) prevIndex = results.length - 1
-
           this.storage.currentIndex = prevIndex
-
           const position = results[prevIndex]
           if (position) {
             const tr = editor.state.tr
@@ -110,30 +111,31 @@ export const Search = Extension.create({
               editor.state.selection.constructor.near(editor.state.doc.resolve(position.from))
             )
             tr.scrollIntoView()
-
-            view.dispatch(tr.setMeta('search', { move: true }))
-
+            view.dispatch(
+              tr.setMeta('search', {
+                move: true
+              })
+            )
             requestAnimationFrame(() => {
               const current = view.dom.querySelector(`.${this.options.searchResultCurrentClass}`)
               if (current) {
-                current.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                current.scrollIntoView({
+                  behavior: 'smooth',
+                  block: 'center'
+                })
               }
             })
-
             return true
           }
           return false
         },
-
       replace:
         (replacement) =>
         ({ editor, state, dispatch }) => {
           const { results, currentIndex } = this.storage
           if (results.length === 0 || currentIndex === -1) return false
-
           const currentResult = results[currentIndex]
           if (!currentResult) return false
-
           if (dispatch) {
             // Replace text
             const tr = state.tr.insertText(replacement, currentResult.from, currentResult.to)
@@ -159,13 +161,11 @@ export const Search = Extension.create({
           }
           return true
         },
-
       replaceAll:
         (replacement) =>
         ({ editor, state, dispatch }) => {
           const { results } = this.storage
           if (results.length === 0) return false
-
           if (dispatch) {
             const tr = state.tr
 
@@ -176,21 +176,17 @@ export const Search = Extension.create({
 
             // Clone results to sort reverse
             const sortedResults = [...results].sort((a, b) => b.from - a.from)
-
             sortedResults.forEach((result) => {
               tr.insertText(replacement, result.from, result.to)
             })
-
             editor.view.dispatch(tr)
           }
           return true
         }
     }
   },
-
   addProseMirrorPlugins() {
     const extensionThis = this
-
     return [
       new Plugin({
         key: new PluginKey('search'),
@@ -200,7 +196,6 @@ export const Search = Extension.create({
           },
           apply(tr, oldSet, oldState, newState) {
             const searchTerm = extensionThis.storage.searchTerm
-
             if (!searchTerm) {
               extensionThis.storage.results = []
               return DecorationSet.empty
@@ -210,24 +205,22 @@ export const Search = Extension.create({
             if (!tr.docChanged && !tr.getMeta('search')) {
               return oldSet.map(tr.mapping, tr.doc)
             }
-
             const { doc } = newState
             const decorations = []
             const results = []
-
             const lowerSearchTerm = searchTerm.toLowerCase()
-
             doc.descendants((node, pos) => {
               if (node.isText) {
                 const text = node.text
                 const lowerText = text.toLowerCase()
-
                 let index = lowerText.indexOf(lowerSearchTerm)
                 while (index >= 0) {
                   const from = pos + index
                   const to = from + lowerSearchTerm.length
-
-                  results.push({ from, to })
+                  results.push({
+                    from,
+                    to
+                  })
 
                   // We'll determine "current" class later or here if we knew
                   // But wait, apply() returns the state storage.
@@ -263,10 +256,12 @@ export const Search = Extension.create({
               const className = isCurrent
                 ? extensionThis.options.searchResultCurrentClass
                 : extensionThis.options.searchResultClass
-
-              decorations.push(Decoration.inline(res.from, res.to, { class: className }))
+              decorations.push(
+                Decoration.inline(res.from, res.to, {
+                  class: className
+                })
+              )
             })
-
             return DecorationSet.create(doc, decorations)
           }
         },

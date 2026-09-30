@@ -49,12 +49,14 @@ function userPrefix(userId) {
  */
 function isSafePath(relativePath) {
   if (!relativePath || typeof relativePath !== 'string') return false
-  
-  // Normalize resolves '..' and '.' references
-  const normalized = path.normalize(relativePath)
-  
-  // Enforce relative paths that do not climb above the base directory
-  return !normalized.startsWith('..') && !path.isAbsolute(normalized)
+
+  return (
+    !relativePath.includes('\\') &&
+    !relativePath.includes(':') &&
+    !relativePath.includes('\0') &&
+    !path.isAbsolute(relativePath) &&
+    relativePath.split('/').every((part) => part && part !== '..' && part !== '.')
+  )
 }
 
 /**
@@ -66,7 +68,13 @@ async function handleGetUrl(req, res) {
   if (!requireR2(res)) return
   if (!requireAuth(req, res)) return
 
-  const { operation, relativePath, contentType } = req.body
+  const { operation, relativePath, contentType, expectedETag } = req.body
+  if (
+    expectedETag !== undefined &&
+    expectedETag !== null &&
+    (typeof expectedETag !== 'string' || !/^"?[a-fA-F0-9-]{1,100}"?$/.test(expectedETag))
+  )
+    return res.status(400).json({ error: 'Invalid cloud version' })
   if (!operation || !relativePath) {
     return res.status(400).json({ error: 'Missing required fields: operation, relativePath' })
   }
@@ -81,7 +89,7 @@ async function handleGetUrl(req, res) {
     const key = `${userPrefix(req.user.id)}${relativePath}`
     let url
     if (operation === 'upload') {
-      url = await getPresignedUploadUrl(key, contentType)
+      url = await getPresignedUploadUrl(key, contentType, expectedETag)
     } else {
       url = await getPresignedDownloadUrl(key)
     }
@@ -108,9 +116,7 @@ async function handleListFiles(req, res) {
     return res.status(400).json({ error: 'Invalid or unsafe projectName provided' })
   }
 
-  const prefix = projectName
-    ? `${userPrefix(req.user.id)}${projectName}/`
-    : userPrefix(req.user.id)
+  const prefix = projectName ? `${userPrefix(req.user.id)}${projectName}/` : userPrefix(req.user.id)
 
   try {
     const objects = await listObjects(prefix)
@@ -168,9 +174,7 @@ async function handleListProjects(req, res) {
     const prefix = userPrefix(req.user.id)
     const subPrefixes = await listPrefixes(prefix)
     // Strip the user prefix and trailing slash to get clean project names
-    const projects = subPrefixes.map((p) =>
-      p.replace(prefix, '').replace(/\/$/, '')
-    )
+    const projects = subPrefixes.map((p) => p.replace(prefix, '').replace(/\/$/, ''))
     return res.json({ projects })
   } catch (err) {
     console.error('[SyncController] handleListProjects error:', err)

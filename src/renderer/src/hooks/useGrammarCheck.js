@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useStore } from '../store/store'
 import { grammarPluginKey } from '../extensions/GrammarHighlight'
 
@@ -193,7 +193,7 @@ export function useGrammarCheck(fullText, fileId, editor) {
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current)
     }
-  }, [fullText, ignoredIssues, fileId, editor])
+  }, [fullText, ignoredIssues, ignoredIssuesAll, fileId, editor])
 
   const isStale = fullText !== lastProcessedTextRef.current
   const effectiveLoading = isLoading || !!(fullText && isStale)

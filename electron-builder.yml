@@ -1,5 +1,5 @@
 # Electron Builder Config - Optimized for size & production
-appId: com.example.myzenapp
+appId: com.myzenapp.desktop
 productName: My Zen App
 
 # Where resources (icons, etc.) live
@@ -44,7 +44,7 @@ files:
 # ASAR packaging (Compresses code)
 asar: true
 asarUnpack:
-  - '**/*.node' # Unpack native modules (like simple-spellchecker)
+  - '**/*.node' # Unpack native modules
 
 # Windows build
 win:
@@ -67,7 +67,7 @@ nsis:
 # macOS build
 mac:
   target: dmg
-  icon: resources/icon.icns
+  icon: build/icon.icns
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
     NSDocumentsFolderUsageDescription: Application requests access to the user's Documents folder.
@@ -77,8 +77,6 @@ mac:
 linux:
   target:
     - AppImage
-    - deb
-  maintainer: example.com
   category: Utility
   icon: resources/icon.png
 
@@ -86,10 +84,7 @@ linux:
 npmRebuild: false # Don't rebuild node_modules unnecessarily
 compression: maximum # Max compression for installer
 
-# Publish configuration (auto-update server)
-publish:
-  provider: generic
-  url: https://example.com/auto-updates
+# Configure signing, notarization and a real update provider before distribution.
 
 # Only include English locale to reduce Chromium size (~40MB saving)
 electronLanguages:

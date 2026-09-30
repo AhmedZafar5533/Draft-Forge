@@ -1,5 +1,4 @@
-import React from 'react'
-import { AlertTriangle, X } from 'lucide-react'
+import { AlertTriangle } from 'lucide-react'
 import { useStore } from '../../store/store'
 
 const DeleteConfirmationModal = () => {
@@ -28,8 +27,10 @@ const DeleteConfirmationModal = () => {
             </h3>
             <p className="text-sm text-gray-500 dark:text-neutral-400 mb-6">
               Are you sure you want to delete{' '}
-              <span className="font-bold text-gray-700 dark:text-neutral-300">"{item.name}"</span>?
-              {item.type === 'folder' && ' This will permanently delete all contents inside.'}
+              <span className="font-bold text-gray-700 dark:text-neutral-300">
+                &quot;{item.name}&quot;
+              </span>
+              ?{item.type === 'folder' && ' This will permanently delete all contents inside.'}
               <br />
               This action cannot be undone.
             </p>

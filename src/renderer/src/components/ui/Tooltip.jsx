@@ -1,4 +1,5 @@
-import React, { useState, useRef, useEffect } from 'react'
+import PropTypes from 'prop-types'
+import { useState, useRef, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 
 const Tooltip = ({ children, content, title, description, text, position = 'bottom' }) => {
@@ -49,7 +50,9 @@ const Tooltip = ({ children, content, title, description, text, position = 'bott
     const displayTitle = title || text
     return (
       <div className="text-center">
-        {displayTitle && <div className="font-semibold text-[11px] leading-tight">{displayTitle}</div>}
+        {displayTitle && (
+          <div className="font-semibold text-[11px] leading-tight">{displayTitle}</div>
+        )}
         {description && (
           <div className="font-normal opacity-75 text-[10px] mt-0.5">{description}</div>
         )}
@@ -129,6 +132,14 @@ const Tooltip = ({ children, content, title, description, text, position = 'bott
         )}
     </>
   )
+}
+Tooltip.propTypes = {
+  children: PropTypes.node,
+  content: PropTypes.oneOfType([PropTypes.string, PropTypes.number, PropTypes.object]),
+  description: PropTypes.string,
+  position: PropTypes.string,
+  text: PropTypes.string,
+  title: PropTypes.string
 }
 
 export default Tooltip

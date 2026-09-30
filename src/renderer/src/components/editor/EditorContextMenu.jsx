@@ -1,4 +1,5 @@
-import React, { useLayoutEffect, useEffect, useRef, useState } from 'react'
+import PropTypes from 'prop-types'
+import { useLayoutEffect, useEffect, useRef, useState, useCallback } from 'react'
 import {
   Scissors,
   Copy,
@@ -14,22 +15,16 @@ import {
   MessageSquarePlus
 } from 'lucide-react'
 import { useStore } from '../../store/store'
-
 const EditorContextMenu = ({ editor, position, onClose, spellCheckData, grammarCheckData }) => {
   const openCommentsSidebar = useStore((state) => state.openCommentsSidebar)
   const menuRef = useRef(null)
-
   const [isClosing, setIsClosing] = useState(false)
-  const [coords, setCoords] = useState(position)
-  const [origin, setOrigin] = useState('top left')
-
-  const handleClose = () => {
+  const handleClose = useCallback(() => {
     setIsClosing(true)
     setTimeout(() => {
       onClose()
     }, 150)
-  }
-
+  }, [onClose])
   useLayoutEffect(() => {
     if (menuRef.current) {
       const rect = menuRef.current.getBoundingClientRect()
@@ -44,17 +39,16 @@ const EditorContextMenu = ({ editor, position, onClose, spellCheckData, grammarC
       if (y + rect.height > window.innerHeight) {
         y = window.innerHeight - rect.height - 10
       }
-
-      setCoords({ x, y })
+      menuRef.current.style.left = `${x}px`
+      menuRef.current.style.top = `${y}px`
 
       // Calculate origin relative to the new coordinates
       // This ensures the animation grows exactly from the cursor position
       const originX = position.x - x
       const originY = position.y - y
-      setOrigin(`${originX}px ${originY}px`)
+      menuRef.current.style.transformOrigin = `${originX}px ${originY}px`
     }
   }, [position])
-
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (menuRef.current && !menuRef.current.contains(event.target)) {
@@ -64,12 +58,11 @@ const EditorContextMenu = ({ editor, position, onClose, spellCheckData, grammarC
     // Also close on scroll or generic click
     document.addEventListener('mousedown', handleClickOutside)
     return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [onClose])
-
+  }, [handleClose])
   if (!editor) return null
 
   // Selection State
-  const { from, to, empty } = editor.state.selection
+  const { empty } = editor.state.selection
   const hasSelection = !empty
 
   // Spell Check Actions
@@ -85,12 +78,10 @@ const EditorContextMenu = ({ editor, position, onClose, spellCheckData, grammarC
     if (hasSelection) editor.chain().deleteSelection().run()
     onClose()
   }
-
   const handleCopy = () => {
     document.execCommand('copy')
     onClose()
   }
-
   const handlePaste = async () => {
     try {
       const text = await navigator.clipboard.readText()
@@ -103,12 +94,10 @@ const EditorContextMenu = ({ editor, position, onClose, spellCheckData, grammarC
     }
     onClose()
   }
-
   const handleSelectAll = () => {
     editor.chain().focus().selectAll().run()
     onClose()
   }
-
   const handleDelete = () => {
     editor.chain().focus().deleteSelection().run()
     onClose()
@@ -119,11 +108,13 @@ const EditorContextMenu = ({ editor, position, onClose, spellCheckData, grammarC
     editor.chain().focus().toggleMark(mark).run()
     handleClose()
   }
-
   return (
     <div
       ref={menuRef}
-      style={{ top: coords.y, left: coords.x, transformOrigin: origin }}
+      style={{
+        top: position.y,
+        left: position.x
+      }}
       className={`fixed z-[100] w-56 bg-white dark:bg-neutral-800 rounded-lg shadow-xl border border-gray-100 dark:border-neutral-700 py-1.5 flex flex-col gap-0.5
         ${isClosing ? 'animate-out fade-out zoom-out-95 duration-150' : 'animate-in fade-in zoom-in-95 duration-100'}
       `}
@@ -136,7 +127,17 @@ const EditorContextMenu = ({ editor, position, onClose, spellCheckData, grammarC
               key={index}
               onClick={() => {
                 const { from, to } = editor.state.selection
-                editor.chain().focus().insertContentAt({ from, to }, suggestion).run()
+                editor
+                  .chain()
+                  .focus()
+                  .insertContentAt(
+                    {
+                      from,
+                      to
+                    },
+                    suggestion
+                  )
+                  .run()
                 handleClose()
               }}
               className="w-full text-left px-3 py-1.5 text-sm font-medium text-gray-900 dark:text-gray-100 hover:bg-blue-50 dark:hover:bg-blue-900/30 hover:text-blue-600 dark:hover:text-blue-400"
@@ -206,7 +207,17 @@ const EditorContextMenu = ({ editor, position, onClose, spellCheckData, grammarC
               key={index}
               onClick={() => {
                 const { from, to } = editor.state.selection
-                editor.chain().focus().insertContentAt({ from, to }, suggestion).run()
+                editor
+                  .chain()
+                  .focus()
+                  .insertContentAt(
+                    {
+                      from,
+                      to
+                    },
+                    suggestion
+                  )
+                  .run()
                 handleClose()
               }}
               className="w-full text-left px-3 py-1.5 text-sm font-medium text-gray-900 dark:text-gray-100 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 hover:text-emerald-600 dark:hover:text-emerald-400"
@@ -309,7 +320,15 @@ const EditorContextMenu = ({ editor, position, onClose, spellCheckData, grammarC
         <button
           onClick={() => {
             const id = crypto.randomUUID()
-            editor.chain().focus().setComment({ id, text: '', timestamp: Date.now() }).run()
+            editor
+              .chain()
+              .focus()
+              .setComment({
+                id,
+                text: '',
+                timestamp: Date.now()
+              })
+              .run()
             openCommentsSidebar()
             handleClose()
           }}
@@ -389,5 +408,11 @@ const EditorContextMenu = ({ editor, position, onClose, spellCheckData, grammarC
     </div>
   )
 }
-
+EditorContextMenu.propTypes = {
+  editor: PropTypes.object,
+  grammarCheckData: PropTypes.object,
+  onClose: PropTypes.func,
+  position: PropTypes.object,
+  spellCheckData: PropTypes.object
+}
 export default EditorContextMenu

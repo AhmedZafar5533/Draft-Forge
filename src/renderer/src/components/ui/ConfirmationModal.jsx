@@ -1,4 +1,5 @@
-import React from 'react'
+import PropTypes from 'prop-types'
+
 import { AlertTriangle, X } from 'lucide-react'
 
 const ConfirmationModal = ({
@@ -64,6 +65,16 @@ const ConfirmationModal = ({
       </div>
     </div>
   )
+}
+ConfirmationModal.propTypes = {
+  confirmStyle: PropTypes.string,
+  confirmText: PropTypes.string,
+  isOpen: PropTypes.bool,
+  message: PropTypes.string,
+  onCancel: PropTypes.func,
+  onConfirm: PropTypes.func,
+  showCancel: PropTypes.bool,
+  title: PropTypes.string
 }
 
 export default ConfirmationModal

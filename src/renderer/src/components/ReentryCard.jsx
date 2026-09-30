@@ -1,11 +1,11 @@
-import React, { useEffect, useState, useMemo } from 'react'
+import PropTypes from 'prop-types'
+import { useEffect, useState, useMemo } from 'react'
 import { Clock, Play, X, FileText } from 'lucide-react'
 import nlp from 'compromise'
 import { useStore } from '../store/store'
 
 export default function ReentryCard({ sessionData, onResume, onDismiss }) {
-  const [timeAgo, setTimeAgo] = useState('')
-  const [summaryLine, setSummaryLine] = useState('')
+  const [now, setNow] = useState(() => Date.now())
 
   const items = useStore((state) => state.items)
   const docName = useMemo(() => {
@@ -14,7 +14,7 @@ export default function ReentryCard({ sessionData, onResume, onDismiss }) {
     return item ? item.name : 'Unknown Document'
   }, [items, sessionData])
 
-  useEffect(() => {
+  const summaryLine = useMemo(() => {
     // Generate summary from last paragraph
     if (sessionData?.lastParagraphText) {
       const doc = nlp(sessionData.lastParagraphText)
@@ -23,21 +23,22 @@ export default function ReentryCard({ sessionData, onResume, onDismiss }) {
       if (clauses && clauses.length > 0) {
         // Find the main active clause or fallback to the first clause
         const mainClause = clauses[clauses.length - 1] // Often the concluding thought
-        setSummaryLine(mainClause)
+        return mainClause
       } else {
         // Fallback to first few words
         const words = sessionData.lastParagraphText.split(' ').slice(0, 10).join(' ')
-        setSummaryLine(words + '...')
+        return words + '...'
       }
     }
-  }, [sessionData?.lastParagraphText])
+    return ''
+  }, [sessionData])
 
-  useEffect(() => {
+  const timeAgo = useMemo(() => {
     // Calculate time ago
     const calculateTimeAgo = () => {
       if (!sessionData?.timestamp) return ''
 
-      const seconds = Math.floor((new Date() - new Date(sessionData.timestamp)) / 1000)
+      const seconds = Math.max(0, Math.floor((now - new Date(sessionData.timestamp)) / 1000))
 
       let interval = seconds / 31536000
       if (interval > 1) return Math.floor(interval) + ' years ago'
@@ -52,10 +53,13 @@ export default function ReentryCard({ sessionData, onResume, onDismiss }) {
       return Math.floor(seconds) + ' seconds ago'
     }
 
-    setTimeAgo(calculateTimeAgo())
-    const interval = setInterval(() => setTimeAgo(calculateTimeAgo()), 60000)
+    return calculateTimeAgo()
+  }, [sessionData, now])
+
+  useEffect(() => {
+    const interval = setInterval(() => setNow(Date.now()), 60000)
     return () => clearInterval(interval)
-  }, [sessionData?.timestamp])
+  }, [])
 
   useEffect(() => {
     // Auto-dismiss after 30 seconds
@@ -70,7 +74,7 @@ export default function ReentryCard({ sessionData, onResume, onDismiss }) {
     if (!sessionData?.lastParagraphText) return 'No text recorded in the last session.'
     const sentences = sessionData.lastParagraphText.split(/(?<=[.!?])\s+/)
     return sentences.slice(-2).join(' ') || sessionData.lastParagraphText
-  }, [sessionData?.lastParagraphText])
+  }, [sessionData])
 
   return (
     <div className="absolute top-4 right-4 z-50 w-80 bg-white/80 dark:bg-stone-900/80 backdrop-blur-xl border border-stone-200/50 dark:border-white/10 rounded-2xl shadow-2xl p-4 transform transition-all animate-in fade-in slide-in-from-top-4 duration-500">
@@ -93,7 +97,7 @@ export default function ReentryCard({ sessionData, onResume, onDismiss }) {
         </div>
 
         <p className="text-stone-600 dark:text-stone-300 text-sm italic font-serif leading-relaxed line-clamp-3 mb-2 border-l-2 border-stone-200 dark:border-stone-700 pl-3">
-          "{lastSentences}"
+          &quot;{lastSentences}&quot;
         </p>
 
         {summaryLine && (
@@ -124,4 +128,9 @@ export default function ReentryCard({ sessionData, onResume, onDismiss }) {
       </div>
     </div>
   )
+}
+ReentryCard.propTypes = {
+  onDismiss: PropTypes.func,
+  onResume: PropTypes.func,
+  sessionData: PropTypes.object
 }

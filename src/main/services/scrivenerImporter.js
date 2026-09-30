@@ -23,14 +23,12 @@ import { jsonToDocx } from './docxService.js'
 // ─── Helpers ───────────────────────────────────────────────
 
 const generateId = () => crypto.randomBytes(8).toString('hex')
-
 function findScrivxFile(scrivPath) {
   const entries = readdirSync(scrivPath)
   const scrivx = entries.find((f) => f.endsWith('.scrivx'))
   if (!scrivx) throw new Error('No .scrivx file found inside the .scriv folder')
   return join(scrivPath, scrivx)
 }
-
 function parseScrivx(scrivxPath) {
   const xml = readFileSync(scrivxPath, 'utf-8')
   const parser = new XMLParser({
@@ -40,13 +38,11 @@ function parseScrivx(scrivxPath) {
   })
   return parser.parse(xml)
 }
-
 function rtfBufferToHtml(rtfBuffer) {
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       reject(new Error('RTF conversion timed out'))
     }, 10000)
-
     try {
       rtfToHTML.fromString(rtfBuffer.toString('utf-8'), {}, (err, html) => {
         clearTimeout(timeout)
@@ -74,7 +70,6 @@ function rawTextFromRtf(rtfStr) {
 
   while (i < rtfStr.length) {
     const ch = rtfStr[i]
-
     if (ch === '{') {
       depth++
       i++
@@ -95,7 +90,6 @@ function rawTextFromRtf(rtfStr) {
       }
       continue
     }
-
     if (ch === '}') {
       skipGroups.delete(depth)
       depth--
@@ -122,7 +116,6 @@ function rawTextFromRtf(rtfStr) {
     if (ch === '\\') {
       i++
       if (i >= rtfStr.length) break
-
       const nextCh = rtfStr[i]
 
       // Escaped characters
@@ -174,9 +167,7 @@ function rawTextFromRtf(rtfStr) {
         i++
       }
       // Optional numeric parameter
-      let param = ''
       while (i < rtfStr.length && /[\d-]/.test(rtfStr[i])) {
-        param += rtfStr[i]
         i++
       }
       // Trailing space delimiter
@@ -226,19 +217,19 @@ function rawTextFromRtf(rtfStr) {
   if (currentPara.trim()) {
     paragraphs.push(currentPara.trim())
   }
-
   return paragraphs.join('\n\n')
 }
-
 function sanitizeFileName(name) {
   return (
     name
-      .replace(/[<>:"/\\|?*\x00-\x1f]/g, '')
+      .replace(/[<>:"/\\|?*]/g, '')
+      .split('')
+      .filter((char) => char.charCodeAt(0) >= 32)
+      .join('')
       .replace(/\s+/g, ' ')
       .trim() || 'Untitled'
   )
 }
-
 function getUniqueFilePath(dir, baseName, ext) {
   let fileName = `${baseName}${ext}`
   let filePath = join(dir, fileName)
@@ -248,16 +239,25 @@ function getUniqueFilePath(dir, baseName, ext) {
     filePath = join(dir, fileName)
     counter++
   }
-  return { fileName, filePath }
+  return {
+    fileName,
+    filePath
+  }
 }
 
 // ─── RTF / HTML → TipTap Conversion ───────────────────────
 
 function htmlToTipTapJson(html) {
   if (!html || !html.trim()) {
-    return { type: 'doc', content: [{ type: 'paragraph' }] }
+    return {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph'
+        }
+      ]
+    }
   }
-
   const content = []
   let body = html
   const bodyMatch = html.match(/<body[^>]*>([\s\S]*)<\/body>/i)
@@ -266,37 +266,77 @@ function htmlToTipTapJson(html) {
   // First try: standard block-level tags
   const blockRegex = /<(p|h[1-6]|ul|ol|blockquote|pre|div)[^>]*>([\s\S]*?)<\/\1>/gi
   let match
-
   while ((match = blockRegex.exec(body)) !== null) {
     const tag = match[1].toLowerCase()
     const inner = match[2]
-
     if (tag.startsWith('h') && tag.length === 2) {
       const level = parseInt(tag[1], 10)
       const runs = parseInlineContent(inner)
       content.push({
         type: 'heading',
-        attrs: { level },
-        content: runs.length ? runs : [{ type: 'text', text: ' ' }]
+        attrs: {
+          level
+        },
+        content: runs.length
+          ? runs
+          : [
+              {
+                type: 'text',
+                text: ' '
+              }
+            ]
       })
     } else if (tag === 'ul' || tag === 'ol') {
       const listType = tag === 'ul' ? 'bulletList' : 'orderedList'
       const items = parseListItems(inner)
-      if (items.length) content.push({ type: listType, content: items })
+      if (items.length)
+        content.push({
+          type: listType,
+          content: items
+        })
     } else if (tag === 'blockquote') {
       const runs = parseInlineContent(inner)
       content.push({
         type: 'blockquote',
         content: [
-          { type: 'paragraph', content: runs.length ? runs : [{ type: 'text', text: ' ' }] }
+          {
+            type: 'paragraph',
+            content: runs.length
+              ? runs
+              : [
+                  {
+                    type: 'text',
+                    text: ' '
+                  }
+                ]
+          }
         ]
       })
     } else if (tag === 'pre') {
       const text = stripTags(inner)
-      content.push({ type: 'codeBlock', content: text ? [{ type: 'text', text }] : [] })
+      content.push({
+        type: 'codeBlock',
+        content: text
+          ? [
+              {
+                type: 'text',
+                text
+              }
+            ]
+          : []
+      })
     } else {
       const runs = parseInlineContent(inner)
-      content.push(runs.length ? { type: 'paragraph', content: runs } : { type: 'paragraph' })
+      content.push(
+        runs.length
+          ? {
+              type: 'paragraph',
+              content: runs
+            }
+          : {
+              type: 'paragraph'
+            }
+      )
     }
   }
 
@@ -312,8 +352,20 @@ function htmlToTipTapJson(html) {
         if (lines) {
           // Each paragraph may contain single newlines — join them as text
           const text = lines.replace(/\n/g, ' ').replace(/\s+/g, ' ').trim()
-          if (text) content.push({ type: 'paragraph', content: [{ type: 'text', text }] })
-          else content.push({ type: 'paragraph' })
+          if (text)
+            content.push({
+              type: 'paragraph',
+              content: [
+                {
+                  type: 'text',
+                  text
+                }
+              ]
+            })
+          else
+            content.push({
+              type: 'paragraph'
+            })
         }
       }
     }
@@ -325,18 +377,33 @@ function htmlToTipTapJson(html) {
         for (const line of lines) {
           const t = line.trim()
           content.push(
-            t ? { type: 'paragraph', content: [{ type: 'text', text: t }] } : { type: 'paragraph' }
+            t
+              ? {
+                  type: 'paragraph',
+                  content: [
+                    {
+                      type: 'text',
+                      text: t
+                    }
+                  ]
+                }
+              : {
+                  type: 'paragraph'
+                }
           )
         }
       } else {
-        content.push({ type: 'paragraph' })
+        content.push({
+          type: 'paragraph'
+        })
       }
     }
   }
-
-  return { type: 'doc', content }
+  return {
+    type: 'doc',
+    content
+  }
 }
-
 function parseInlineContent(html) {
   if (!html) return []
   const runs = []
@@ -344,13 +411,18 @@ function parseInlineContent(html) {
   const segments = extractTextSegments(processed)
   for (const seg of segments) {
     if (!seg.text) continue
-    const node = { type: 'text', text: seg.text }
-    if (seg.marks.length > 0) node.marks = seg.marks.map((m) => ({ type: m }))
+    const node = {
+      type: 'text',
+      text: seg.text
+    }
+    if (seg.marks.length > 0)
+      node.marks = seg.marks.map((m) => ({
+        type: m
+      }))
     runs.push(node)
   }
   return runs
 }
-
 function extractTextSegments(html) {
   const segments = []
   const markStack = []
@@ -371,12 +443,15 @@ function extractTextSegments(html) {
       }
     } else if (token[2]) {
       const text = decodeHtmlEntities(token[2])
-      if (text) segments.push({ text, marks: [...markStack] })
+      if (text)
+        segments.push({
+          text,
+          marks: [...markStack]
+        })
     }
   }
   return segments
 }
-
 function tagToMark(tagName) {
   const map = {
     b: 'bold',
@@ -392,7 +467,6 @@ function tagToMark(tagName) {
   }
   return map[tagName] || null
 }
-
 function parseListItems(html) {
   const items = []
   const liRegex = /<li[^>]*>([\s\S]*?)<\/li>/gi
@@ -401,16 +475,26 @@ function parseListItems(html) {
     const runs = parseInlineContent(match[1])
     items.push({
       type: 'listItem',
-      content: [{ type: 'paragraph', content: runs.length ? runs : [{ type: 'text', text: ' ' }] }]
+      content: [
+        {
+          type: 'paragraph',
+          content: runs.length
+            ? runs
+            : [
+                {
+                  type: 'text',
+                  text: ' '
+                }
+              ]
+        }
+      ]
     })
   }
   return items
 }
-
 function stripTags(html) {
   return decodeHtmlEntities(html.replace(/<[^>]+>/g, ''))
 }
-
 function decodeHtmlEntities(text) {
   return text
     .replace(/&amp;/g, '&')
@@ -422,7 +506,6 @@ function decodeHtmlEntities(text) {
     .replace(/&nbsp;/g, ' ')
     .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(parseInt(n, 10)))
 }
-
 function extractPlainText(doc) {
   if (!doc) return ''
   function walk(node) {
@@ -451,7 +534,6 @@ function findDocumentContent(scrivPath, uuid) {
   }
   return null
 }
-
 function findSynopsis(scrivPath, uuid) {
   if (!uuid) return null
   // Scrivener 3: Files/Data/<UUID>/synopsis.txt
@@ -459,7 +541,6 @@ function findSynopsis(scrivPath, uuid) {
   if (existsSync(synPath)) return readFileSync(synPath, 'utf-8').trim()
   return null
 }
-
 function findNotes(scrivPath, uuid) {
   if (!uuid) return null
   // Scrivener 3: Files/Data/<UUID>/notes.rtf
@@ -467,7 +548,6 @@ function findNotes(scrivPath, uuid) {
   if (existsSync(notesPath)) return notesPath
   return null
 }
-
 function findSnapshots(scrivPath, uuid) {
   if (!uuid) return []
   // Scrivener 3: Files/Data/<UUID>/Snapshots/
@@ -476,7 +556,10 @@ function findSnapshots(scrivPath, uuid) {
   try {
     return readdirSync(snapDir)
       .filter((f) => f.endsWith('.rtf'))
-      .map((f) => ({ path: join(snapDir, f), name: f.replace('.rtf', '') }))
+      .map((f) => ({
+        path: join(snapDir, f),
+        name: f.replace('.rtf', '')
+      }))
   } catch {
     return []
   }
@@ -506,7 +589,6 @@ function getChildren(item) {
   }
   return []
 }
-
 function countBinderItems(items) {
   let count = 0
   for (const item of items) {
@@ -536,7 +618,6 @@ async function convertContentFile(contentPath) {
   const buffer = readFileSync(contentPath)
   const fullText = buffer.toString('utf-8')
   const header = fullText.substring(0, 10)
-
   if (header.startsWith('{\\rtf')) {
     try {
       const html = await rtfBufferToHtml(buffer)
@@ -551,7 +632,6 @@ async function convertContentFile(contentPath) {
           }
           return false
         })
-
       if (hasContent) return result
 
       // HTML conversion produced empty result - fall back to raw RTF parsing
@@ -561,35 +641,54 @@ async function convertContentFile(contentPath) {
       )
       const rawText = rawTextFromRtf(fullText)
       if (rawText) return plainTextToTipTap(rawText)
-
       return result
     } catch (err) {
       console.warn('[ScrivImport] RTF conversion failed, using raw text fallback:', err.message)
       const rawText = rawTextFromRtf(fullText)
       if (rawText) return plainTextToTipTap(rawText)
-      return { type: 'doc', content: [{ type: 'paragraph' }] }
+      return {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph'
+          }
+        ]
+      }
     }
   }
-
   if (header.startsWith('<?xml') || header.startsWith('<html')) {
     return htmlToTipTapJson(fullText)
   }
-
   return plainTextToTipTap(fullText)
 }
-
 function plainTextToTipTap(text) {
   const trimmed = text.trim()
-  if (!trimmed) return { type: 'doc', content: [{ type: 'paragraph' }] }
+  if (!trimmed)
+    return {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph'
+        }
+      ]
+    }
   return {
     type: 'doc',
-    content: trimmed
-      .split('\n')
-      .map((line) =>
-        line.trim()
-          ? { type: 'paragraph', content: [{ type: 'text', text: line }] }
-          : { type: 'paragraph' }
-      )
+    content: trimmed.split('\n').map((line) =>
+      line.trim()
+        ? {
+            type: 'paragraph',
+            content: [
+              {
+                type: 'text',
+                text: line
+              }
+            ]
+          }
+        : {
+            type: 'paragraph'
+          }
+    )
   }
 }
 
@@ -601,11 +700,15 @@ function plainTextToTipTap(text) {
  * Skips: trash, templates, internal metadata.
  */
 export async function importScrivenerProject(scrivPath, destPath, onProgress = () => {}) {
-  const stats = { folders: 0, files: 0, notes: 0, snapshots: 0, errors: [] }
-
+  const stats = {
+    folders: 0,
+    files: 0,
+    notes: 0,
+    snapshots: 0,
+    errors: []
+  }
   try {
     if (!existsSync(scrivPath)) throw new Error(`Scrivener project not found: ${scrivPath}`)
-
     onProgress({
       phase: 'parsing',
       current: 0,
@@ -620,10 +723,8 @@ export async function importScrivenerProject(scrivPath, destPath, onProgress = (
     if (!project) throw new Error('Invalid .scrivx: missing ScrivenerProject root')
     const binder = project.Binder
     if (!binder) throw new Error('Invalid .scrivx: missing Binder element')
-
     let binderItems = binder.BinderItem
     if (!Array.isArray(binderItems)) binderItems = binderItems ? [binderItems] : []
-
     const totalItems = countBinderItems(binderItems)
 
     // ── 2. Project name ──
@@ -633,9 +734,12 @@ export async function importScrivenerProject(scrivPath, destPath, onProgress = (
     // ── 3. Create Zen Writer project ──
     const filesDir = join(destPath, 'Documents')
     const notesDir = join(destPath, 'Notes')
-    mkdirSync(filesDir, { recursive: true })
-    mkdirSync(notesDir, { recursive: true })
-
+    mkdirSync(filesDir, {
+      recursive: true
+    })
+    mkdirSync(notesDir, {
+      recursive: true
+    })
     const manifest = {
       name: projectName,
       version: '1.0',
@@ -666,7 +770,6 @@ export async function importScrivenerProject(scrivPath, destPath, onProgress = (
       const title = item.Title || item['@_Title'] || 'Untitled'
       const uuid = item['@_UUID'] || item.UUID || ''
       const type = item['@_Type'] || item.Type || ''
-
       processedCount++
       onProgress({
         phase: 'importing',
@@ -682,7 +785,6 @@ export async function importScrivenerProject(scrivPath, destPath, onProgress = (
       let itemContext = context
       if (type === 'DraftFolder') itemContext = 'draft'
       else if (type === 'ResearchFolder') itemContext = 'research'
-
       const children = getChildren(item)
 
       // ── ROOT-LEVEL SPECIAL FOLDERS ──
@@ -691,7 +793,6 @@ export async function importScrivenerProject(scrivPath, destPath, onProgress = (
         const icon = type === 'DraftFolder' ? 'book' : 'box'
         const folderName = type === 'DraftFolder' ? title || 'Manuscript' : title || 'Research'
         const folderId = `folder-${generateId()}`
-
         manifest.tree[folderId] = {
           id: folderId,
           type: 'folder',
@@ -701,7 +802,6 @@ export async function importScrivenerProject(scrivPath, destPath, onProgress = (
         }
         manifest.tree[parentId].children.push(folderId)
         stats.folders++
-
         for (const child of children) {
           await processBinderItem(child, folderId, itemContext)
         }
@@ -712,7 +812,6 @@ export async function importScrivenerProject(scrivPath, destPath, onProgress = (
       if (type === 'Folder') {
         const icon = guessIconFromName(title)
         const folderId = `folder-${generateId()}`
-
         manifest.tree[folderId] = {
           id: folderId,
           type: 'folder',
@@ -729,7 +828,6 @@ export async function importScrivenerProject(scrivPath, destPath, onProgress = (
         if (contentPath) {
           await importAsFile(title, uuid, contentPath, folderId)
         }
-
         for (const child of children) {
           await processBinderItem(child, folderId, itemContext)
         }
@@ -739,7 +837,6 @@ export async function importScrivenerProject(scrivPath, destPath, onProgress = (
       // ── TEXT DOCUMENT ──
       if (type === 'Text' || !type) {
         const contentPath = findDocumentContent(scrivPath, uuid)
-
         if (itemContext === 'draft') {
           // Draft text → Zen Writer file (chapter/scene)
           await importAsFile(title, uuid, contentPath, parentId)
@@ -763,11 +860,17 @@ export async function importScrivenerProject(scrivPath, destPath, onProgress = (
      */
     async function importAsFile(title, uuid, contentPath, parentId) {
       try {
-        let tiptapJson = { type: 'doc', content: [{ type: 'paragraph' }] }
+        let tiptapJson = {
+          type: 'doc',
+          content: [
+            {
+              type: 'paragraph'
+            }
+          ]
+        }
         if (contentPath) {
           tiptapJson = await convertContentFile(contentPath)
         }
-
         const fileId = `file-${generateId()}`
         const sanitized = sanitizeFileName(title)
         const { fileName } = getUniqueFilePath(filesDir, sanitized, '.docx')
@@ -783,7 +886,6 @@ export async function importScrivenerProject(scrivPath, destPath, onProgress = (
         } catch (docxErr) {
           console.warn(`[ScrivImport] DOCX generation failed for "${title}":`, docxErr.message)
         }
-
         const fileItem = {
           id: fileId,
           type: 'file',
@@ -839,11 +941,9 @@ export async function importScrivenerProject(scrivPath, destPath, onProgress = (
           const tiptapJson = await convertContentFile(contentPath)
           text = extractPlainText(tiptapJson)
         }
-
         const noteId = `note-${generateId()}`
         const sanitized = sanitizeFileName(title)
         const { fileName } = getUniqueFilePath(notesDir, sanitized, '.json')
-
         const noteData = {
           id: noteId,
           content: text,
@@ -851,9 +951,7 @@ export async function importScrivenerProject(scrivPath, destPath, onProgress = (
           created: new Date().toISOString(),
           lastModified: new Date().toISOString()
         }
-
         writeFileSync(join(notesDir, fileName), JSON.stringify(noteData, null, 2), 'utf-8')
-
         const noteItem = {
           id: noteId,
           type: 'note',
@@ -880,7 +978,6 @@ export async function importScrivenerProject(scrivPath, destPath, onProgress = (
         const noteId = `note-${generateId()}`
         const sanitized = sanitizeFileName(title)
         const { fileName } = getUniqueFilePath(notesDir, sanitized, '.json')
-
         const noteData = {
           id: noteId,
           content: text,
@@ -888,9 +985,7 @@ export async function importScrivenerProject(scrivPath, destPath, onProgress = (
           created: new Date().toISOString(),
           lastModified: new Date().toISOString()
         }
-
         writeFileSync(join(notesDir, fileName), JSON.stringify(noteData, null, 2), 'utf-8')
-
         const noteItem = {
           id: noteId,
           type: 'note',
@@ -914,23 +1009,20 @@ export async function importScrivenerProject(scrivPath, destPath, onProgress = (
     async function importSnapshots(fileId, snapshots) {
       try {
         const snapshotDir = join(destPath, '.snapshots', fileId)
-        mkdirSync(snapshotDir, { recursive: true })
-
+        mkdirSync(snapshotDir, {
+          recursive: true
+        })
         const index = []
-
         for (let i = 0; i < snapshots.length; i++) {
           const snap = snapshots[i]
           try {
             const tiptapJson = await convertContentFile(snap.path)
             const jsonStr = JSON.stringify(tiptapJson)
             const compressed = gzipSync(Buffer.from(jsonStr, 'utf-8'))
-
             const timestamp = Date.now() - (snapshots.length - i) * 60000 // Space them out
             const versionId = i + 1
             const snapshotId = `snap-${versionId}-${timestamp}`
-
             writeFileSync(join(snapshotDir, `${snapshotId}.json.gz`), compressed)
-
             index.push({
               snapshotId,
               versionId,
@@ -939,13 +1031,11 @@ export async function importScrivenerProject(scrivPath, destPath, onProgress = (
               isManual: true,
               charCount: jsonStr.length
             })
-
             stats.snapshots++
           } catch (e) {
             console.warn(`[ScrivImport] Snapshot import failed:`, e.message)
           }
         }
-
         if (index.length > 0) {
           writeFileSync(join(snapshotDir, 'index.json'), JSON.stringify(index, null, 2))
         }
@@ -968,16 +1058,24 @@ export async function importScrivenerProject(scrivPath, destPath, onProgress = (
     })
     manifest.lastModified = new Date().toISOString()
     writeFileSync(join(destPath, 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf-8')
-
     console.log(
       `[ScrivImport] Complete: ${stats.files} files, ${stats.folders} folders, ${stats.notes} notes, ${stats.snapshots} snapshots`
     )
-
-    return { success: true, path: destPath, manifest, stats }
+    return {
+      success: true,
+      path: destPath,
+      manifest,
+      stats
+    }
   } catch (error) {
     console.error('[ScrivImport] Import failed:', error)
-    return { success: false, error: error.message, stats }
+    return {
+      success: false,
+      error: error.message,
+      stats
+    }
   }
 }
-
-export default { importScrivenerProject }
+export default {
+  importScrivenerProject
+}

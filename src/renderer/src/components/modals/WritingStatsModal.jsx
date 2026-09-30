@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
+import PropTypes from 'prop-types'
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import {
   X,
   TrendingUp,
@@ -6,9 +7,7 @@ import {
   Flame,
   Trophy,
   BarChart3,
-  Clock,
   FileText,
-  ArrowUpRight,
   Minus,
   Trash
 } from 'lucide-react'
@@ -154,64 +153,15 @@ function SummaryCard({ icon: Icon, label, value, sublabel, color = 'blue' }) {
     </div>
   )
 }
-
-/* ─── Tooltip (portal-based to prevent clipping) ───────────────── */
-function BarTooltip({ barRef, day, isToday, visible }) {
-  const [pos, setPos] = useState(null)
-
-  useEffect(() => {
-    if (!visible || !barRef.current) {
-      setPos(null)
-      return
-    }
-    const rect = barRef.current.getBoundingClientRect()
-    setPos({
-      x: rect.left + rect.width / 2,
-      y: rect.top - 8
-    })
-  }, [visible, barRef])
-
-  if (!visible || !pos) return null
-
-  return ReactDOM.createPortal(
-    <div
-      className="
-        fixed z-[200]
-        px-2.5 py-1.5 rounded-lg
-        text-[11px]
-        whitespace-nowrap
-        pointer-events-none
-        shadow-lg shadow-black/10 dark:shadow-black/30
-        border
-      "
-      style={{
-        left: pos.x,
-        top: pos.y,
-        transform: 'translate(-50%, -100%)',
-        background: 'var(--color-notion-bg)',
-        borderColor: 'var(--color-notion-border)',
-        color: 'var(--color-notion-text)',
-        animation: 'tooltipIn 100ms ease-out'
-      }}
-    >
-      <div className="font-semibold tabular-nums">{day.words.toLocaleString()} net words</div>
-      {day.deletedWords > 0 && (
-        <div className="text-[10px] text-rose-500 dark:text-rose-400 font-semibold tabular-nums">
-          -{day.deletedWords.toLocaleString()} deleted
-        </div>
-      )}
-      <div className="text-[10px] mt-0.5" style={{ color: 'var(--color-notion-text-dim)' }}>
-        {formatDate(day.date)}
-        {isToday && (
-          <span className="ml-1 text-blue-500 dark:text-blue-400 font-semibold">· Today</span>
-        )}
-      </div>
-    </div>,
-    document.body
-  )
+SummaryCard.propTypes = {
+  color: PropTypes.string,
+  icon: PropTypes.elementType,
+  label: PropTypes.node,
+  sublabel: PropTypes.node,
+  value: PropTypes.oneOfType([PropTypes.string, PropTypes.number, PropTypes.object])
 }
 
-/* ─── Single Bar ───────────────────────────────────────────────── */
+/* ─── Tooltip (portal-based to prevent clipping) ───────────────── */
 function ChartBar({ day, maxWords, isToday }) {
   const [hovered, setHovered] = useState(false)
   const barRef = useRef(null)
@@ -287,6 +237,11 @@ function ChartBar({ day, maxWords, isToday }) {
       />
     </div>
   )
+}
+ChartBar.propTypes = {
+  day: PropTypes.object,
+  isToday: PropTypes.bool,
+  maxWords: PropTypes.number
 }
 
 /* ─── Bar Chart ────────────────────────────────────────────────── */
@@ -374,6 +329,11 @@ function BarChart({ chartData, maxWords, labelInterval }) {
     </div>
   )
 }
+BarChart.propTypes = {
+  chartData: PropTypes.array,
+  labelInterval: PropTypes.number,
+  maxWords: PropTypes.number
+}
 
 /* ─── File Activity Pill ───────────────────────────────────────── */
 function FilePill({ name, words, deletedWords, isDeleted }) {
@@ -431,9 +391,16 @@ function FilePill({ name, words, deletedWords, isDeleted }) {
     </div>
   )
 }
+FilePill.propTypes = {
+  deletedWords: PropTypes.number,
+  isDeleted: PropTypes.bool,
+  name: PropTypes.string,
+  words: PropTypes.number
+}
 
 /* ─── Main Modal ───────────────────────────────────────────────── */
-export default function WritingStatsModal({ isOpen, onClose }) {
+function WritingStatsContent({ onClose }) {
+  const isOpen = true
   const [stats, setStats] = useState(null)
   const [period, setPeriod] = useState('week')
   const [isLoading, setIsLoading] = useState(true)
@@ -455,11 +422,22 @@ export default function WritingStatsModal({ isOpen, onClose }) {
   }, [])
 
   useEffect(() => {
-    if (!isOpen) return
-    setIsLoading(true)
-    setIsClosing(false)
-    fetchStats()
-  }, [isOpen, fetchStats])
+    let mounted = true
+    window.api.stats
+      .get()
+      .then((data) => {
+        if (mounted) {
+          setStats(data)
+          setIsLoading(false)
+        }
+      })
+      .catch(() => {
+        if (mounted) setIsLoading(false)
+      })
+    return () => {
+      mounted = false
+    }
+  }, [])
 
   const handleClearStats = async () => {
     try {
@@ -517,7 +495,7 @@ export default function WritingStatsModal({ isOpen, onClose }) {
             fileMap[id] = { name: f.name, words: 0, deletedWords: 0 }
           }
           fileMap[id].words += f.words
-          fileMap[id].deletedWords += (f.deletedWords || 0)
+          fileMap[id].deletedWords += f.deletedWords || 0
         })
       }
     })
@@ -944,4 +922,12 @@ export default function WritingStatsModal({ isOpen, onClose }) {
       `}</style>
     </div>
   )
+}
+WritingStatsContent.propTypes = { onClose: PropTypes.func }
+export default function WritingStatsModal({ isOpen, onClose }) {
+  return isOpen ? <WritingStatsContent onClose={onClose} /> : null
+}
+WritingStatsModal.propTypes = {
+  isOpen: PropTypes.bool,
+  onClose: PropTypes.func
 }

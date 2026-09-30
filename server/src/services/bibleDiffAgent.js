@@ -16,6 +16,7 @@
  */
 
 const aiService = require('./aiService')
+const { parseModelJson, fail } = require('./validation')
 const { compressBibleFull } = require('./contextBuilder')
 
 const DIFF_SYSTEM = `You are a story bible patch generator. Your only job is to analyze a confirmed idea and produce a precise, minimal JSON diff describing what would change in the story bible if this idea is committed. You do not brainstorm. You do not suggest. You do not add flavor or elaboration. You only patch.
@@ -95,12 +96,14 @@ STRICT RULES:
    the confirmed idea. Do not reframe or interpret it. Patch
    exactly what was confirmed, in exactly the words confirmed.
 
+Values MUST retain JSON types: traits, relationships, aliases and tag lists are arrays, ages may be numbers. Array removals MUST include a value field.
+
 6. DOT PATH FIELDS MUST BE CONSISTENT
    Use consistent dot notation that matches the story bible structure. Examples:
      characters.protagonist.name
      plot.open_threads
-     world.setting.name
-     style_guide.tone
+     world.setting
+     style_guide.tone_markers
      metadata.genre
    If a field does not yet exist in the bible, the dot path
    should reflect where it logically belongs in the structure.`
@@ -127,7 +130,7 @@ async function generateBibleDiff(
   // Build a conversation context snippet so the LLM can resolve what was actually confirmed
   const contextSnippet = recentTurns
     .slice(-8)
-    .map((t) => `${t.role === 'assistant' ? 'AI' : 'User'}: ${String(t.content).slice(0, 800)}`)
+    .map((t) => `${t.role === 'assistant' ? 'AI' : 'User'}: ${String(t.content).slice(-6000)}`)
     .join('\n\n')
 
   const userPrompt = [
@@ -152,15 +155,20 @@ async function generateBibleDiff(
       'bible-diff'
     )
 
-    const raw = result.content.replace(/```json|```/g, '').trim()
-    const parsed = JSON.parse(raw)
+    const parsed = parseModelJson(result.content)
+    if (
+      !['adding', 'modifying', 'removing', 'consequences'].every((key) =>
+        Array.isArray(parsed[key])
+      )
+    )
+      fail('Incomplete bible diff', 502)
 
     // Normalize and validate the new schema fields
     return {
       adding: Array.isArray(parsed.adding)
         ? parsed.adding.map((item) => ({
             field: String(item.field || ''),
-            value: String(item.value || ''),
+            value: item.value ?? '',
             authorship: String(item.authorship || authorship)
           }))
         : [],
@@ -168,8 +176,8 @@ async function generateBibleDiff(
       modifying: Array.isArray(parsed.modifying)
         ? parsed.modifying.map((item) => ({
             field: String(item.field || ''),
-            previous: String(item.previous ?? item.from ?? ''),
-            updated: String(item.updated ?? item.to ?? '')
+            previous: item.previous ?? item.from ?? '',
+            updated: item.updated ?? item.to ?? ''
           }))
         : [],
 
@@ -177,7 +185,11 @@ async function generateBibleDiff(
         ? parsed.removing.map((item) =>
             typeof item === 'string'
               ? { field: item, reason: 'Removed by confirmed patch' }
-              : { field: String(item.field || ''), reason: String(item.reason || '') }
+              : {
+                  field: String(item.field || ''),
+                  reason: String(item.reason || ''),
+                  ...(item.value !== undefined ? { value: item.value } : {})
+                }
           )
         : [],
 
@@ -205,13 +217,7 @@ async function generateBibleDiff(
     }
   } catch (err) {
     console.error('[bibleDiffAgent] Error:', err.message)
-    return {
-      adding: [],
-      modifying: [],
-      removing: [],
-      consequences: [],
-      conflicts_with_bible: []
-    }
+    throw err
   }
 }
 

@@ -1,4 +1,7 @@
-import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react'
+import PropTypes from 'prop-types'
+import { aiRequest } from '../../utils/aiRequest'
+import { flushPendingSaves } from '../../utils/pendingSaves'
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import {
   Plus,
   User,
@@ -10,26 +13,22 @@ import {
   ChevronRight,
   ChevronDown,
   Search,
-  MessageCircle,
-  Clock,
   Paperclip,
   File,
   X,
   PenLine,
   Pin,
   Brain,
-  PanelLeft,
   PanelRight,
   ArrowUp,
-  ScanSearch,
-  Layers
+  ScanSearch
 } from 'lucide-react'
 import { useStore } from '../../store/store'
 import { useAIStore } from '../../store/aiStore'
 import Tooltip from '../ui/Tooltip'
 import { StreamingBubble } from './StreamingMessage'
 import BibleDiffModal from './BibleDiffModal'
-
+import { getOrderedManuscriptFiles, extractPlainText } from '../../utils/textUtils'
 const CHAT_MODE_MAP = {
   brainstormer: {
     label: 'Brainstormer',
@@ -65,8 +64,8 @@ const DeleteModal = ({ isOpen, onConfirm, onCancel, title }) => {
             Delete conversation?
           </h3>
           <p className="text-[13px] text-[var(--muted)] leading-relaxed mb-6">
-            <span className="font-medium text-[var(--text)]">"{title}"</span> will be permanently
-            removed. This action cannot be undone.
+            <span className="font-medium text-[var(--text)]">&quot;{title}&quot;</span> will be
+            permanently removed. This action cannot be undone.
           </p>
           <div className="flex gap-2.5">
             <button
@@ -87,58 +86,11 @@ const DeleteModal = ({ isOpen, onConfirm, onCancel, title }) => {
     </div>
   )
 }
-
-/* ─── Text Extraction Helper ────────────────────────────────────── */
-const extractPlainText = (content) => {
-  if (!content) return ''
-
-  if (typeof content === 'object') {
-    const extract = (node) => {
-      if (!node) return ''
-      if (node.text) return node.text
-      if (node.type === 'hardBreak') return '\n'
-      if (node.content && Array.isArray(node.content)) {
-        const textblocks = new Set(['paragraph', 'heading', 'codeBlock', 'title', 'subheading'])
-        const children = node.content.map(extract).filter(Boolean)
-        return textblocks.has(node.type) ? children.join('') : children.join('\n')
-      }
-      return ''
-    }
-    return extract(content).trim()
-  }
-
-  if (typeof content === 'string') {
-    const trimmed = content.trim()
-
-    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-      try {
-        const parsed = JSON.parse(trimmed)
-        return extractPlainText(parsed)
-      } catch {
-        // Fall through
-      }
-    }
-
-    if (/<[a-z][\s\S]*>/i.test(trimmed)) {
-      const formattedHtml = trimmed
-        .replace(/<\/p>/gi, '\n')
-        .replace(/<br\s*\/?>/gi, '\n')
-        .replace(/<\/h[1-6]>/gi, '\n')
-        .replace(/<\/li>/gi, '\n')
-
-      try {
-        const doc = new DOMParser().parseFromString(formattedHtml, 'text/html')
-        return (doc.body.textContent || doc.body.innerText || '').trim()
-      } catch (err) {
-        console.error('DOMParser HTML extraction failed:', err)
-        return trimmed.replace(/<[^>]+>/g, '').trim()
-      }
-    }
-
-    return content
-  }
-
-  return String(content)
+DeleteModal.propTypes = {
+  isOpen: PropTypes.bool,
+  onCancel: PropTypes.func,
+  onConfirm: PropTypes.func,
+  title: PropTypes.string
 }
 
 /* ─── Group messages into conversation turns ─────────────────────── */
@@ -150,18 +102,33 @@ const extractPlainText = (content) => {
 function groupIntoTurns(messages = []) {
   const turns = []
   let current = null
-
   for (let i = 0; i < messages.length; i++) {
     const msg = messages[i]
-
     if (msg.role === 'user') {
       if (current) turns.push(current)
-      current = { user: { msg, index: i }, responses: [] }
+      current = {
+        user: {
+          msg,
+          index: i
+        },
+        responses: []
+      }
     } else if (current) {
-      current.responses.push({ msg, index: i })
+      current.responses.push({
+        msg,
+        index: i
+      })
     } else {
       // Orphan assistant message with no preceding user (e.g. first system message)
-      current = { user: null, responses: [{ msg, index: i }] }
+      current = {
+        user: null,
+        responses: [
+          {
+            msg,
+            index: i
+          }
+        ]
+      }
     }
   }
   if (current) turns.push(current)
@@ -171,7 +138,6 @@ function groupIntoTurns(messages = []) {
 /* ─── Chapter Result Summary View ──────────────────────────────── */
 const ChapterResultView = ({ result, isError }) => {
   const [showRaw, setShowRaw] = useState(false)
-
   if (isError) {
     return (
       <div className="mt-2 p-2.5 rounded bg-rose-500/10 border border-rose-500/20 text-rose-500 text-[11.5px]">
@@ -179,14 +145,12 @@ const ChapterResultView = ({ result, isError }) => {
       </div>
     )
   }
-
   let parsed = null
   try {
     parsed = typeof result === 'string' ? JSON.parse(result) : result
   } catch {
     parsed = null
   }
-
   if (!parsed || typeof parsed !== 'object') {
     return (
       <pre className="mt-2 text-[11px] text-[var(--muted)] whitespace-pre-wrap font-sans">
@@ -194,12 +158,10 @@ const ChapterResultView = ({ result, isError }) => {
       </pre>
     )
   }
-
   const contradictions = parsed.contradictions || []
   const newChars = Object.keys(parsed.new_entities?.characters || {})
   const updatedChars = Object.keys(parsed.entity_updates?.characters || {})
   const events = parsed.timeline_events || []
-
   return (
     <div className="mt-2 space-y-2 text-[11.5px] leading-relaxed">
       {/* Contradictions summary badge bar */}
@@ -210,7 +172,8 @@ const ChapterResultView = ({ result, isError }) => {
           </span>
         ) : (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 font-medium text-[10.5px]">
-            ⚠️ {contradictions.length} {contradictions.length === 1 ? 'Contradiction' : 'Contradictions'}
+            ⚠️ {contradictions.length}{' '}
+            {contradictions.length === 1 ? 'Contradiction' : 'Contradictions'}
           </span>
         )}
         {newChars.length > 0 && (
@@ -229,25 +192,30 @@ const ChapterResultView = ({ result, isError }) => {
       {contradictions.length > 0 && (
         <div className="space-y-1.5 pt-1">
           {contradictions.map((c, idx) => (
-            <div key={idx} className="p-2 rounded bg-[var(--surface-2)] border border-[var(--border)] text-[11px] space-y-1">
+            <div
+              key={idx}
+              className="p-2 rounded bg-[var(--surface-2)] border border-[var(--border)] text-[11px] space-y-1"
+            >
               <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-[var(--text)]">{c.entity || 'Continuity Issue'}</span>
-                <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-mono uppercase ${
-                  c.severity === 'critical' ? 'bg-rose-500/20 text-rose-500' :
-                  c.severity === 'warning' ? 'bg-amber-500/20 text-amber-500' :
-                  'bg-blue-500/20 text-blue-500'
-                }`}>
+                <span className="font-semibold text-[var(--text)]">
+                  {c.entity || 'Continuity Issue'}
+                </span>
+                <span
+                  className={`px-1.5 py-0.5 rounded text-[9.5px] font-mono uppercase ${c.severity === 'critical' ? 'bg-rose-500/20 text-rose-500' : c.severity === 'warning' ? 'bg-amber-500/20 text-amber-500' : 'bg-blue-500/20 text-blue-500'}`}
+                >
                   {c.severity || 'note'}
                 </span>
               </div>
               {c.established_fact && (
                 <div className="text-[var(--muted)]">
-                  <strong className="text-[var(--text)]/80">Established:</strong> {c.established_fact}
+                  <strong className="text-[var(--text)]/80">Established:</strong>{' '}
+                  {c.established_fact}
                 </div>
               )}
               {c.chapter_evidence && (
                 <div className="text-[var(--muted)]">
-                  <strong className="text-[var(--text)]/80">In Chapter:</strong> {c.chapter_evidence}
+                  <strong className="text-[var(--text)]/80">In Chapter:</strong>{' '}
+                  {c.chapter_evidence}
                 </div>
               )}
               {c.suggested_fix && (
@@ -264,10 +232,16 @@ const ChapterResultView = ({ result, isError }) => {
       {(newChars.length > 0 || updatedChars.length > 0) && (
         <div className="text-[11px] text-[var(--muted)] pt-0.5 space-y-0.5">
           {newChars.length > 0 && (
-            <div><span className="text-[var(--text)] font-medium">Introduced:</span> {newChars.join(', ')}</div>
+            <div>
+              <span className="text-[var(--text)] font-medium">Introduced:</span>{' '}
+              {newChars.join(', ')}
+            </div>
           )}
           {updatedChars.length > 0 && (
-            <div><span className="text-[var(--text)] font-medium">Updated:</span> {updatedChars.join(', ')}</div>
+            <div>
+              <span className="text-[var(--text)] font-medium">Updated:</span>{' '}
+              {updatedChars.join(', ')}
+            </div>
           )}
         </div>
       )}
@@ -289,11 +263,14 @@ const ChapterResultView = ({ result, isError }) => {
     </div>
   )
 }
+ChapterResultView.propTypes = {
+  isError: PropTypes.bool,
+  result: PropTypes.object
+}
 
 /* ─── Consistency Check Progress Component ──────────────────────── */
 const ConsistencyCheckProgress = ({ msg }) => {
   const [expandedChapterId, setExpandedChapterId] = useState(null)
-
   return (
     <div className="w-full my-2 msg-enter">
       <div className="flex items-center gap-2 mb-3">
@@ -310,16 +287,14 @@ const ConsistencyCheckProgress = ({ msg }) => {
       <div className="relative border-l border-[var(--border)]/60 ml-[7px] pl-5 space-y-4 py-1">
         {msg.chapters &&
           msg.chapters.map((ch, idx) => {
-            const isPending = ch.status === 'pending'
+            ch.status === 'pending'
             const isProcessing = ch.status === 'processing'
             const isDone = ch.status === 'done'
             const isError = ch.status === 'error'
-
             let statusColor = 'bg-[var(--muted)]/25'
             if (isProcessing) statusColor = 'bg-indigo-500 animate-pulse'
             if (isDone) statusColor = 'bg-emerald-500'
             if (isError) statusColor = 'bg-rose-500'
-
             return (
               <div key={ch.id} className="relative">
                 <div
@@ -339,13 +314,7 @@ const ConsistencyCheckProgress = ({ msg }) => {
                     <span
                       className={`text-[10.5px] font-mono tracking-tight ${isError ? 'text-rose-500' : isProcessing ? 'text-indigo-500' : 'text-[var(--muted)]/70'}`}
                     >
-                      {isDone
-                        ? 'done'
-                        : isError
-                          ? 'error'
-                          : isProcessing
-                            ? 'running…'
-                            : 'queued'}
+                      {isDone ? 'done' : isError ? 'error' : isProcessing ? 'running…' : 'queued'}
                     </span>
                   </div>
 
@@ -385,6 +354,9 @@ const ConsistencyCheckProgress = ({ msg }) => {
     </div>
   )
 }
+ConsistencyCheckProgress.propTypes = {
+  msg: PropTypes.object
+}
 
 /* ─── Message Navigation Rail (per-turn, hover side card) ───────── */
 /* ─── Message Navigation Rail (per-turn, hover side card) ───────── */
@@ -392,15 +364,12 @@ const MessageNavRail = ({ turns, activeTurnIndex, onJump }) => {
   const [hoveredIdx, setHoveredIdx] = useState(null)
   const [cardIdx, setCardIdx] = useState(null)
   const hideTimerRef = useRef(null)
-
   if (!turns || turns.length < 2) return null
-
   const openCard = (idx) => {
     if (hideTimerRef.current) clearTimeout(hideTimerRef.current)
     setHoveredIdx(idx)
     setCardIdx(idx)
   }
-
   const scheduleClose = () => {
     if (hideTimerRef.current) clearTimeout(hideTimerRef.current)
     hideTimerRef.current = setTimeout(() => {
@@ -408,17 +377,13 @@ const MessageNavRail = ({ turns, activeTurnIndex, onJump }) => {
       setCardIdx(null)
     }, 140)
   }
-
   const cancelClose = () => {
     if (hideTimerRef.current) clearTimeout(hideTimerRef.current)
   }
-
   const activeTurn = cardIdx != null ? turns[cardIdx] : null
-
   const renderMessagePreview = (msgEntry, roleLabel) => {
     if (!msgEntry) return null
     const { msg } = msgEntry
-
     if (msg.type === 'consistency_check') {
       return (
         <div key={msgEntry.index} className="space-y-1.5">
@@ -433,17 +398,14 @@ const MessageNavRail = ({ turns, activeTurnIndex, onJump }) => {
         </div>
       )
     }
-
     const raw = typeof msg.content === 'string' ? msg.content : extractPlainText(msg.content)
     const cleaned = (raw || '').replace(/\[Attached File:[^\]]+\][\s\S]*?"""[\s\S]*?"""\s*/i, '')
     const text = cleaned.trim() || (raw || '').trim()
     const isUser = roleLabel === 'You'
-
     return (
       <div key={msgEntry.index} className="space-y-1.5">
         <div
-          className={`flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] ${isUser ? 'text-[var(--text)]/55' : 'text-purple-600/80 dark:text-purple-400/80'
-            }`}
+          className={`flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] ${isUser ? 'text-[var(--text)]/55' : 'text-purple-600/80 dark:text-purple-400/80'}`}
         >
           {isUser ? <User size={10} /> : <Feather size={10} />}
           <span>{roleLabel}</span>
@@ -454,7 +416,6 @@ const MessageNavRail = ({ turns, activeTurnIndex, onJump }) => {
       </div>
     )
   }
-
   return (
     <>
       {/* The rail itself — closer to edge, thicker ticks, generous hit area */}
@@ -465,7 +426,6 @@ const MessageNavRail = ({ turns, activeTurnIndex, onJump }) => {
         {turns.map((turn, i) => {
           const isActive = i === activeTurnIndex
           const isHovered = i === hoveredIdx
-
           return (
             <button
               key={i}
@@ -479,12 +439,7 @@ const MessageNavRail = ({ turns, activeTurnIndex, onJump }) => {
               <span
                 className={`
                   block h-[3px] rounded-full transition-all duration-200 ease-out
-                  ${isActive
-                    ? 'w-[26px] bg-[var(--accent)]'
-                    : isHovered
-                      ? 'w-[20px] bg-[var(--text)]/70'
-                      : 'w-[14px] bg-[var(--text)]/22 group-hover/tick:bg-[var(--text)]/40'
-                  }
+                  ${isActive ? 'w-[26px] bg-[var(--accent)]' : isHovered ? 'w-[20px] bg-[var(--text)]/70' : 'w-[14px] bg-[var(--text)]/22 group-hover/tick:bg-[var(--text)]/40'}
                 `}
               />
             </button>
@@ -545,14 +500,19 @@ const MessageNavRail = ({ turns, activeTurnIndex, onJump }) => {
     </>
   )
 }
+MessageNavRail.propTypes = {
+  activeTurnIndex: PropTypes.number,
+  onJump: PropTypes.func,
+  turns: PropTypes.array
+}
 
 /* ─── Main Component ─────────────────────────────────────────────── */
-const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
+const AIChatTab = ({ isSidebarMode = false }) => {
   const items = useStore((s) => s.items)
   const openAISidebar = useStore((s) => s.openAISidebar)
   const closeTab = useStore((s) => s.closeTab)
-  const isBinderOpen = useStore((s) => s.isBinderOpen)
-  const toggleBinder = useStore((s) => s.toggleBinder)
+  useStore((s) => s.isBinderOpen)
+  useStore((s) => s.toggleBinder)
   const {
     chatSessions,
     activeChatId,
@@ -569,7 +529,6 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
     setPinnedContext,
     toggleMemory
   } = useAIStore()
-
   const [showFilePicker, setShowFilePicker] = useState(false)
   const [attachedFileId, setAttachedFileId] = useState(null)
   const [searchQuery, setSearchQuery] = useState('')
@@ -581,26 +540,35 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
   const [pinnedText, setPinnedText] = useState('')
   const [showConsistencyPrompt, setShowConsistencyPrompt] = useState(false)
   const [showChapterSelector, setShowChapterSelector] = useState(false)
+  const [analysisKind, setAnalysisKind] = useState('consistency')
+  const [isAnalyzing, setIsAnalyzing] = useState(false)
   const [selectedChapterIds, setSelectedChapterIds] = useState(new Set())
   const [activeTurnIndex, setActiveTurnIndex] = useState(0)
-
   const inputRef = useRef('')
   const messagesEndRef = useRef(null)
   const messagesContainerRef = useRef(null)
   const textareaRef = useRef(null)
   // One ref per message index (not per turn) so we can scroll to any message
   const messageRefs = useRef([])
-
-  const activeSession =
-    activeChatId === 'new'
-      ? { id: 'new', title: 'New Conversation', messages: [] }
-      : chatSessions[activeChatId] ||
-      Object.values(chatSessions)[0] || { id: 'new', title: 'New Conversation', messages: [] }
-
+  const activeSession = useMemo(
+    () =>
+      activeChatId === 'new'
+        ? {
+            id: 'new',
+            title: 'New Conversation',
+            messages: []
+          }
+        : chatSessions[activeChatId] ||
+          Object.values(chatSessions)[0] || {
+            id: 'new',
+            title: 'New Conversation',
+            messages: []
+          },
+    [activeChatId, chatSessions]
+  )
   const isWelcome = activeSession?.messages.length === 0
-  const messages = activeSession?.messages || []
+  const messages = activeSession.messages
   const isMemoryEnabled = activeSession?.isMemoryEnabled !== false
-
   const handleToggleMemory = () => {
     let targetId = activeChatId
     if (targetId === 'new' || !chatSessions[targetId]) {
@@ -617,7 +585,6 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
     messageRefs.current = []
     setActiveTurnIndex(0)
   }, [activeSession?.id])
-
   useEffect(() => {
     const session = chatSessions[activeChatId]
     setPinnedText(session?.pinnedContext || '')
@@ -627,7 +594,6 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
   useEffect(() => {
     const container = messagesContainerRef.current
     if (!container) return
-
     const update = () => {
       const dist = container.scrollHeight - container.scrollTop - container.clientHeight
       setShowScrollBtn(dist > 180)
@@ -637,7 +603,6 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
         setActiveTurnIndex(turns.length - 1)
         return
       }
-
       if (turns.length === 0) return
 
       // Find the turn whose first message is closest to the top of the viewport
@@ -658,14 +623,16 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
       }
       setActiveTurnIndex(closest)
     }
-
-    container.addEventListener('scroll', update, { passive: true })
+    container.addEventListener('scroll', update, {
+      passive: true
+    })
     update()
     return () => container.removeEventListener('scroll', update)
   }, [activeSession?.id, turns, isGenerating])
-
   const scrollToBottom = useCallback(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    messagesEndRef.current?.scrollIntoView({
+      behavior: 'smooth'
+    })
     setShowScrollBtn(false)
   }, [])
 
@@ -677,11 +644,14 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
       const firstIdx = turn.user ? turn.user.index : turn.responses[0]?.index
       if (firstIdx == null) return
       const el = messageRefs.current[firstIdx]
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      if (el)
+        el.scrollIntoView({
+          behavior: 'smooth',
+          block: 'start'
+        })
     },
     [turns]
   )
-
   useEffect(() => {
     const draftText = useAIStore.getState().draftChatInputs?.[activeChatId] || ''
     inputRef.current = draftText
@@ -691,34 +661,29 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
       textareaRef.current.style.height = Math.min(textareaRef.current.scrollHeight, 180) + 'px'
     }
     setHasText(draftText.trim().length > 0)
-
     return () => {
       const currentText = inputRef.current || ''
       useAIStore.getState().setDraftChatInput(activeChatId, currentText)
     }
   }, [activeChatId])
-
   const handleTextareaBlur = useCallback(
     (e) => {
       useAIStore.getState().setDraftChatInput(activeChatId, e.target.value)
     },
     [activeChatId]
   )
-
   const handleSend = useCallback(
     async (customValue) => {
       const isCustom = typeof customValue === 'string'
       const finalValue = isCustom ? customValue : inputRef.current || ''
       if (!finalValue.trim()) return
       if (isGenerating) return
-
       const { isAuth, addNotification, openAuthModal } = useStore.getState()
       if (!isAuth) {
         addNotification('error', 'Please connect your account to use the AI Assistant.')
         openAuthModal()
         return
       }
-
       let content = finalValue
       if (!isCustom && attachedFileId) {
         const fileName = items[attachedFileId]?.name || 'Unknown File'
@@ -735,17 +700,18 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
           content = `[Attached File: ${fileName} (Error reading content)]\n\n${content}`
         }
       }
-
       let chatIdToUse = activeChatId
-
       if (activeChatId === 'new' || !chatSessions[activeChatId]) {
         const realId = initNewChatSession()
         chatIdToUse = realId
       }
-
-      const userMessage = { id: Date.now(), role: 'user', content, timestamp: Date.now() }
+      const userMessage = {
+        id: Date.now(),
+        role: 'user',
+        content,
+        timestamp: Date.now()
+      }
       addChatMessage(userMessage, chatIdToUse)
-
       if (!isCustom) {
         inputRef.current = ''
         if (textareaRef.current) {
@@ -754,13 +720,10 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
         }
         setHasText(false)
         setAttachedFileId(null)
-
         useAIStore.getState().setDraftChatInput(chatIdToUse, '')
         useAIStore.getState().setDraftChatInput(activeChatId, '')
       }
-
       setTimeout(() => scrollToBottom(), 30)
-
       try {
         await sendMessage(chatIdToUse, content, 'auto')
       } catch {
@@ -779,7 +742,6 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
       initNewChatSession
     ]
   )
-
   const handleKeyDown = useCallback(
     (e) => {
       if (e.key === 'Enter' && !e.shiftKey) {
@@ -789,14 +751,12 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
     },
     [handleSend]
   )
-
   const handleTextareaChange = useCallback(
     (e) => {
       inputRef.current = e.target.value
       const ta = e.target
       ta.style.height = 'auto'
       ta.style.height = Math.min(ta.scrollHeight, 180) + 'px'
-
       const nextHasText = ta.value.trim().length > 0
       if (nextHasText !== hasText) {
         setHasText(nextHasText)
@@ -804,7 +764,6 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
     },
     [hasText]
   )
-
   const sessions = Object.values(chatSessions).sort((a, b) => {
     const getLatestTimestamp = (session) => {
       if (!session.messages || session.messages.length === 0) {
@@ -818,32 +777,36 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
   const filteredSessions = sessions.filter((s) =>
     s.title.toLowerCase().includes(searchQuery.toLowerCase())
   )
-  const projectFiles = Object.values(items).filter(
-    (item) => item.type === 'file' && item.id !== 'ai-chat'
-  )
-
+  const projectFiles = useMemo(() => getOrderedManuscriptFiles(items), [items])
   const handleConsistencyCheckerClick = useCallback(() => {
+    setAnalysisKind('consistency')
     if (activeSession && activeSession.messages.length > 0) {
       setShowConsistencyPrompt(true)
     } else {
       setShowChapterSelector(true)
     }
   }, [activeSession])
-
-  const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api'
-
+  const analysisControllerRef = useRef(null)
+  useEffect(() => () => analysisControllerRef.current?.abort(), [])
+  import.meta.env.VITE_API_URL || 'http://localhost:3001/api'
   const startConsistencyCheck = useCallback(async () => {
     let chatIdToUse = activeChatId
     if (activeChatId === 'new') {
       chatIdToUse = initNewChatSession()
     }
-
+    if (analysisControllerRef.current) return
+    const controller = new AbortController()
+    analysisControllerRef.current = controller
+    setIsAnalyzing(true)
     const currentSession = useAIStore.getState().chatSessions[chatIdToUse]
     const projectId = currentSession?.project_id || ''
-
     const selectedFiles = projectFiles.filter((f) => selectedChapterIds.has(f.id))
+    if (!selectedFiles.length || !projectId) {
+      analysisControllerRef.current = null
+      setIsAnalyzing(false)
+      return
+    }
     const messageId = Date.now()
-
     const initialCheckMessage = {
       id: messageId,
       role: 'assistant',
@@ -856,143 +819,252 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
       })),
       timestamp: Date.now()
     }
-
     addChatMessage(initialCheckMessage, chatIdToUse)
     setShowChapterSelector(false)
     setSelectedChapterIds(new Set())
-
     const runSequentialExtraction = async () => {
       let currentChapters = [...initialCheckMessage.chapters]
       let hasError = false
       let finalReport = null
-
-      for (let i = 0; i < currentChapters.length; i++) {
-        const ch = currentChapters[i]
-
-        currentChapters = currentChapters.map((c, idx) =>
-          idx === i ? { ...c, status: 'processing' } : c
+      let job = null
+      try {
+        await flushPendingSaves()
+        job = await window.api.consistency.beginAnalysis(
+          projectId,
+          projectFiles.findIndex((file) => file.id === selectedFiles[0].id)
         )
-        useAIStore
-          .getState()
-          .updateChatMessageCustom(messageId, { chapters: currentChapters }, chatIdToUse)
-
-        let resultText = ''
-        let isSuccess = false
-        try {
-          if (!window.api?.consistency) {
-            throw new Error(
-              'Local consistency storage API is not loaded. Please restart the desktop application to load the updated native modules.'
-            )
-          }
-
-          const fileData = await window.api.file.read(ch.id)
-          const plainText = extractPlainText(fileData.content)
-
-          if (i === 0) {
-            await window.api.consistency.wipe(projectId)
-          }
-
-          const localState = await window.api.consistency.readState(projectId)
-
-          const token = useStore.getState().token
-          const headers = {
-            'Content-Type': 'application/json',
-            'X-Client-Secret': import.meta.env.VITE_APP_SECRET || ''
-          }
-          if (token) {
-            headers['Authorization'] = `Bearer ${token}`
-          }
-
-          const response = await fetch(`${API_URL}/consistency/extract`, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify({
-              chapterIndex: i,
-              chapterName: ch.name,
-              chapterContent: plainText,
-              isFirst: i === 0,
-              isLast: i === currentChapters.length - 1,
-              masterFile: localState.masterFile,
-              entityLedger: localState.entityLedger,
-              contradictionsLog: localState.contradictionsLog
-            })
-          })
-
-          if (response.ok) {
-            const data = await response.json()
-            resultText = data.result
-            isSuccess = true
-
-            await window.api.consistency.writeState(projectId, {
-              masterFile: data.masterFile,
-              entityLedger: data.entityLedger,
-              contradictionsLog: data.contradictionsLog,
-              chapterInfo: { chapterIndex: i, chapterName: ch.name, chapterId: ch.id }
-            })
-
-            const filename =
-              i === 0
-                ? `ch_${String(i + 1).padStart(2, '0')}_extraction.json`
-                : `ch_${String(i + 1).padStart(2, '0')}_delta.json`
-            await window.api.consistency.writeExtraction(projectId, filename, resultText)
-
-            if (data.report) {
-              finalReport = data.report
-              await window.api.consistency.writeReport(projectId, finalReport)
-            }
-          } else if (response.status === 401) {
-            if (window.api?.auth?.logout) {
-              window.api.auth.logout()
-            }
-            resultText = 'Authentication failed. Please sign in to use the Consistency Checker.'
-            hasError = true
-          } else {
-            resultText = 'Failed to extract consistency data: Server returned error status.'
-            hasError = true
-          }
-        } catch (err) {
-          console.error('[Consistency] Error extracting ' + ch.name, err)
-          resultText = 'Failed to extract consistency data: ' + err.message
-          hasError = true
-        }
-
-        currentChapters = currentChapters.map((c, idx) =>
-          idx === i ? { ...c, status: isSuccess ? 'done' : 'error', result: resultText } : c
-        )
-        useAIStore
-          .getState()
-          .updateChatMessageCustom(messageId, { chapters: currentChapters }, chatIdToUse)
-      }
-
-      const finalSummary = hasError
-        ? `Consistency Check finished with some errors for chapters: ${selectedFiles.map((f) => f.name).join(', ')}. Expand the red steps above to view the errors.`
-        : `Consistency Check finished successfully for chapters: ${selectedFiles.map((f) => f.name).join(', ')}. You can expand each chapter step above to view the extracted continuity details.`
-      addChatMessage(
-        {
-          id: Date.now(),
-          role: 'system',
-          content: finalSummary,
-          timestamp: Date.now()
-        },
-        chatIdToUse
-      )
-
-      if (finalReport) {
-        addChatMessage(
+        currentChapters = projectFiles.slice(job.startIndex).map((file) => ({
+          id: file.id,
+          name: file.name,
+          status: 'pending',
+          result: ''
+        }))
+        useAIStore.getState().updateChatMessageCustom(
+          messageId,
           {
-            id: Date.now() + 10,
-            role: 'assistant',
-            content: finalReport,
-            timestamp: Date.now() + 10
+            chapters: currentChapters
           },
           chatIdToUse
         )
+        for (let i = 0; i < currentChapters.length; i++) {
+          const ch = currentChapters[i]
+          currentChapters = currentChapters.map((c, idx) =>
+            idx === i
+              ? {
+                  ...c,
+                  status: 'processing'
+                }
+              : c
+          )
+          useAIStore.getState().updateChatMessageCustom(
+            messageId,
+            {
+              chapters: currentChapters
+            },
+            chatIdToUse
+          )
+          let resultText = ''
+          let isSuccess = false
+          try {
+            if (!window.api?.consistency) {
+              throw new Error(
+                'Local consistency storage API is not loaded. Please restart the desktop application to load the updated native modules.'
+              )
+            }
+            const fileData = await window.api.file.read(ch.id)
+            const plainText = extractPlainText(fileData.content)
+            if (controller.signal.aborted) throw new Error('Analysis stopped')
+            if (!fileData.success) throw new Error(fileData.error || 'Could not read chapter')
+            const localState = await window.api.consistency.readState(job.path)
+            const localSummaries = window.api.consistency.readSummaries
+              ? await window.api.consistency.readSummaries(job.path)
+              : null
+            const token = useStore.getState().token
+            const headers = {
+              'Content-Type': 'application/json',
+              'X-Client-Secret': import.meta.env.VITE_APP_SECRET || ''
+            }
+            if (token) {
+              headers['Authorization'] = `Bearer ${token}`
+            }
+            const response = await aiRequest('/consistency/extract', {
+              token,
+              signal: controller.signal,
+              method: 'POST',
+              headers,
+              body: JSON.stringify({
+                chapterIndex: projectFiles.findIndex((file) => file.id === ch.id),
+                chapterName: ch.name,
+                chapterContent: plainText,
+                isFirst: projectFiles.findIndex((file) => file.id === ch.id) === 0,
+                isLast: i === currentChapters.length - 1,
+                masterFile: localState.masterFile,
+                entityLedger: localState.entityLedger,
+                contradictionsLog: localState.contradictionsLog,
+                chapterSummaries: localSummaries
+              })
+            })
+            if (response.ok) {
+              const data = await response.json()
+              resultText = data.result
+              await window.api.consistency.writeState(job.path, {
+                masterFile: data.masterFile,
+                entityLedger: data.entityLedger,
+                contradictionsLog: data.contradictionsLog,
+                chapterInfo: {
+                  chapterIndex: projectFiles.findIndex((file) => file.id === ch.id),
+                  chapterName: ch.name,
+                  chapterId: ch.id
+                }
+              })
+              if (data.chapterSummaries && window.api.consistency.writeSummaries) {
+                await window.api.consistency.writeSummaries(job.path, data.chapterSummaries)
+              }
+              const filename = `ch_${String(projectFiles.findIndex((file) => file.id === ch.id) + 1).padStart(2, '0')}_extraction.json`
+              await window.api.consistency.writeExtraction(job.path, filename, resultText)
+              if (data.report) {
+                finalReport = data.report
+                await window.api.consistency.writeReport(job.path, finalReport)
+              }
+              isSuccess = true
+            } else if (response.status === 401) {
+              if (window.api?.auth?.logout) {
+                window.api.auth.logout()
+              }
+              resultText = 'Authentication failed. Please sign in to use the Consistency Checker.'
+              hasError = true
+            } else {
+              resultText = 'Failed to extract consistency data: Server returned error status.'
+              hasError = true
+            }
+          } catch (err) {
+            console.error('[Consistency] Error extracting ' + ch.name, err)
+            resultText = 'Failed to extract consistency data: ' + err.message
+            hasError = true
+          }
+          currentChapters = currentChapters.map((c, idx) =>
+            idx === i
+              ? {
+                  ...c,
+                  status: isSuccess ? 'done' : 'error',
+                  result: resultText
+                }
+              : c
+          )
+          useAIStore.getState().updateChatMessageCustom(
+            messageId,
+            {
+              chapters: currentChapters
+            },
+            chatIdToUse
+          )
+          if (!isSuccess) break
+        }
+        const wasCancelled = controller.signal.aborted
+        await window.api.consistency.finishAnalysis(job.id, !hasError && !wasCancelled)
+        job = null
+        const finalSummary = wasCancelled
+          ? 'Consistency Check stopped. The previous analysis has been preserved.'
+          : hasError
+            ? `Consistency Check finished with some errors for chapters: ${selectedFiles.map((f) => f.name).join(', ')}. Expand the red steps above to view the errors.`
+            : `Consistency Check finished successfully for ${currentChapters.length} chapters, including dependent chapters after the selection. Expand each step to review the results.`
+        addChatMessage(
+          {
+            id: Date.now(),
+            role: 'system',
+            content: finalSummary,
+            timestamp: Date.now()
+          },
+          chatIdToUse
+        )
+        if (finalReport && !hasError && !wasCancelled) {
+          addChatMessage(
+            {
+              id: Date.now() + 10,
+              role: 'assistant',
+              content: finalReport,
+              type: 'analysis_report',
+              timestamp: Date.now() + 10
+            },
+            chatIdToUse
+          )
+        }
+      } catch (error) {
+        useStore.getState().addNotification('error', error.message)
+      } finally {
+        if (job) await window.api.consistency.finishAnalysis(job.id, false).catch(() => {})
+        analysisControllerRef.current = null
+        setIsAnalyzing(false)
       }
     }
-
-    runSequentialExtraction()
+    runSequentialExtraction().catch((error) =>
+      useStore.getState().addNotification('error', error.message)
+    )
   }, [activeChatId, projectFiles, selectedChapterIds, initNewChatSession, addChatMessage])
-
+  const startCritique = useCallback(async () => {
+    if (analysisControllerRef.current) return
+    const controller = new AbortController()
+    analysisControllerRef.current = controller
+    setIsAnalyzing(true)
+    const chatId = activeChatId === 'new' ? initNewChatSession() : activeChatId
+    setShowChapterSelector(false)
+    try {
+      await flushPendingSaves()
+      const chapters = []
+      for (const [index, file] of projectFiles.entries()) {
+        if (!selectedChapterIds.has(file.id)) continue
+        const result = await window.api.file.read(file.id)
+        if (!result.success) throw new Error(result.error || `Could not read ${file.name}`)
+        chapters.push({
+          num: index + 1,
+          title: file.name,
+          text: extractPlainText(result.content)
+        })
+      }
+      useStore
+        .getState()
+        .addNotification(
+          'info',
+          'Reading all selected chapter text for critique. Use Stop to cancel.'
+        )
+      const response = await aiRequest('/critique', {
+        token: useStore.getState().token,
+        signal: controller.signal,
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          chapters,
+          project_id: useAIStore.getState().chatSessions[chatId]?.project_uuid
+        })
+      })
+      const data = await response.json()
+      if (!response.ok || !data.complete) throw new Error(data.error || 'Critique did not complete')
+      addChatMessage(
+        {
+          id: Date.now(),
+          role: 'assistant',
+          type: 'analysis_report',
+          content: `Critique of ${data.chaptersAnalyzed} chapters (${data.coverage.length} segments read).\n\n${data.content}`,
+          timestamp: Date.now()
+        },
+        chatId
+      )
+    } catch (error) {
+      useStore
+        .getState()
+        .addNotification(
+          'error',
+          controller.signal.aborted
+            ? 'Critique stopped. No complete report was saved.'
+            : error.message
+        )
+    } finally {
+      analysisControllerRef.current = null
+      setIsAnalyzing(false)
+    }
+  }, [activeChatId, initNewChatSession, projectFiles, selectedChapterIds, addChatMessage])
   return (
     <>
       <style>{`
@@ -1081,6 +1153,7 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
 
               <button
                 onClick={handleConsistencyCheckerClick}
+                disabled={isAnalyzing || isGenerating}
                 className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[var(--text)]/70 hover:text-[var(--text)] hover:bg-[var(--surface-3)] text-[13px] font-medium transition-all duration-200 group cursor-pointer"
               >
                 <ScanSearch
@@ -1089,6 +1162,16 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
                   strokeWidth={2}
                 />
                 Consistency check
+              </button>
+              <button
+                onClick={() => {
+                  setAnalysisKind('critique')
+                  setShowChapterSelector(true)
+                }}
+                disabled={isAnalyzing || isGenerating}
+                className="px-2 py-1 text-xs rounded hover:bg-[var(--surface-3)] text-[var(--muted)]"
+              >
+                Critique chapters
               </button>
 
               <div className="relative group">
@@ -1121,10 +1204,7 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
                   onClick={() => setActiveChat(session.id)}
                   className={`
                     group relative flex items-center gap-2.5 px-3 py-2.5 rounded-xl cursor-pointer transition-all duration-150
-                    ${activeChatId === session.id
-                      ? 'bg-[var(--surface-1)] border border-[var(--border)] text-[var(--text)] font-medium shadow-sm shadow-black/[0.02]'
-                      : 'hover:bg-[var(--surface-3)]/70 text-[var(--text)]/70 hover:text-[var(--text)] border border-transparent'
-                    }
+                    ${activeChatId === session.id ? 'bg-[var(--surface-1)] border border-[var(--border)] text-[var(--text)] font-medium shadow-sm shadow-black/[0.02]' : 'hover:bg-[var(--surface-3)]/70 text-[var(--text)]/70 hover:text-[var(--text)] border border-transparent'}
                   `}
                 >
                   <MessageSquare size={12} className="shrink-0 opacity-60" strokeWidth={2} />
@@ -1181,10 +1261,7 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
 
           {/* Welcome Banner */}
           <div
-            className={`transition-all duration-500 ease-out overflow-hidden flex flex-col items-center justify-center shrink-0 ${isWelcome
-              ? 'min-h-[40vh] opacity-100 py-8 px-4'
-              : 'h-0 opacity-0 pointer-events-none p-0'
-              }`}
+            className={`transition-all duration-500 ease-out overflow-hidden flex flex-col items-center justify-center shrink-0 ${isWelcome ? 'min-h-[40vh] opacity-100 py-8 px-4' : 'h-0 opacity-0 pointer-events-none p-0'}`}
           >
             <div className="w-14 h-14 rounded-2xl bg-purple-500/8 border border-purple-500/15 flex items-center justify-center mb-5 shadow-lg shadow-purple-500/5 animate-in fade-in zoom-in-50 duration-500">
               <Feather
@@ -1203,8 +1280,7 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
 
           {/* Messages */}
           <div
-            className={`flex-1 relative overflow-hidden transition-all duration-500 ease-out ${isWelcome ? 'max-h-0 opacity-0 pointer-events-none' : 'max-h-full opacity-100'
-              }`}
+            className={`flex-1 relative overflow-hidden transition-all duration-500 ease-out ${isWelcome ? 'max-h-0 opacity-0 pointer-events-none' : 'max-h-full opacity-100'}`}
           >
             <div ref={messagesContainerRef} className="h-full overflow-y-auto chat-scrollbar">
               {!isWelcome && (
@@ -1249,11 +1325,7 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
 
             {/* ── Per-turn navigation rail with hover side card ── */}
             {!isWelcome && (
-              <MessageNavRail
-                turns={turns}
-                activeTurnIndex={activeTurnIndex}
-                onJump={jumpToTurn}
-              />
+              <MessageNavRail turns={turns} activeTurnIndex={activeTurnIndex} onJump={jumpToTurn} />
             )}
 
             {showScrollBtn && (
@@ -1269,8 +1341,7 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
 
           {/* Input area */}
           <div
-            className={`p-4 shrink-0 transition-all duration-500 ease-out ${isWelcome ? 'pb-[18vh]' : 'pb-4'
-              }`}
+            className={`p-4 shrink-0 transition-all duration-500 ease-out ${isWelcome ? 'pb-[18vh]' : 'pb-4'}`}
           >
             <div className="max-w-3xl mx-auto">
               <div className="rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-2)] focus-within:border-[var(--accent)]/30 focus-within:ring-4 focus-within:ring-[var(--accent)]/[0.04] focus-within:shadow-lg transition-all duration-200 shadow-sm shadow-black/[0.02] relative overflow-hidden">
@@ -1300,7 +1371,10 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
                   onKeyDown={handleKeyDown}
                   placeholder="Ask your writing assistant anything…"
                   className="w-full px-4 py-3.5 bg-transparent text-[var(--text)] text-[14px] placeholder:text-[var(--muted)]/60 outline-none resize-none leading-relaxed"
-                  style={{ minHeight: '48px', maxHeight: '180px' }}
+                  style={{
+                    minHeight: '48px',
+                    maxHeight: '180px'
+                  }}
                 />
 
                 <div className="flex items-center justify-between px-3 py-2.5 border-t border-[var(--border)]/60 bg-[var(--surface-2)]/50">
@@ -1323,10 +1397,7 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
                     >
                       <button
                         onClick={() => setShowPinPopover((v) => !v)}
-                        className={`p-2 rounded-xl transition-all duration-150 cursor-pointer ${pinnedText
-                          ? 'text-[var(--accent)] bg-[var(--accent)]/8'
-                          : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-3)]'
-                          }`}
+                        className={`p-2 rounded-xl transition-all duration-150 cursor-pointer ${pinnedText ? 'text-[var(--accent)] bg-[var(--accent)]/8' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-3)]'}`}
                       >
                         <Pin
                           size={15}
@@ -1339,7 +1410,11 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
                     <div className="w-px h-4 bg-[var(--border)] mx-1" />
 
                     <Tooltip
-                      title={isMemoryEnabled ? 'Story Brain Memory: Enabled' : 'Story Brain Memory: Disabled'}
+                      title={
+                        isMemoryEnabled
+                          ? 'Story Brain Memory: Enabled'
+                          : 'Story Brain Memory: Disabled'
+                      }
                       description={
                         isMemoryEnabled
                           ? 'Injects manuscript continuity, active plot arcs, and character profiles from master_file.json into chat'
@@ -1349,10 +1424,7 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
                     >
                       <button
                         onClick={handleToggleMemory}
-                        className={`relative p-2 rounded-xl transition-all duration-150 cursor-pointer flex items-center justify-center ${isMemoryEnabled
-                          ? 'text-[var(--accent)] bg-[var(--accent)]/10 shadow-xs'
-                          : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-3)] opacity-60'
-                          }`}
+                        className={`relative p-2 rounded-xl transition-all duration-150 cursor-pointer flex items-center justify-center ${isMemoryEnabled ? 'text-[var(--accent)] bg-[var(--accent)]/10 shadow-xs' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-3)] opacity-60'}`}
                       >
                         <Brain
                           size={15}
@@ -1367,6 +1439,21 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
 
                     <div className="w-px h-4 bg-[var(--border)] mx-1" />
 
+                    <label
+                      className="text-[11px] flex items-center gap-1"
+                      title="Include the current manuscript in your AI request"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={activeSession?.attachActiveDocument !== false}
+                        onChange={(event) =>
+                          useAIStore
+                            .getState()
+                            .setAttachActiveDocument(activeChatId, event.target.checked)
+                        }
+                      />
+                      Include draft
+                    </label>
                     {(() => {
                       const resolvedId = activeSession?.resolvedMode
                       const modeInfo = resolvedId ? CHAT_MODE_MAP[resolvedId] : null
@@ -1385,19 +1472,30 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
                     })()}
                   </div>
 
-                  <Tooltip title="Send Message" description="Press Enter" position="top">
+                  <Tooltip
+                    title={isGenerating || isAnalyzing ? 'Stop' : 'Send Message'}
+                    description={isGenerating ? 'Cancel generation' : 'Press Enter'}
+                    position="top"
+                  >
                     <button
-                      onClick={handleSend}
-                      disabled={!hasText || isGenerating}
+                      onClick={
+                        isGenerating
+                          ? () => useAIStore.getState().cancelGeneration()
+                          : analysisControllerRef.current
+                            ? () => analysisControllerRef.current.abort()
+                            : handleSend
+                      }
+                      disabled={!isGenerating && !isAnalyzing && !hasText}
                       className={`
                         w-8 h-8 rounded-xl flex items-center justify-center transition-all duration-150
-                        ${hasText && !isGenerating
-                          ? 'bg-[var(--text)] text-[var(--surface-1)] hover:opacity-90 active:scale-95 cursor-pointer shadow-lg shadow-black/10'
-                          : 'bg-[var(--surface-3)] text-[var(--muted)] cursor-not-allowed'
-                        }
+                        ${hasText || isGenerating || analysisControllerRef.current ? 'bg-[var(--text)] text-[var(--surface-1)] hover:opacity-90 active:scale-95 cursor-pointer shadow-lg shadow-black/10' : 'bg-[var(--surface-3)] text-[var(--muted)] cursor-not-allowed'}
                       `}
                     >
-                      <ArrowUp size={14} strokeWidth={2.5} />
+                      {isGenerating || isAnalyzing ? (
+                        <X size={14} />
+                      ) : (
+                        <ArrowUp size={14} strokeWidth={2.5} />
+                      )}
                     </button>
                   </Tooltip>
                 </div>
@@ -1543,7 +1641,6 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
                         const isCharacter =
                           file.name.toLowerCase().includes('char') ||
                           file.name.toLowerCase().includes('profile')
-
                         let label = 'DOC'
                         let labelColor = 'text-[var(--muted)]'
                         if (isOutline) {
@@ -1559,7 +1656,6 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
                           labelColor =
                             'text-indigo-600 bg-indigo-50 border-indigo-200 dark:bg-indigo-950/30 dark:border-indigo-800/50 dark:text-indigo-400'
                         }
-
                         return (
                           <div
                             key={file.id}
@@ -1615,7 +1711,9 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
         />
 
         {/* ── Bible Diff Modal ── */}
-        {pendingBibleDiff && <BibleDiffModal sessionId={activeChatId} />}
+        {pendingBibleDiff?.sessionId === activeChatId && (
+          <BibleDiffModal sessionId={activeChatId} />
+        )}
 
         {/* ── Consistency Checker Alert Prompt ── */}
         {showConsistencyPrompt && (
@@ -1628,8 +1726,8 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
                 New Chat Required
               </h3>
               <p className="text-[13px] text-[var(--muted)] leading-relaxed">
-                Consistency checking runs sequentially across selected chapters and logs results
-                into a clean, dedicated conversation.
+                Consistency checking refreshes selected chapters and all dependent chapters after
+                them, and logs results into a clean, dedicated conversation.
               </p>
               <div className="flex gap-2.5 pt-2">
                 <button
@@ -1669,7 +1767,9 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
                     <ScanSearch size={13} strokeWidth={2.5} />
                   </div>
                   <span className="text-[13px] font-semibold text-[var(--text)]">
-                    Select Chapters to Check
+                    {analysisKind === 'critique'
+                      ? 'Select Chapters to Critique'
+                      : 'Select Chapters to Check'}
                   </span>
                 </div>
                 <button
@@ -1680,6 +1780,12 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
                 </button>
               </div>
 
+              {analysisKind === 'consistency' && (
+                <p className="px-5 pt-3 text-xs text-[var(--muted)]">
+                  Chapters after your earliest selection are refreshed too. Older projects may
+                  require a full rebuild.
+                </p>
+              )}
               <div className="p-3 overflow-y-auto chat-scrollbar flex-1 space-y-1">
                 {projectFiles.length === 0 ? (
                   <div className="text-center py-12 text-[var(--muted)]">
@@ -1697,10 +1803,7 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
                         key={file.id}
                         className={`
                         flex items-center gap-3 px-4 py-3 rounded-xl cursor-pointer transition-all border
-                        ${checked
-                            ? 'bg-indigo-500/[0.04] border-indigo-500/20'
-                            : 'bg-[var(--surface-2)]/30 border-[var(--border)] hover:bg-[var(--surface-3)]/50 hover:border-[var(--border-strong)]'
-                          }
+                        ${checked ? 'bg-indigo-500/[0.04] border-indigo-500/20' : 'bg-[var(--surface-2)]/30 border-[var(--border)] hover:bg-[var(--surface-3)]/50 hover:border-[var(--border-strong)]'}
                         active:scale-[0.99]
                       `}
                       >
@@ -1719,10 +1822,7 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
                           <div
                             className={`
                             w-5 h-5 rounded-md border-2 transition-all duration-150 flex items-center justify-center
-                            ${checked
-                                ? 'bg-indigo-500 border-indigo-500'
-                                : 'border-[var(--border-strong)] peer-hover:border-indigo-400/50'
-                              }
+                            ${checked ? 'bg-indigo-500 border-indigo-500' : 'border-[var(--border-strong)] peer-hover:border-indigo-400/50'}
                           `}
                           >
                             {checked && (
@@ -1770,11 +1870,11 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
                     Cancel
                   </button>
                   <button
-                    onClick={startConsistencyCheck}
+                    onClick={analysisKind === 'critique' ? startCritique : startConsistencyCheck}
                     disabled={selectedChapterIds.size === 0}
                     className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-[13px] font-semibold active:scale-[0.98] transition-all shadow-lg shadow-indigo-500/20"
                   >
-                    Run Check
+                    {analysisKind === 'critique' ? 'Run Critique' : 'Run Check'}
                   </button>
                 </div>
               </div>
@@ -1810,5 +1910,8 @@ const AIChatTab = ({ isSidebarMode = false, onExpandToFullTab }) => {
     </>
   )
 }
-
+AIChatTab.propTypes = {
+  isSidebarMode: PropTypes.bool,
+  onExpandToFullTab: PropTypes.func
+}
 export default AIChatTab

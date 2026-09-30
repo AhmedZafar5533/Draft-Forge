@@ -15,14 +15,8 @@ import { useStore } from '../../store/store'
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api'
 
 const AuthModal = () => {
-  const {
-    isAuthModalOpen,
-    closeAuthModal,
-    setIsAuth,
-    setToken,
-    setUserProfile,
-    addNotification
-  } = useStore()
+  const { isAuthModalOpen, closeAuthModal, setIsAuth, setToken, setUserProfile, addNotification } =
+    useStore()
 
   const [activeTab, setActiveTab] = useState('signin') // 'signin' | 'signup'
   const [email, setEmail] = useState('')
@@ -120,7 +114,8 @@ const AuthModal = () => {
             const base64Url = access_token.split('.')[1]
             const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/')
             const jsonPayload = decodeURIComponent(
-              window.atob(base64)
+              window
+                .atob(base64)
                 .split('')
                 .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
                 .join('')
@@ -128,8 +123,17 @@ const AuthModal = () => {
             const payload = JSON.parse(jsonPayload)
             idVal = payload.sub
             emailVal = emailVal || payload.email
-            nameVal = nameVal || payload.user_metadata?.full_name || payload.user_metadata?.name || emailVal?.split('@')[0] || 'User'
-            console.log('[AuthModal] Reconstructed profile from JWT payload:', { idVal, emailVal, nameVal })
+            nameVal =
+              nameVal ||
+              payload.user_metadata?.full_name ||
+              payload.user_metadata?.name ||
+              emailVal?.split('@')[0] ||
+              'User'
+            console.log('[AuthModal] Reconstructed profile from JWT payload:', {
+              idVal,
+              emailVal,
+              nameVal
+            })
           } catch (decodeErr) {
             console.error('[AuthModal] Failed to decode JWT payload:', decodeErr)
           }

@@ -12,7 +12,7 @@ async function syncUserToMongo(supabaseUser) {
 
   const supabaseId = supabaseUser.id
   const email = supabaseUser.email || ''
-  
+
   // Extract name from user metadata or construct it
   const metadata = supabaseUser.user_metadata || {}
   const name = metadata.full_name || metadata.name || email.split('@')[0] || 'User'

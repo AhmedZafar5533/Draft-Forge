@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
+import PropTypes from 'prop-types'
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import {
   DndContext,
   closestCenter,
@@ -60,25 +61,31 @@ const SmartDropdown = ({ isOpen, onClose, trigger, options, value, onChange, ren
   // Handle open/close with animation delay
   useEffect(() => {
     if (isOpen) {
-      setShouldRender(true)
-      if (triggerRef.current) {
-        const rect = triggerRef.current.getBoundingClientRect()
-        const spaceBelow = window.innerHeight - rect.bottom
-        const dropdownHeight = options.length * 44 + 8
-        const openUp = spaceBelow < dropdownHeight && rect.top > spaceBelow
+      const frame = requestAnimationFrame(() => {
+        setShouldRender(true)
+        if (triggerRef.current) {
+          const rect = triggerRef.current.getBoundingClientRect()
+          const spaceBelow = window.innerHeight - rect.bottom
+          const dropdownHeight = options.length * 44 + 8
+          const openUp = spaceBelow < dropdownHeight && rect.top > spaceBelow
 
-        setPosition({
-          top: openUp ? rect.top : rect.bottom + 4,
-          left: rect.left,
-          width: rect.width,
-          openUp
-        })
-      }
-      requestAnimationFrame(() => setAnimating(true))
+          setPosition({
+            top: openUp ? rect.top : rect.bottom + 4,
+            left: rect.left,
+            width: rect.width,
+            openUp
+          })
+        }
+        setAnimating(true)
+      })
+      return () => cancelAnimationFrame(frame)
     } else {
-      setAnimating(false)
+      const frame = requestAnimationFrame(() => setAnimating(false))
       const timer = setTimeout(() => setShouldRender(false), 150)
-      return () => clearTimeout(timer)
+      return () => {
+        clearTimeout(timer)
+        cancelAnimationFrame(frame)
+      }
     }
   }, [isOpen, options.length])
 
@@ -102,7 +109,7 @@ const SmartDropdown = ({ isOpen, onClose, trigger, options, value, onChange, ren
   return (
     <>
       <div ref={triggerRef}>{trigger}</div>
-      {shouldRender &&
+      {(isOpen || shouldRender) &&
         createPortal(
           <div
             ref={dropdownRef}
@@ -144,6 +151,15 @@ const SmartDropdown = ({ isOpen, onClose, trigger, options, value, onChange, ren
     </>
   )
 }
+SmartDropdown.propTypes = {
+  isOpen: PropTypes.bool,
+  onChange: PropTypes.func,
+  onClose: PropTypes.func,
+  options: PropTypes.array,
+  renderOption: PropTypes.func,
+  trigger: PropTypes.node,
+  value: PropTypes.oneOfType([PropTypes.string, PropTypes.number, PropTypes.object])
+}
 
 // Chapter Card Component (for overlay)
 const ChapterCard = ({ file, index, isSelected, wordCount, isDragging = false }) => (
@@ -178,6 +194,13 @@ const ChapterCard = ({ file, index, isSelected, wordCount, isDragging = false })
     </div>
   </div>
 )
+ChapterCard.propTypes = {
+  file: PropTypes.object,
+  index: PropTypes.number,
+  isDragging: PropTypes.bool,
+  isSelected: PropTypes.bool,
+  wordCount: PropTypes.number
+}
 
 // Sortable Chapter Card
 const SortableChapterCard = ({ file, index, isSelected, onToggleSelect, wordCount }) => {
@@ -232,6 +255,13 @@ const SortableChapterCard = ({ file, index, isSelected, onToggleSelect, wordCoun
       </div>
     </div>
   )
+}
+SortableChapterCard.propTypes = {
+  file: PropTypes.object,
+  index: PropTypes.number,
+  isSelected: PropTypes.bool,
+  onToggleSelect: PropTypes.func,
+  wordCount: PropTypes.number
 }
 
 const ExportModal = () => {

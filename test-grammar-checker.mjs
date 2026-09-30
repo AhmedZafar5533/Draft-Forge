@@ -2518,6 +2518,7 @@ try {
 
   if (allFailed > 0) {
     console.log(`  ❌ ${allFailed} test(s) failed. Check 'FAILURE DETAILS' for next steps.\n`)
+    process.exitCode = 1
   } else {
     console.log('  🎉 All tests passed!\n')
     process.exit(0)

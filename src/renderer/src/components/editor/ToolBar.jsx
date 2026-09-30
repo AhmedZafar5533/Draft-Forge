@@ -1,4 +1,5 @@
-import React, { useState, useCallback } from 'react'
+import PropTypes from 'prop-types'
+import { useState, useCallback } from 'react'
 import {
   Bold,
   Italic,
@@ -7,7 +8,6 @@ import {
   AlignLeft,
   AlignCenter,
   AlignRight,
-  AlignJustify,
   List,
   ListOrdered,
   Quote,
@@ -21,7 +21,6 @@ import {
   Heading2,
   Heading3,
   Type,
-  Code2,
   Focus,
   AlignVerticalJustifyCenter
 } from 'lucide-react'
@@ -78,6 +77,13 @@ const ToolbarButton = ({ icon: Icon, onClick, isActive, isDisabled, tooltip }) =
     </button>
   </Tooltip>
 )
+ToolbarButton.propTypes = {
+  icon: PropTypes.elementType,
+  isActive: PropTypes.bool,
+  isDisabled: PropTypes.bool,
+  onClick: PropTypes.func,
+  tooltip: PropTypes.string
+}
 
 const Divider = () => (
   <div className="w-px h-6 bg-gray-200 dark:bg-neutral-600 mx-1 hidden sm:block" />
@@ -95,8 +101,6 @@ const Toolbar = ({ editor }) => {
     isTypewriterMode,
     toggleTypewriterMode
   } = useStore()
-
-  if (!editor) return null
 
   const insertImage = useCallback(() => {
     const url = prompt('Enter image URL:')
@@ -122,6 +126,8 @@ const Toolbar = ({ editor }) => {
     },
     [editor]
   )
+
+  if (!editor) return null
 
   return (
     <>
@@ -152,7 +158,7 @@ const Toolbar = ({ editor }) => {
                   onChange={setFontFamily}
                   width="w-28 sm:w-36"
                   placeholder="Search fonts..."
-                  renderOption={(opt, query) => (
+                  renderOption={(opt, _query) => (
                     <span style={{ fontFamily: opt.value }}>{opt.label}</span>
                   )}
                   renderValue={(opt) => (
@@ -321,6 +327,9 @@ const Toolbar = ({ editor }) => {
       />
     </>
   )
+}
+Toolbar.propTypes = {
+  editor: PropTypes.object
 }
 
 export default Toolbar

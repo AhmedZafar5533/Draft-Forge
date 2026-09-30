@@ -20,6 +20,7 @@
  */
 
 const aiService = require('./aiService')
+const { parseModelJson, fail } = require('./validation')
 
 const ROUTER_SYSTEM = `You are a routing agent for a creative writing assistant. Analyze the user's message and return ONLY valid JSON — no markdown, no explanation, no code fences.
 
@@ -61,63 +62,59 @@ function buildClarificationMessage(extractedIdea) {
 }
 
 // Precise commit phrase patterns (high and medium confidence intent)
-const COMMIT_PHRASE_REGEX = /\b(?:add (?:this|that|these|them|it)? to (?:the )?(?:story )?bible|commit (?:this|that|these|them|it)?|(?:let'?s|lets) (?:go with|do that|use that|keep that)|keep (?:that|this)|that'?s what we'?ll do|sounds? (?:good|right)|good idea|i like that|i agree|that works|canonize|put (?:this|that|these) in (?:the )?bible)\b/i
+const COMMIT_PHRASE_REGEX =
+  /\b(?:add (?:this|that|these|them|it)? to (?:the )?(?:story )?bible|commit (?:this|that|these|them|it)?|(?:let'?s|lets) (?:go with|do that|use that|keep that)|keep (?:that|this)|that'?s what we'?ll do|sounds? (?:good|right)|good idea|i like that|i agree|that works|canonize|put (?:this|that|these) in (?:the )?bible)\b/i
 
 /**
  * Classify user intent and detect commit phrases.
  * Fast-paths:
- *  1. Non-brainstormer modes are bypassed immediately (0 LLM tokens).
- *  2. Queries > 500 chars (narratives, chapters, descriptions) are treated as exploration (0 LLM tokens).
- *  3. Messages with no commit phrases return immediately as exploration (0 LLM tokens).
- *  4. For potential commits, only the previous assistant snippet (max 600 chars) and user snippet (max 300 chars)
- *     are sent, reducing prompt tokens from 7,850+ down to ~200.
+ * Auto mode selects a task using explicit request phrases. Only potential
+ * brainstormer commits require a model call, with up to 6,000 characters each
+ * of the previous assistant response and current request for pronoun resolution.
  *
  * @param {string} userMessage   - The current user message
  * @param {string} clientMode    - Mode the client sent
  * @param {Array}  recentTurns   - Last few turns for context
  * @returns {Promise<object>}
  */
-async function classifyIntent(userMessage, clientMode, recentTurns = [], latestSnapshot = null) {
-  // Fast-path 1: Only brainstormer mode supports commit detection
-  if (clientMode && clientMode !== 'brainstormer') {
-    return {
-      resolvedMode: clientMode,
-      intent: clientMode,
-      entities: [],
-      commitDetection: { isCommit: false, confidence: 0, extractedIdea: null, action: 'none' }
-    }
-  }
-
+async function classifyIntent(userMessage, clientMode, recentTurns = [], _latestSnapshot = null) {
   const rawMsg = (userMessage || '').trim()
-
-  // Fast-path 2: Long texts (>500 chars) are story passages or outlines, never commit commands
-  if (rawMsg.length > 500) {
-    return {
-      resolvedMode: 'brainstormer',
-      intent: 'story-exploration',
-      entities: [],
-      commitDetection: { isCommit: false, confidence: 0, extractedIdea: null, action: 'none' }
-    }
+  const validModes = new Set(['brainstormer', 'editor', 'critique', 'character-drafting', 'auto'])
+  if (!validModes.has(clientMode || 'auto'))
+    throw Object.assign(new Error('Unknown chat mode'), { status: 400 })
+  let resolvedMode = clientMode || 'auto'
+  if (resolvedMode === 'auto') {
+    if (
+      /\b(critique|evaluate|review (?:my|this|the) (?:chapter|manuscript)|pacing analysis)\b/i.test(
+        rawMsg
+      )
+    )
+      resolvedMode = 'critique'
+    else if (
+      /\b(rewrite|proofread|edit|polish|improve (?:this|the) prose|fix (?:the )?grammar)\b/i.test(
+        rawMsg
+      )
+    )
+      resolvedMode = 'editor'
+    else if (/\b(character (?:profile|sheet)|develop (?:a |the )?character)\b/i.test(rawMsg))
+      resolvedMode = 'character-drafting'
+    else resolvedMode = 'brainstormer'
   }
-
-  // Fast-path 3: Check for commit phrases
-  const hasCommitPhrase = COMMIT_PHRASE_REGEX.test(rawMsg)
-  if (!hasCommitPhrase) {
-    return {
-      resolvedMode: 'brainstormer',
-      intent: 'brainstorming',
-      entities: [],
-      commitDetection: { isCommit: false, confidence: 0, extractedIdea: null, action: 'none' }
-    }
+  const fallback = {
+    resolvedMode,
+    intent: resolvedMode,
+    entities: [],
+    commitDetection: { isCommit: false, confidence: 0, extractedIdea: null, action: 'none' }
   }
+  if (resolvedMode !== 'brainstormer' || !COMMIT_PHRASE_REGEX.test(rawMsg)) return fallback
 
   // Potential commit: find the last assistant message so the router can resolve pronouns
   const lastAssistantTurn = [...recentTurns].reverse().find((t) => t.role === 'assistant')
   const lastAssistantSnippet = lastAssistantTurn
-    ? String(lastAssistantTurn.content).slice(0, 600)
+    ? String(lastAssistantTurn.content).slice(-6000)
     : '(No prior assistant turns)'
 
-  const userSnippet = rawMsg.slice(0, 300)
+  const userSnippet = rawMsg.slice(-6000)
 
   const promptParts = [
     `<previous_assistant_response>\n${lastAssistantSnippet}\n</previous_assistant_response>`,
@@ -135,30 +132,47 @@ async function classifyIntent(userMessage, clientMode, recentTurns = [], latestS
       'router'
     )
 
-    // Strip markdown fences if model wraps JSON anyway
-    const raw = result.content.replace(/```json|```/g, '').trim()
-    const parsed = JSON.parse(raw)
+    const parsed = parseModelJson(result.content)
+    const commit = parsed.commitDetection
+    if (
+      typeof parsed.intent !== 'string' ||
+      !Array.isArray(parsed.entities) ||
+      !parsed.entities.every((entity) => typeof entity === 'string') ||
+      !commit ||
+      typeof commit.isCommit !== 'boolean' ||
+      typeof commit.confidence !== 'number' ||
+      !Number.isFinite(commit.confidence) ||
+      (commit.extractedIdea != null && typeof commit.extractedIdea !== 'string') ||
+      (commit.isCommit && !commit.extractedIdea?.trim())
+    )
+      fail('Invalid commit detection response', 502)
 
     // Validate and normalize
     return {
-      resolvedMode: parsed.resolvedMode || clientMode || 'brainstormer',
+      resolvedMode,
       intent: parsed.intent || 'brainstorming',
       entities: Array.isArray(parsed.entities) ? parsed.entities : [],
       commitDetection: {
         isCommit: !!parsed.commitDetection?.isCommit,
-        confidence: Number(parsed.commitDetection?.confidence ?? 0),
+        confidence: Math.max(0, Math.min(1, Number(parsed.commitDetection?.confidence) || 0)),
         extractedIdea: parsed.commitDetection?.extractedIdea ?? null,
-        action: parsed.commitDetection?.action ?? 'none'
+        action: !parsed.commitDetection?.isCommit
+          ? 'none'
+          : Number(parsed.commitDetection?.confidence) >= 0.85
+            ? 'show_modal'
+            : Number(parsed.commitDetection?.confidence) >= 0.5
+              ? 'ask_clarification'
+              : 'none'
       }
     }
   } catch (err) {
     console.error('[routerAgent] Parse or call error:', err.message)
     // Safe fallback — never crash the main pipeline
     return {
-      resolvedMode: clientMode || 'brainstormer',
-      intent: 'brainstorming',
-      entities: [],
-      commitDetection: { isCommit: false, confidence: 0, extractedIdea: null, action: 'none' }
+      ...fallback,
+      warnings: [
+        'Commit detection was unavailable. Retry an explicit request to add the idea to the story bible.'
+      ]
     }
   }
 }

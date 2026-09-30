@@ -20,10 +20,10 @@ class SupabaseAuthService {
       const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/')
       const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=')
       const payload = JSON.parse(Buffer.from(padded, 'base64').toString('utf8'))
-      if (!payload.exp) return false
+      if (!Number.isFinite(payload.exp)) return true
       const now = Math.floor(Date.now() / 1000)
       return payload.exp - now < marginSeconds
-    } catch (err) {
+    } catch {
       return true
     }
   }
@@ -65,7 +65,12 @@ class SupabaseAuthService {
           ...sessionObj,
           access_token: sessionObj.access_token,
           refresh_token: sessionObj.refresh_token || this.session?.refresh_token,
-          user: (sessionObj.user && sessionObj.user.id) ? sessionObj.user : (this.session ? this.session.user : {})
+          user:
+            sessionObj.user && sessionObj.user.id
+              ? sessionObj.user
+              : this.session
+                ? this.session.user
+                : {}
         }
         await this.saveSession(updatedSession)
         console.log('[SupabaseAuthService] Session refreshed successfully!')
@@ -87,7 +92,9 @@ class SupabaseAuthService {
     if (!this.session) return null
     if (this.isTokenExpired(this.session.access_token)) {
       if (this.session.refresh_token) {
-        console.log('[SupabaseAuthService] Access token expired or expiring soon; auto-refreshing...')
+        console.log(
+          '[SupabaseAuthService] Access token expired or expiring soon; auto-refreshing...'
+        )
         const res = await this.refreshSession()
         if (res.success) {
           return res.token
@@ -117,14 +124,17 @@ class SupabaseAuthService {
 
       // Periodic background refresh every 20 minutes (access tokens last 1 hour)
       if (this.refreshInterval) clearInterval(this.refreshInterval)
-      this.refreshInterval = setInterval(() => {
-        if (this.session && this.session.refresh_token) {
-          console.log('[SupabaseAuthService] Executing 20-min periodic token refresh...')
-          this.ensureValidToken().catch((err) =>
-            console.error('[SupabaseAuthService] Periodic token refresh error:', err)
-          )
-        }
-      }, 20 * 60 * 1000)
+      this.refreshInterval = setInterval(
+        () => {
+          if (this.session && this.session.refresh_token) {
+            console.log('[SupabaseAuthService] Executing 20-min periodic token refresh...')
+            this.ensureValidToken().catch((err) =>
+              console.error('[SupabaseAuthService] Periodic token refresh error:', err)
+            )
+          }
+        },
+        20 * 60 * 1000
+      )
 
       console.log('[SupabaseAuthService] Initialized. Authenticated:', this.isAuthenticated)
     } catch (err) {
@@ -192,12 +202,18 @@ class SupabaseAuthService {
 
     try {
       const json = JSON.stringify(sessionData)
-      if (safeStorage.isEncryptionAvailable()) {
+      if (
+        safeStorage.isEncryptionAvailable() &&
+        safeStorage.getSelectedStorageBackend?.() !== 'basic_text'
+      ) {
         const encrypted = safeStorage.encryptString(json)
         this.store.set('session_encrypted', encrypted.toString('base64'))
       } else {
-        console.warn('[SupabaseAuthService] safeStorage unavailable, saving session in plaintext')
-        this.store.set('session', sessionData)
+        console.warn(
+          '[SupabaseAuthService] Secure storage unavailable; session remains in memory only'
+        )
+        this.store.delete('session')
+        this.store.delete('session_encrypted')
       }
     } catch (err) {
       console.error('[SupabaseAuthService] Failed to securely save session:', err)
@@ -257,7 +273,7 @@ class SupabaseAuthService {
    * Opens the Google OAuth login window and intercepts the session tokens.
    */
   authenticate(targetPath = '/auth/login') {
-    return new Promise(async (resolve, reject) => {
+    return new Promise((resolve, reject) => {
       let authWindow = null
       let isResolved = false
 
@@ -296,6 +312,7 @@ class SupabaseAuthService {
             const parsedUrl = new URL(urlStr)
 
             // Look for redirection to backend success page
+            if (parsedUrl.origin !== new URL(this.apiUrl).origin || isResolved) return
             if (
               parsedUrl.pathname === '/api/auth/success' ||
               parsedUrl.pathname.endsWith('/auth/success')
@@ -349,16 +366,31 @@ class SupabaseAuthService {
                   user: { id, email, name }
                 }
 
-                this.saveSession(sessionData).then(() => {
-                  isResolved = true
-                  cleanup()
-                  resolve({ success: true, profile: sessionData.user, token: access_token })
+                isResolved = true
+                fetch(`${this.apiUrl}/auth/me`, {
+                  headers: { Authorization: `Bearer ${access_token}` },
+                  signal: AbortSignal.timeout(10000)
                 })
+                  .then(async (response) => {
+                    if (!response.ok) throw new Error('Authentication could not be verified')
+                    const verified = await response.json()
+                    sessionData.user = verified.user
+                    await this.saveSession(sessionData)
+                  })
+                  .then(() => {
+                    isResolved = true
+                    cleanup()
+                    resolve({ success: true, profile: sessionData.user, token: access_token })
+                  })
+                  .catch((error) => {
+                    cleanup()
+                    reject(error)
+                  })
               } else {
                 reject(new Error('Authentication succeeded but returned no session access token'))
               }
             }
-          } catch (e) {
+          } catch {
             // Ignore URL parsing errors on intermediate redirects
           }
         }

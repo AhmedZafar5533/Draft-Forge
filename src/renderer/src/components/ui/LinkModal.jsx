@@ -1,18 +1,10 @@
-import React, { useState, useEffect } from 'react'
+import PropTypes from 'prop-types'
+import { useState } from 'react'
 import { X } from 'lucide-react'
 
-const LinkModal = ({ isOpen, onClose, onSubmit, initialText, initialUrl }) => {
-  const [text, setText] = useState('')
-  const [url, setUrl] = useState('')
-
-  useEffect(() => {
-    if (isOpen) {
-      setText(initialText || '')
-      setUrl(initialUrl || '')
-    }
-  }, [isOpen, initialText, initialUrl])
-
-  if (!isOpen) return null
+const LinkForm = ({ onClose, onSubmit, initialText, initialUrl }) => {
+  const [text, setText] = useState(initialText || '')
+  const [url, setUrl] = useState(initialUrl || '')
 
   const handleSubmit = () => onSubmit(url, text)
 
@@ -66,6 +58,20 @@ const LinkModal = ({ isOpen, onClose, onSubmit, initialText, initialUrl }) => {
       </div>
     </div>
   )
+}
+LinkForm.propTypes = {
+  onClose: PropTypes.func,
+  onSubmit: PropTypes.func,
+  initialText: PropTypes.string,
+  initialUrl: PropTypes.string
+}
+const LinkModal = ({ isOpen, ...props }) => (isOpen ? <LinkForm {...props} /> : null)
+LinkModal.propTypes = {
+  initialText: PropTypes.string,
+  initialUrl: PropTypes.string,
+  isOpen: PropTypes.bool,
+  onClose: PropTypes.func,
+  onSubmit: PropTypes.func
 }
 
 export default LinkModal

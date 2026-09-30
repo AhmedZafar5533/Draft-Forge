@@ -1,9 +1,9 @@
-import React, { useState, useCallback, useEffect, useRef, memo, useMemo } from 'react'
+import PropTypes from 'prop-types'
+import { useState, useCallback, useEffect, useRef, memo, useMemo } from 'react'
 import { List } from 'react-window'
 import {
   AlertCircle,
   Info,
-  X,
   Check,
   Loader2,
   ChevronRight,
@@ -291,6 +291,19 @@ const GrammarRow = memo(
     )
   }
 )
+GrammarRow.displayName = 'GrammarRow'
+
+GrammarRow.propTypes = {
+  fullTextLength: PropTypes.number,
+  index: PropTypes.number,
+  issues: PropTypes.array,
+  onApplySuggestion: PropTypes.func,
+  onIgnoreAll: PropTypes.func,
+  onIgnoreOnce: PropTypes.func,
+  onItemClick: PropTypes.func,
+  selectedKey: PropTypes.string,
+  style: PropTypes.object
+}
 
 /* ─────────────────────────────────────────────────────────────────
    SPELL ROW
@@ -440,7 +453,7 @@ const SpellRow = memo(
                   <span className="shrink-0 flex items-center justify-center w-5 h-5 rounded-md bg-gray-100 dark:bg-neutral-700/50 transition-colors">
                     <Plus size={11} strokeWidth={2.5} />
                   </span>
-                  Add "{word}" to dictionary
+                  Add &quot;{word}&quot; to dictionary
                 </button>
                 <div className="flex gap-1.5 mt-0.5">
                   <button
@@ -498,6 +511,22 @@ const SpellRow = memo(
     )
   }
 )
+SpellRow.displayName = 'SpellRow'
+
+SpellRow.propTypes = {
+  errors: PropTypes.array,
+  fullTextLength: PropTypes.number,
+  index: PropTypes.number,
+  loadingSuggestions: PropTypes.bool,
+  onAddToDictionary: PropTypes.func,
+  onIgnoreAll: PropTypes.func,
+  onIgnoreOnce: PropTypes.func,
+  onItemClick: PropTypes.func,
+  onSuggestionClick: PropTypes.func,
+  selectedKey: PropTypes.string,
+  style: PropTypes.object,
+  suggestions: PropTypes.array
+}
 
 /* ─────────────────────────────────────────────────────────────────
    MAIN SIDEBAR
@@ -775,7 +804,6 @@ const WritingAssistantSidebar = () => {
   const isSpellTab = writingAssistantTab === 'spelling'
 
   /* ── not mounted ── */
-  if (!isWritingAssistantOpen) return null
 
   /* ── row props ── */
   const grammarRowProps = useMemo(
@@ -834,6 +862,8 @@ const WritingAssistantSidebar = () => {
   const isLoading = isGrammarTab
     ? grammarLoading && grammarIssues.length === 0
     : spellLoading && spellErrors.length === 0
+
+  if (!isWritingAssistantOpen) return null
 
   return (
     <div

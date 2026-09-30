@@ -11,6 +11,7 @@
 
 const aiService = require('./aiService')
 const { compressBibleFull } = require('./contextBuilder')
+const { parseModelJson, fail } = require('./validation')
 
 // ── Topic Extraction ──────────────────────────────────────────────────────────
 
@@ -23,11 +24,12 @@ Rules:
 - Focus on the main story topic, character, scene, or creative question.`
 
 function extractFallbackTopic(content, userMessage = '') {
-  const source = (userMessage && userMessage.trim().length > 0) ? userMessage : content
+  const source = userMessage && userMessage.trim().length > 0 ? userMessage : content
   if (!source || typeof source !== 'string') return 'New Conversation'
 
   // Strip file attachments, markdown, html
-  let text = source.trim()
+  let text = source
+    .trim()
     .replace(/^\[Attached File:[^\]]+\][\s\S]*?"""[\s\S]*?"""\s*/gi, '')
     .replace(/```[\s\S]*?```/g, '')
     .replace(/<[^>]*>/g, '')
@@ -35,14 +37,21 @@ function extractFallbackTopic(content, userMessage = '') {
     .replace(/[*_~`>]/g, '')
     .trim()
 
-  const firstLine = text.split('\n').map((l) => l.trim()).filter(Boolean)[0] || ''
+  const firstLine =
+    text
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean)[0] || ''
   if (!firstLine) return 'New Conversation'
 
   // Strip greetings
-  let cleaned = firstLine.replace(/^(hey|hi|hello|dear ai|dear muse|muse|so|okay|ok)\b[\s,!]*/i, '').trim()
+  let cleaned = firstLine
+    .replace(/^(hey|hi|hello|dear ai|dear muse|muse|so|okay|ok)\b[\s,!]*/i, '')
+    .trim()
 
   // Strip question fillers
-  const fillerRegex = /^(can you|could you|would you|please|kindly|i want to|i'd like to|i would like to|let's|help me|tell me about|give me|write a|write|create a|create|generate a|generate|draft a|draft|critique my|critique|check my|check|review my|review|analyze my|analyze|how to|how do i|what is a|what is|what are|what has been|what have been|which one of them|which one of|why is|why does|why did|where do you think|where is|where are|can we|can i)\s+/i
+  const fillerRegex =
+    /^(can you|could you|would you|please|kindly|i want to|i'd like to|i would like to|let's|help me|tell me about|give me|write a|write|create a|create|generate a|generate|draft a|draft|critique my|critique|check my|check|review my|review|analyze my|analyze|how to|how do i|what is a|what is|what are|what has been|what have been|which one of them|which one of|why is|why does|why did|where do you think|where is|where are|can we|can i)\s+/i
 
   let prev = ''
   while (cleaned !== prev) {
@@ -51,7 +60,39 @@ function extractFallbackTopic(content, userMessage = '') {
   }
 
   cleaned = cleaned.replace(/^[^a-zA-Z0-9]+/, '').replace(/[^a-zA-Z0-9]+$/, '')
-  const stopWords = new Set(['a', 'an', 'the', 'in', 'on', 'at', 'of', 'to', 'for', 'with', 'by', 'about', 'and', 'or', 'is', 'are', 'was', 'were', 'my', 'your', 'his', 'her', 'their', 'our', 'this', 'that', 'as', 'from', 'it', 'could', 'be'])
+  const stopWords = new Set([
+    'a',
+    'an',
+    'the',
+    'in',
+    'on',
+    'at',
+    'of',
+    'to',
+    'for',
+    'with',
+    'by',
+    'about',
+    'and',
+    'or',
+    'is',
+    'are',
+    'was',
+    'were',
+    'my',
+    'your',
+    'his',
+    'her',
+    'their',
+    'our',
+    'this',
+    'that',
+    'as',
+    'from',
+    'it',
+    'could',
+    'be'
+  ])
 
   let words = cleaned.split(/\s+/).filter(Boolean)
   while (words.length > 1 && stopWords.has(words[0].toLowerCase())) {
@@ -69,7 +110,7 @@ function extractFallbackTopic(content, userMessage = '') {
 
   let title = titleWords
     .map((w) => {
-      const cleanWord = w.replace(/[^a-zA-Z0-9'\-]/g, '')
+      const cleanWord = w.replace(/[^a-zA-Z0-9'-]/g, '')
       if (!cleanWord) return ''
       return cleanWord.charAt(0).toUpperCase() + cleanWord.slice(1)
     })
@@ -116,11 +157,7 @@ async function extractTopic(content, userMessage = '') {
       { max_tokens: 25 }
     )
 
-    const timeoutPromise = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('Topic extraction timeout')), 3500)
-    )
-
-    const result = await Promise.race([completionPromise, timeoutPromise])
+    const result = await completionPromise
     if (result && result.content) {
       let rawTitle = result.content
         .trim()
@@ -134,11 +171,7 @@ async function extractTopic(content, userMessage = '') {
         rawTitle = rawTitle.slice(0, 42).trim() + '...'
       }
 
-      if (
-        rawTitle &&
-        rawTitle.length >= 3 &&
-        !/^new (chat|conversation)$/i.test(rawTitle)
-      ) {
+      if (rawTitle && rawTitle.length >= 3 && !/^new (chat|conversation)$/i.test(rawTitle)) {
         return rawTitle
       }
     }
@@ -167,10 +200,22 @@ Be conservative — only flag clear, direct contradictions. If nothing is wrong,
 function hasBibleContent(bible) {
   if (!bible) return false
   const hasChars = Array.isArray(bible.characters) && bible.characters.length > 0
-  const hasWorld = bible.world && (bible.world.setting || (bible.world.factions && bible.world.factions.length > 0) || (bible.world.lore && bible.world.lore.length > 0))
-  const hasPlot = bible.plot && (bible.plot.premise || (bible.plot.chapter_log && bible.plot.chapter_log.length > 0) || (bible.plot.open_threads && bible.plot.open_threads.length > 0))
-  const hasStyle = bible.style_guide && (bible.style_guide.author_notes || (bible.style_guide.motifs && bible.style_guide.motifs.length > 0))
-  const hasMeta = bible.metadata && (bible.metadata.title || bible.metadata.genre || bible.metadata.tone)
+  const hasWorld =
+    bible.world &&
+    (bible.world.setting ||
+      (bible.world.factions && bible.world.factions.length > 0) ||
+      (bible.world.lore && bible.world.lore.length > 0))
+  const hasPlot =
+    bible.plot &&
+    (bible.plot.premise ||
+      (bible.plot.chapter_log && bible.plot.chapter_log.length > 0) ||
+      (bible.plot.open_threads && bible.plot.open_threads.length > 0))
+  const hasStyle =
+    bible.style_guide &&
+    (bible.style_guide.author_notes ||
+      (bible.style_guide.motifs && bible.style_guide.motifs.length > 0))
+  const hasMeta =
+    bible.metadata && (bible.metadata.title || bible.metadata.genre || bible.metadata.tone)
   return !!(hasChars || hasWorld || hasPlot || hasStyle || hasMeta)
 }
 
@@ -189,7 +234,7 @@ async function checkContradictions(bible, content) {
   }
 
   const bibleText = compressBibleFull(bible)
-  const snippet = content.slice(0, 1200) // Keep prompt tight
+  const snippet = content.slice(0, 24000) // Keep prompt tight
 
   try {
     const result = await aiService.getChatCompletion(
@@ -200,16 +245,22 @@ async function checkContradictions(bible, content) {
       'contradiction-check'
     )
 
-    const raw = result.content.replace(/```json|```/g, '').trim()
-    const parsed = JSON.parse(raw)
+    const parsed = parseModelJson(result.content)
+    if (!Array.isArray(parsed.contradictions) || !Array.isArray(parsed.warnings))
+      fail('Incomplete continuity check', 502)
 
     return {
       contradictions: Array.isArray(parsed.contradictions) ? parsed.contradictions : [],
-      warnings: Array.isArray(parsed.warnings) ? parsed.warnings : []
+      warnings: [
+        ...parsed.warnings,
+        ...(content.length > 24000
+          ? ['Continuity check covered the first 24,000 characters only.']
+          : [])
+      ]
     }
   } catch (err) {
     console.error('[postProcessor] checkContradictions error:', err.message)
-    return { contradictions: [], warnings: [] }
+    throw err
   }
 }
 

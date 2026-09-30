@@ -1,6 +1,12 @@
 const { supabase } = require('../services/supabaseService')
 const { syncUserToMongo } = require('../services/mongoSyncService')
 
+const escapeHtml = (value) =>
+  String(value ?? '').replace(
+    /[&<>"']/g,
+    (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]
+  )
+
 class AuthController {
   /**
    * Renders the unified login/signup page.
@@ -420,7 +426,7 @@ class AuthController {
       return res.redirect(data.url)
     } catch (err) {
       console.error('[AuthController] Exception in redirectGoogleLogin:', err)
-      return res.status(500).send(`Server error: ${err.message}`)
+      return res.status(500).send('Authentication could not be completed. Please try again.')
     }
   }
 
@@ -476,14 +482,18 @@ class AuthController {
       // Check if user was immediately logged in (email confirmation disabled in Supabase)
       if (data.session) {
         if (data.session.user) {
-          await syncUserToMongo(data.session.user).catch((e) => console.error('[MongoSync] Signup sync failed:', e.message))
+          await syncUserToMongo(data.session.user).catch((e) =>
+            console.error('[MongoSync] Signup sync failed:', e.message)
+          )
         }
         const successUrl = this.buildSuccessUrl(backendUrl, data.session)
         return res.json({ redirectUrl: successUrl.toString() })
       } else {
         // Confirmation email sent (user is still created in Supabase Auth table)
         if (data.user) {
-          await syncUserToMongo(data.user).catch((e) => console.error('[MongoSync] Signup sync failed:', e.message))
+          await syncUserToMongo(data.user).catch((e) =>
+            console.error('[MongoSync] Signup sync failed:', e.message)
+          )
         }
         return res.json({ confirmationRequired: true })
       }
@@ -511,10 +521,12 @@ class AuthController {
 
       const backendUrl = process.env.BACKEND_URL || `${req.protocol}://${req.get('host')}`
       if (data.session && data.session.user) {
-        await syncUserToMongo(data.session.user).catch((e) => console.error('[MongoSync] Login sync failed:', e.message))
+        await syncUserToMongo(data.session.user).catch((e) =>
+          console.error('[MongoSync] Login sync failed:', e.message)
+        )
       }
       const successUrl = this.buildSuccessUrl(backendUrl, data.session)
-      
+
       return res.json({ redirectUrl: successUrl.toString() })
     } catch (err) {
       console.error('[AuthController] Exception in handleEmailLogin:', err)
@@ -539,7 +551,9 @@ class AuthController {
       }
 
       if (data.session.user) {
-        syncUserToMongo(data.session.user).catch((e) => console.error('[MongoSync] Refresh sync failed:', e.message))
+        syncUserToMongo(data.session.user).catch((e) =>
+          console.error('[MongoSync] Refresh sync failed:', e.message)
+        )
       }
 
       return res.json({
@@ -565,13 +579,16 @@ class AuthController {
     const successUrl = new URL(`${backendUrl}/api/auth/success`)
     successUrl.searchParams.append('access_token', session.access_token || '')
     successUrl.searchParams.append('refresh_token', session.refresh_token || '')
-    
+
     // Email credentials won't have Google provider tokens
     successUrl.searchParams.append('provider_token', session.provider_token || '')
     successUrl.searchParams.append('provider_refresh_token', session.provider_refresh_token || '')
 
     const email = session.user?.email || ''
-    const name = session.user?.user_metadata?.full_name || session.user?.user_metadata?.name || email.split('@')[0]
+    const name =
+      session.user?.user_metadata?.full_name ||
+      session.user?.user_metadata?.name ||
+      email.split('@')[0]
     const id = session.user?.id || ''
 
     successUrl.searchParams.append('email', email)
@@ -587,10 +604,12 @@ class AuthController {
   async handleCallback(req, res) {
     try {
       const { code, error: authError, error_description } = req.query
-      
+
       if (authError || error_description) {
         console.error('[AuthController] Callback error:', authError, error_description)
-        return res.status(400).send(`Authentication failed: ${error_description || authError}`)
+        return res
+          .status(400)
+          .send(`Authentication failed: ${escapeHtml(error_description || authError)}`)
       }
 
       const backendUrl = process.env.BACKEND_URL || `${req.protocol}://${req.get('host')}`
@@ -600,11 +619,13 @@ class AuthController {
         const { data, error } = await supabase.auth.exchangeCodeForSession(code)
         if (error) {
           console.error('[AuthController] Error exchanging code for session:', error)
-          return res.status(400).send(`Authentication failed: ${error.message}`)
+          return res.status(400).send(`Authentication failed: ${escapeHtml(error.message)}`)
         }
 
         if (data.session && data.session.user) {
-          await syncUserToMongo(data.session.user).catch((e) => console.error('[MongoSync] Callback sync failed:', e.message))
+          await syncUserToMongo(data.session.user).catch((e) =>
+            console.error('[MongoSync] Callback sync failed:', e.message)
+          )
         }
         const successUrl = this.buildSuccessUrl(backendUrl, data.session)
         return res.redirect(successUrl.toString())
@@ -702,8 +723,12 @@ class AuthController {
    * Renders a connection success landing page.
    */
   renderSuccess(req, res) {
-    const name = req.query.name || req.query.email?.split('@')[0] || 'User'
-    const email = req.query.email || ''
+    const name = escapeHtml(
+      req.query.name ||
+        (typeof req.query.email === 'string' ? req.query.email.split('@')[0] : '') ||
+        'User'
+    )
+    const email = escapeHtml(req.query.email || '')
 
     res.send(`
 <!DOCTYPE html>

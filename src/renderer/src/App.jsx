@@ -1,3 +1,4 @@
+import { flushPendingSaves } from './utils/pendingSaves'
 import { Suspense, lazy, useRef, useEffect, useState, useCallback } from 'react'
 // Lazy load non-critical modals
 const CreateItemModal = lazy(() => import('./components/ui/CreateItemModal'))
@@ -7,10 +8,8 @@ const ExportModal = lazy(() => import('./components/modals/ExportModal'))
 const ThemeModal = lazy(() => import('./components/modals/ThemeModal'))
 const WelcomeScreen = lazy(() => import('./components/WelcomeScreen'))
 const AuthModal = lazy(() => import('./components/ui/AuthModal'))
-
 import Binder from './components/layout/Binder'
-import StoryBible from './components/layout/StoryBible'
-
+const StoryBible = lazy(() => import('./components/layout/StoryBible'))
 const VersionHistorySidebar = lazy(() => import('./components/layout/VersionHistorySidebar'))
 const WritingAssistantSidebar = lazy(() => import('./components/layout/WritingAssistantSidebar'))
 const CommentsSidebar = lazy(() => import('./components/layout/CommentsSidebar'))
@@ -24,7 +23,6 @@ const UnifiedToolbar = lazy(() => import('./components/editor/UnifiedToolbar'))
 import TabBar from './components/editor/TabBar'
 import EditorPane from './components/editor/EditorPane'
 const SearchWidget = lazy(() => import('./components/editor/SearchWidget'))
-
 import ToastContainer from './components/ui/ToastContainer'
 import TitleBar from './components/TitleBar'
 import LoadingSkeleton from './components/ui/LoadingSkeleton'
@@ -34,7 +32,6 @@ import { useAIStore } from './store/aiStore'
 const FileSearchModal = lazy(() => import('./components/modals/FileSearchModal'))
 const KeyboardShortcutsModal = lazy(() => import('./components/modals/KeyboardShortcutsModal'))
 const DatabaseExplorerModal = lazy(() => import('./components/modals/DatabaseExplorerModal'))
-
 const App = () => {
   const isResizingApp = useRef(false) // Ref for resizing splitter
   const [isDbExplorerOpen, setIsDbExplorerOpen] = useState(false)
@@ -63,7 +60,7 @@ const App = () => {
   const isAISidebarOpen = useStore((s) => s.isAISidebarOpen)
   const toggleOutlineSidebar = useStore((s) => s.toggleOutlineSidebar)
   const toggleFileSearch = useStore((s) => s.toggleFileSearch)
-  const closeFileSearch = useStore((s) => s.closeFileSearch)
+  useStore((s) => s.closeFileSearch)
   const toggleSearchSidebar = useStore((s) => s.toggleSearchSidebar)
   const toggleFocusMode = useStore((s) => s.toggleFocusMode)
   const toggleTypewriterMode = useStore((s) => s.toggleTypewriterMode)
@@ -71,11 +68,9 @@ const App = () => {
   const openCreateProjectModal = useStore((s) => s.openCreateProjectModal)
   const closeCreateProjectModal = useStore((s) => s.closeCreateProjectModal)
   const isCreateProjectModalOpen = useStore((s) => s.isCreateProjectModalOpen)
-
-  const { toggleChat, loadChatSessions } = useAIStore()
-
+  const toggleChat = useAIStore((state) => state.toggleChat)
+  const loadChatSessions = useAIStore((state) => state.loadChatSessions)
   const isChatActive = activeTabId === 'ai-chat'
-
   const {
     isProjectLoaded,
     currentProject,
@@ -99,6 +94,25 @@ const App = () => {
       loadItemsFromManifest(currentProject.manifest)
     }
   }, [isProjectLoaded, currentProject?.manifest, loadItemsFromManifest])
+  useEffect(() => {
+    const flushAI = (event) => event.detail.waitUntil(useAIStore.getState().flushChatSessions())
+    window.addEventListener('writing:flush', flushAI)
+    const off = window.electron.ipcRenderer.on('app:beforeClose', async () => {
+      try {
+        await flushPendingSaves()
+        window.electron.ipcRenderer.send('app:closeReady', true)
+      } catch (error) {
+        useStore.getState().addNotification('error', `Cannot close: ${error.message}`)
+      }
+    })
+    return () => {
+      off()
+      window.removeEventListener('writing:flush', flushAI)
+    }
+  }, [])
+  useEffect(() => {
+    useAIStore.getState().resetProjectState()
+  }, [currentProject?.path])
 
   // Global Keyboard Shortcuts
   useEffect(() => {
@@ -225,8 +239,8 @@ const App = () => {
         useStore.getState().setUserProfile(null)
       }
     })
-
     const removeSuccess = window.electron.ipcRenderer.on('auth:success', (event, profile) => {
+      useAIStore.getState().resetProjectState()
       useStore.getState().setIsAuth(true)
       useStore.getState().setUserProfile(profile)
       window.api.auth.getToken().then((token) => {
@@ -234,15 +248,14 @@ const App = () => {
       })
       useStore.getState().addNotification('success', `Authenticated as ${profile.email || 'User'}`)
     })
-
     const removeLogout = window.electron.ipcRenderer.on('auth:logout', () => {
+      useAIStore.getState().resetProjectState()
       useStore.getState().setIsAuth(false)
       useStore.getState().setToken(null)
       useStore.getState().setUserProfile(null)
       useStore.getState().setSyncStatus('idle')
       useStore.getState().addNotification('info', 'Logged out of account')
     })
-
     return () => {
       removeSuccess()
       removeLogout()
@@ -294,7 +307,6 @@ const App = () => {
       </div>
     )
   }
-
   return (
     <div className="flex flex-col h-screen w-full bg-[var(--color-notion-bg)] dark:bg-[var(--color-notion-dark-bg)] text-[var(--color-notion-text)] dark:text-[var(--color-notion-dark-text)] font-sans overflow-hidden relative">
       <TitleBar />
@@ -363,15 +375,25 @@ const App = () => {
                 editor={activeEditor}
                 style={
                   isSplitView && activeSplitPane === 'left'
-                    ? { right: `calc(${100 - splitPaneRatio}% + 1.5rem)` }
-                    : { right: '1.5rem' }
+                    ? {
+                        right: `calc(${100 - splitPaneRatio}% + 1.5rem)`
+                      }
+                    : {
+                        right: '1.5rem'
+                      }
                 }
               />
 
               {/* Left/Main Pane */}
               <div
                 className={`flex flex-col min-w-0 ${isSplitView ? 'border-r border-gray-200 dark:border-neutral-700' : 'flex-1'}`}
-                style={isSplitView ? { width: `${splitPaneRatio}%` } : {}}
+                style={
+                  isSplitView
+                    ? {
+                        width: `${splitPaneRatio}%`
+                      }
+                    : {}
+                }
                 onClick={() => isSplitView && setActiveSplitPane('left')}
               >
                 {openTabs.length > 0 && <TabBar pane={isSplitView ? 'left' : null} />}
@@ -401,7 +423,10 @@ const App = () => {
               {isSplitView && (
                 <div
                   className="w-1 bg-transparent hover:bg-blue-400/50 active:bg-blue-500 cursor-col-resize absolute top-0 bottom-0 z-20 transition-colors"
-                  style={{ left: `${splitPaneRatio}%`, transform: 'translateX(-50%)' }}
+                  style={{
+                    left: `${splitPaneRatio}%`,
+                    transform: 'translateX(-50%)'
+                  }}
                   onMouseDown={(e) => {
                     e.preventDefault()
                     isResizingApp.current = true
@@ -413,7 +438,9 @@ const App = () => {
               {isSplitView && (
                 <div
                   className="flex flex-col min-w-0"
-                  style={{ width: `${100 - splitPaneRatio}%` }}
+                  style={{
+                    width: `${100 - splitPaneRatio}%`
+                  }}
                   onClick={() => setActiveSplitPane('right')}
                 >
                   {openTabs.length > 0 && <TabBar pane="right" />}
@@ -460,9 +487,9 @@ const App = () => {
             <VersionHistorySidebar />
           ) : isOutlineSidebarOpen ? (
             <OutlineSidebar editor={activeEditor} />
-          ) : (
+          ) : isBibleOpen ? (
             <StoryBible />
-          )}
+          ) : null}
         </Suspense>
         <Suspense fallback={null}>
           <FloatingAIButton />
@@ -477,5 +504,4 @@ const App = () => {
     </div>
   )
 }
-
 export default App

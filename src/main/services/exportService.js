@@ -1,9 +1,8 @@
-import { BrowserWindow, ipcMain } from 'electron'
+import { BrowserWindow } from 'electron'
 import { join } from 'path'
 import { readFileSync, writeFileSync } from 'fs'
 import JSZip from 'jszip'
 import { v4 as uuidv4 } from 'uuid'
-import { docxToHtml } from './docxService'
 
 /**
  * Clean up HTML content for export
@@ -26,7 +25,6 @@ const prepareHtmlForExport = (contentHtml, title, projectPath) => {
   processedHtml = processedHtml.replace(/src="assets\/([^"]+)"/g, (match, filename) => {
     return `src="file:///${join(projectPath, 'assets', filename).replace(/\\/g, '/')}"`
   })
-
   return `
     <!DOCTYPE html>
     <html>
@@ -79,7 +77,6 @@ const prepareHtmlForExport = (contentHtml, title, projectPath) => {
 export const generateCombinedHtml = async (filesData, options, projectPath) => {
   const { includeTitles = true, startNewPage = true, chapterBreakStyle = 'line' } = options
   let fullHtml = ''
-
   for (const [index, file] of filesData.entries()) {
     const isFirst = index === 0
     let chapterContent = ''
@@ -109,7 +106,6 @@ export const generateCombinedHtml = async (filesData, options, projectPath) => {
       else if (chapterBreakStyle === 'ornamental') breakHtml += '✦  ✦  ✦'
       else if (chapterBreakStyle === 'spaced') breakHtml += '<br><br><br>'
       breakHtml += '</div>'
-
       fullHtml += breakHtml
     }
 
@@ -122,10 +118,8 @@ export const generateCombinedHtml = async (filesData, options, projectPath) => {
     // 4. Chapter Page Break
     // Apply page break class to the chapter wrapper
     const pageBreakClass = !isFirst && startNewPage ? 'page-break' : ''
-
     fullHtml += `<div class="chapter ${pageBreakClass}">${titleHtml}${chapterContent}</div>`
   }
-
   return prepareHtmlForExport(fullHtml, 'Exported Document', projectPath)
 }
 
@@ -142,10 +136,8 @@ const jsonToHtml = (json) => {
   }
   return html
 }
-
 const parseNode = (node) => {
   if (!node.type) return ''
-
   let content = ''
   if (node.content) {
     content = node.content.map((n) => parseNode(n)).join('')
@@ -159,7 +151,6 @@ const parseNode = (node) => {
       })
     }
   }
-
   switch (node.type) {
     case 'doc':
       return content
@@ -173,14 +164,14 @@ const parseNode = (node) => {
       // src will be resolved later in prepareHtmlForExport
       return `<img src="${node.attrs.src}" alt="${node.attrs.alt || ''}">`
     case 'text':
-      return content // Should be handled above but safeguard
+      return content
+    // Should be handled above but safeguard
     case 'hardBreak':
       return '<br>'
     default:
       return content
   }
 }
-
 const escapeHtml = (text) => {
   return text
     .replace(/&/g, '&amp;')
@@ -212,19 +203,27 @@ export const exportToPdf = async (filesData, options, projectPath, outputPath) =
     // Wait for images? (simple generic wait)
     // Wait for rendering and layout
     await new Promise((r) => setTimeout(r, 500))
-
     const pdfData = await win.webContents.printToPDF({
       pageSize: 'A4',
       printBackground: true,
-      margins: { top: 1, bottom: 1, left: 1, right: 1 } // inches
+      margins: {
+        top: 1,
+        bottom: 1,
+        left: 1,
+        right: 1
+      } // inches
     })
-
     writeFileSync(outputPath, pdfData)
     win.close()
-    return { success: true }
+    return {
+      success: true
+    }
   } catch (error) {
     console.error('PDF Export validation failed:', error)
-    return { success: false, error: error.message }
+    return {
+      success: false,
+      error: error.message
+    }
   }
 }
 
@@ -278,7 +277,6 @@ export const exportToEpub = async (filesData, options, projectPath, outputPath) 
     for (const [index, file] of filesData.entries()) {
       const id = `chapter_${index + 1}`
       const filename = `${id}.xhtml`
-
       let contentHtml = jsonToHtml(file.content || '')
 
       // Resolve Images for EPUB
@@ -288,7 +286,6 @@ export const exportToEpub = async (filesData, options, projectPath, outputPath) 
       // Simple regex approach for 'src="assets/..."' or 'media://' needed.
 
       const processedContent = await processImagesForEpub(contentHtml, oebps, projectPath)
-
       const chapterDoc = `<?xml version="1.0" encoding="UTF-8"?>
             <!DOCTYPE html>
             <html xmlns="http://www.w3.org/1999/xhtml">
@@ -301,12 +298,9 @@ export const exportToEpub = async (filesData, options, projectPath, outputPath) 
                 ${processedContent}
             </body>
             </html>`
-
       oebps.file(filename, chapterDoc)
-
       manifestItems.push(`<item id="${id}" href="${filename}" media-type="application/xhtml+xml"/>`)
       spineItems.push(`<itemref idref="${id}"/>`)
-
       navPoints += `
             <navPoint id="navPoint-${index + 1}" playOrder="${index + 1}">
                 <navLabel><text>${file.name}</text></navLabel>
@@ -332,7 +326,6 @@ export const exportToEpub = async (filesData, options, projectPath, outputPath) 
                 ${spineItems.join('\n')}
             </spine>
         </package>`
-
     oebps.file('content.opf', opf)
 
     // 5. TOC.ncx
@@ -349,16 +342,22 @@ export const exportToEpub = async (filesData, options, projectPath, outputPath) 
                 ${navPoints}
             </navMap>
         </ncx>`
-
     oebps.file('toc.ncx', ncx)
 
     // Generate
-    const content = await zip.generateAsync({ type: 'nodebuffer' })
+    const content = await zip.generateAsync({
+      type: 'nodebuffer'
+    })
     writeFileSync(outputPath, content)
-    return { success: true }
+    return {
+      success: true
+    }
   } catch (error) {
     console.error('EPUB Export failed:', error)
-    return { success: false, error: error.message }
+    return {
+      success: false,
+      error: error.message
+    }
   }
 }
 
@@ -375,14 +374,10 @@ const processImagesForEpub = async (html, folder, projectPath) => {
   // We can't use replace async easily with standard string.replace
   // So we collect replacements first
   const replacements = []
-
   while ((match = regex.exec(html)) !== null) {
     const fullMatch = match[0]
     const src = match[1]
-
     let localPath = ''
-    let msg = ''
-
     if (src.startsWith('assets/')) {
       localPath = join(projectPath, src)
     } else if (src.startsWith('media://')) {
@@ -391,7 +386,6 @@ const processImagesForEpub = async (html, folder, projectPath) => {
         localPath = join(projectPath, decoded)
       }
     }
-
     if (localPath) {
       try {
         // Read file using standard FS
@@ -419,6 +413,5 @@ const processImagesForEpub = async (html, folder, projectPath) => {
   for (const rep of replacements) {
     processed = processed.replace(rep.original, rep.new)
   }
-
   return processed
 }

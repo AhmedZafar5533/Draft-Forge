@@ -3,10 +3,11 @@
  * Uses sql.js (pure JavaScript SQLite) for Electron compatibility
  */
 import initSqlJs from 'sql.js'
+import { normalizeConversationHistory } from '../../shared/conversationHistory.js'
 import { app } from 'electron'
 import { join } from 'path'
-import { readFileSync, writeFileSync, existsSync, mkdirSync, promises as fsPromises } from 'fs'
-
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs'
+import { writeAtomicFile } from '../../shared/atomicFile.js'
 let db = null
 
 // Get database file path in user data directory
@@ -16,9 +17,10 @@ const getDbPath = () => {
 
   // Ensure directory exists
   if (!existsSync(dbDir)) {
-    mkdirSync(dbDir, { recursive: true })
+    mkdirSync(dbDir, {
+      recursive: true
+    })
   }
-
   return join(dbDir, 'projects.db')
 }
 
@@ -36,7 +38,10 @@ export const initDatabase = async () => {
         db = new SQL.Database(fileBuffer)
         db.exec('SELECT count(*) FROM sqlite_master;')
       } catch (dbErr) {
-        console.warn('[Database] Primary database file unreadable. Attempting recovery from .bak...', dbErr.message)
+        console.warn(
+          '[Database] Primary database file unreadable. Attempting recovery from .bak...',
+          dbErr.message
+        )
         if (existsSync(bakPath)) {
           try {
             const bakBuffer = readFileSync(bakPath)
@@ -45,11 +50,17 @@ export const initDatabase = async () => {
             console.log('[Database] Successfully recovered database from .bak!')
             writeFileSync(dbPath, bakBuffer)
           } catch (bakErr) {
-            console.error('[Database] .bak recovery failed, initializing fresh database:', bakErr.message)
-            db = new SQL.Database()
+            throw new Error(
+              'Project database and its backup are unreadable. Files were preserved.',
+              {
+                cause: bakErr
+              }
+            )
           }
         } else {
-          db = new SQL.Database()
+          throw new Error('Project database is unreadable. Files were preserved.', {
+            cause: dbErr
+          })
         }
       }
     } else if (existsSync(bakPath)) {
@@ -59,7 +70,9 @@ export const initDatabase = async () => {
         console.log('[Database] Restored missing database from .bak!')
         writeFileSync(dbPath, bakBuffer)
       } catch (e) {
-        db = new SQL.Database()
+        throw new Error('Project database backup is unreadable. Files were preserved.', {
+          cause: e
+        })
       }
     } else {
       db = new SQL.Database()
@@ -86,7 +99,6 @@ export const initDatabase = async () => {
         UNIQUE(project_id, full_name)
       )
     `)
-
     db.run(`
       CREATE TABLE IF NOT EXISTS character_mentions (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -97,7 +109,6 @@ export const initDatabase = async () => {
         created_at TEXT NOT NULL
       )
     `)
-
     db.run(`CREATE INDEX IF NOT EXISTS idx_char_project ON characters(project_id)`)
     db.run(`CREATE INDEX IF NOT EXISTS idx_mention_char ON character_mentions(character_id)`)
     db.run(`CREATE INDEX IF NOT EXISTS idx_mention_doc ON character_mentions(doc_id)`)
@@ -121,24 +132,32 @@ export const initDatabase = async () => {
     try {
       db.run('ALTER TABLE chat_sessions ADD COLUMN summary TEXT')
       console.log('[Database] Migrated chat_sessions table: added summary column')
-    } catch (e) {
+    } catch {
       // Column already exists, safe to ignore
     }
-
     try {
       db.run('ALTER TABLE chat_sessions ADD COLUMN message_history TEXT')
       console.log('[Database] Migrated chat_sessions table: added message_history column')
-    } catch (e) {}
-
+    } catch {
+      /* Optional operation; failure leaves the current state unchanged. */
+    }
     try {
       db.run('ALTER TABLE chat_sessions ADD COLUMN turn_count INTEGER DEFAULT 0')
       console.log('[Database] Migrated chat_sessions table: added turn_count column')
-    } catch (e) {}
-
+    } catch {
+      /* Optional operation; failure leaves the current state unchanged. */
+    }
     try {
       db.run('ALTER TABLE chat_sessions ADD COLUMN last_active_at INTEGER')
       console.log('[Database] Migrated chat_sessions table: added last_active_at column')
-    } catch (e) {}
+    } catch {
+      /* Optional operation; failure leaves the current state unchanged. */
+    }
+    try {
+      db.run('ALTER TABLE chat_sessions ADD COLUMN settings TEXT')
+    } catch {
+      /* Optional operation; failure leaves the current state unchanged. */
+    }
 
     // Create snapshots table
     db.run(`
@@ -151,9 +170,7 @@ export const initDatabase = async () => {
         created_at INTEGER
       )
     `)
-
     db.run(`CREATE INDEX IF NOT EXISTS idx_snapshot_session ON snapshots(session_id)`)
-
     db.run(`
       CREATE TABLE IF NOT EXISTS chat_messages (
         id TEXT PRIMARY KEY,
@@ -165,26 +182,27 @@ export const initDatabase = async () => {
         custom_data TEXT
       )
     `)
-
     db.run(`CREATE INDEX IF NOT EXISTS idx_chat_session ON chat_messages(session_id)`)
 
     // Migrate existing databases: Add type and custom_data columns if they don't exist
     try {
       db.run('ALTER TABLE chat_messages ADD COLUMN type TEXT')
       console.log('[Database] Migrated chat_messages table: added type column')
-    } catch (e) {}
-
+    } catch {
+      /* Optional operation; failure leaves the current state unchanged. */
+    }
     try {
       db.run('ALTER TABLE chat_messages ADD COLUMN custom_data TEXT')
       console.log('[Database] Migrated chat_messages table: added custom_data column')
-    } catch (e) {}
+    } catch {
+      /* Optional operation; failure leaves the current state unchanged. */
+    }
 
     // Enable foreign keys
     db.run(`PRAGMA foreign_keys = ON;`)
 
     // Save after creating tables
     saveDatabase()
-
     console.log('[Database] Initialized successfully at:', dbPath)
     return true
   } catch (error) {
@@ -192,88 +210,39 @@ export const initDatabase = async () => {
     return false
   }
 }
-
 let saveTimeout = null
-let isSaving = false
-let needsSaveAgain = false
-
 export const saveDatabaseSync = () => {
   if (!db) return
-  try {
-    const data = db.export()
-    const buffer = Buffer.from(data)
-    const dbPath = getDbPath()
-    const bakPath = dbPath + '.bak'
-
-    if (existsSync(dbPath)) {
-      try {
-        writeFileSync(bakPath, readFileSync(dbPath))
-      } catch (e) {}
-    }
-
-    const tempPath = dbPath + `.tmp_${Date.now()}`
-    writeFileSync(tempPath, buffer)
-    try {
-      const { renameSync } = require('fs')
-      renameSync(tempPath, dbPath)
-    } catch {
-      writeFileSync(dbPath, buffer)
-    }
-  } catch (error) {
-    console.error('[Database] Sync Save error:', error)
+  if (saveTimeout) {
+    clearTimeout(saveTimeout)
+    saveTimeout = null
   }
-}
-
-const saveDatabaseAsync = async () => {
-  if (!db) return
-  if (isSaving) {
-    needsSaveAgain = true
-    return
-  }
-  isSaving = true
-  needsSaveAgain = false
+  const buffer = Buffer.from(db.export())
+  const dbPath = getDbPath()
   try {
-    const data = db.export()
-    const buffer = Buffer.from(data)
-    const dbPath = getDbPath()
-    const bakPath = dbPath + '.bak'
-
-    if (existsSync(dbPath)) {
-      try {
-        await fsPromises.writeFile(bakPath, readFileSync(dbPath))
-      } catch (e) {}
-    }
-
-    const tempPath = dbPath + `.tmp_${Date.now()}`
-    await fsPromises.writeFile(tempPath, buffer)
-    try {
-      await fsPromises.rename(tempPath, dbPath)
-    } catch {
-      await fsPromises.writeFile(dbPath, buffer)
-    }
-  } catch (error) {
-    console.error('[Database] Async Save error:', error)
+    if (existsSync(dbPath)) writeAtomicFile(dbPath + '.bak', readFileSync(dbPath))
+    writeAtomicFile(dbPath, buffer)
   } finally {
-    isSaving = false
-    if (needsSaveAgain) {
-      saveDatabaseAsync()
-    }
+    db.run('PRAGMA foreign_keys = ON;')
   }
 }
 
-// Save database to file (Debounced & Async)
+// One persistence path prevents stale async exports overwriting a close-time save.
 export const saveDatabase = () => {
   if (saveTimeout) clearTimeout(saveTimeout)
   saveTimeout = setTimeout(() => {
     saveTimeout = null
-    saveDatabaseAsync()
-  }, 500) // 500ms debounce
+    try {
+      saveDatabaseSync()
+    } catch (error) {
+      console.error('[Database] Save failed:', error)
+    }
+  }, 500)
 }
 
 // Get all recent projects (sorted by last opened)
 export const getRecentProjects = () => {
   if (!db) return []
-
   try {
     const result = db.exec(`
       SELECT id, name, path, last_opened, created 
@@ -281,12 +250,9 @@ export const getRecentProjects = () => {
       ORDER BY datetime(last_opened) DESC 
       LIMIT 10
     `)
-
     if (result.length === 0) return []
-
     const columns = result[0].columns
     const values = result[0].values
-
     return values.map((row) => {
       const obj = {}
       columns.forEach((col, i) => {
@@ -303,7 +269,6 @@ export const getRecentProjects = () => {
 // Add or update a project in recent list
 export const addRecentProject = (name, path) => {
   if (!db) return false
-
   try {
     const now = new Date().toISOString()
 
@@ -311,7 +276,6 @@ export const addRecentProject = (name, path) => {
     const existing = db.exec(
       `SELECT id FROM recent_projects WHERE path = '${path.replace(/'/g, "''")}'`
     )
-
     if (existing.length > 0 && existing[0].values.length > 0) {
       // Update existing project
       db.run(`
@@ -326,7 +290,6 @@ export const addRecentProject = (name, path) => {
         VALUES ('${name.replace(/'/g, "''")}', '${path.replace(/'/g, "''")}', '${now}', '${now}')
       `)
     }
-
     saveDatabase()
     return true
   } catch (error) {
@@ -338,7 +301,6 @@ export const addRecentProject = (name, path) => {
 // Remove a project from recent list
 export const removeRecentProject = (path) => {
   if (!db) return false
-
   try {
     db.run(`DELETE FROM recent_projects WHERE path = '${path.replace(/'/g, "''")}'`)
     saveDatabase()
@@ -362,7 +324,10 @@ export const getProjectCharacters = (projectId) => {
       `SELECT id, full_name FROM characters WHERE project_id = '${pId}' ORDER BY full_name`
     )
     if (!result.length) return []
-    return result[0].values.map(([id, full_name]) => ({ id, full_name }))
+    return result[0].values.map(([id, full_name]) => ({
+      id,
+      full_name
+    }))
   } catch (err) {
     console.error('[Database] getProjectCharacters error:', err)
     return []
@@ -406,11 +371,10 @@ export const bulkInsertMentions = (mentions) => {
   db.run('BEGIN')
   try {
     for (const m of mentions) {
-      const docId = m.doc_id.replace(/'/g, "''")
-      const snippet = m.snippet.replace(/'/g, "''")
       db.run(
         `INSERT INTO character_mentions (character_id, doc_id, snippet, mention_index, created_at)
-         VALUES (${m.character_id}, '${docId}', '${snippet}', ${m.mention_index}, '${now}')`
+         VALUES (?, ?, ?, ?, ?)`,
+        [m.character_id, m.doc_id, m.snippet, m.mention_index, now]
       )
     }
     db.run('COMMIT')
@@ -471,72 +435,70 @@ export const closeDatabase = () => {
     db = null
   }
 }
-
 export const saveChatSession = (session) => {
-  if (!db) {
-    console.error('[Database] Cannot save chat: DB not initialized')
-    return false
-  }
+  if (!db) return false
   try {
     const now = new Date().toISOString()
-    console.log(`[Database] Saving chat session: ${session.id} (${session.title})`)
-
-    const messageHistoryJson = JSON.stringify(session.messageHistory || [])
-    const turnCount = session.turnCount || 0
-    const lastActiveAt = session.lastActiveAt || Date.now()
-
-    db.run(`
-      INSERT OR REPLACE INTO chat_sessions (id, title, project_id, summary, message_history, turn_count, last_active_at, created_at, updated_at)
-      VALUES (
-        '${session.id}', 
-        '${session.title.replace(/'/g, "''")}', 
-        '${(session.project_id || '').replace(/'/g, "''")}', 
-        '${(session.summary || '').replace(/'/g, "''")}', 
-        '${messageHistoryJson.replace(/'/g, "''")}', 
-        ${turnCount}, 
-        ${lastActiveAt}, 
-        '${now}', 
-        '${now}'
-      )
-    `)
-
-    // Delete existing messages for this session and re-insert
-    db.run(`DELETE FROM chat_messages WHERE session_id = '${session.id}'`)
-
+    const settings = JSON.stringify({
+      pinnedContext: session.pinnedContext || '',
+      sessionMemory: session.sessionMemory || {},
+      isMemoryEnabled: session.isMemoryEnabled !== false,
+      attachActiveDocument: session.attachActiveDocument !== false,
+      resolvedMode: session.resolvedMode || null,
+      project_uuid: session.project_uuid || null
+    })
     db.run('BEGIN')
-    for (const msg of session.messages) {
-      const type = msg.type || null
-      // Extract custom fields (all except standard ones: id, role, content, timestamp, type, isStreaming, reasoning)
-      const { id: _id, role: _role, content: _content, timestamp: _timestamp, type: _type, isStreaming: _isStreaming, reasoning: _reasoning, ...custom } = msg
-      const customDataStr = Object.keys(custom).length > 0 ? JSON.stringify(custom) : null
-
-      db.run(`
-        INSERT INTO chat_messages (id, session_id, role, content, timestamp, type, custom_data)
-        VALUES (
-          '${msg.id}', 
-          '${session.id}', 
-          '${msg.role}', 
-          '${(msg.content || '').replace(/'/g, "''")}', 
-          ${msg.timestamp},
-          ${type ? `'${type}'` : 'NULL'},
-          ${customDataStr ? `'${customDataStr.replace(/'/g, "''")}'` : 'NULL'}
-        )
-      `)
+    db.run(
+      `INSERT INTO chat_sessions
+      (id, title, project_id, summary, message_history, turn_count, last_active_at, created_at, updated_at, settings)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET title=excluded.title, project_id=excluded.project_id,
+      summary=excluded.summary, message_history=excluded.message_history, turn_count=excluded.turn_count,
+      last_active_at=excluded.last_active_at, updated_at=excluded.updated_at, settings=excluded.settings`,
+      [
+        session.id,
+        session.title || 'New Conversation',
+        session.project_id || '',
+        session.summary || '',
+        JSON.stringify(session.messageHistory || []),
+        session.turnCount || 0,
+        session.lastActiveAt || Date.now(),
+        now,
+        now,
+        settings
+      ]
+    )
+    db.run('DELETE FROM chat_messages WHERE session_id = ?', [session.id])
+    for (const msg of session.messages || []) {
+      const { id, role, content, timestamp, type, ...custom } = msg
+      delete custom.reasoning
+      db.run(
+        `INSERT INTO chat_messages (id, session_id, role, content, timestamp, type, custom_data)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          String(id).startsWith(session.id + ':') ? String(id) : `${session.id}:${id}`,
+          session.id,
+          role,
+          typeof content === 'string' ? content : JSON.stringify(content || ''),
+          timestamp || Date.now(),
+          type || null,
+          JSON.stringify(custom)
+        ]
+      )
     }
     db.run('COMMIT')
-
-    saveDatabase()
-    console.log(
-      `[Database] Successfully saved ${session.messages.length} messages for session ${session.id}`
-    )
+    saveDatabaseSync()
     return true
   } catch (err) {
-    if (db) db.run('ROLLBACK')
+    try {
+      db.run('ROLLBACK')
+    } catch {
+      /* Optional operation; failure leaves the current state unchanged. */
+    }
     console.error('[Database] saveChatSession error:', err)
     return false
   }
 }
-
 export const getChatSessions = (projectId) => {
   if (!db) {
     console.error('[Database] Cannot get chats: DB not initialized')
@@ -550,19 +512,28 @@ export const getChatSessions = (projectId) => {
       console.log('[Database] Fetching all chat sessions...')
     }
     const query = hasProjectFilter
-      ? `SELECT id, title, project_id, summary, message_history, turn_count, last_active_at FROM chat_sessions WHERE project_id = '${projectId.replace(/'/g, "''")}' ORDER BY updated_at DESC`
-      : `SELECT id, title, project_id, summary, message_history, turn_count, last_active_at FROM chat_sessions ORDER BY updated_at DESC`
-
+      ? `SELECT id, title, project_id, summary, message_history, turn_count, last_active_at, settings FROM chat_sessions WHERE project_id = '${projectId.replace(/'/g, "''")}' ORDER BY updated_at DESC`
+      : `SELECT id, title, project_id, summary, message_history, turn_count, last_active_at, settings FROM chat_sessions ORDER BY updated_at DESC`
     const result = db.exec(query)
     if (!result.length) {
       console.log('[Database] No chat sessions found in DB.')
       return {}
     }
-
     const sessions = {}
-    for (const [id, title, project_id, summary, message_history, turn_count, last_active_at] of result[0].values) {
+    let migrated = false
+    for (const [
+      id,
+      title,
+      project_id,
+      summary,
+      message_history,
+      turn_count,
+      last_active_at,
+      settings
+    ] of result[0].values) {
       const msgResult = db.exec(
-        `SELECT id, role, content, timestamp, type, custom_data FROM chat_messages WHERE session_id = '${id}' ORDER BY timestamp ASC`
+        'SELECT id, role, content, timestamp, type, custom_data FROM chat_messages WHERE session_id = ? ORDER BY timestamp ASC',
+        [id]
       )
       const messages = msgResult.length
         ? msgResult[0].values.map(([mid, role, content, timestamp, type, custom_data]) => {
@@ -584,25 +555,44 @@ export const getChatSessions = (projectId) => {
             return msgObj
           })
         : []
-
       let messageHistory = []
       try {
         messageHistory = message_history ? JSON.parse(message_history) : []
       } catch (e) {
         console.error('[Database] Failed to parse message_history:', e)
       }
-
-      sessions[id] = { 
-        id, 
-        title, 
-        project_id, 
-        summary: summary || '', 
-        messageHistory,
-        turnCount: turn_count || 0,
+      const normalizedHistory = normalizeConversationHistory(messageHistory)
+      if (normalizedHistory.length !== messageHistory.length) {
+        db.run('UPDATE chat_sessions SET message_history = ?, turn_count = ? WHERE id = ?', [
+          JSON.stringify(normalizedHistory),
+          Math.floor(normalizedHistory.length / 2),
+          id
+        ])
+        db.run('DELETE FROM snapshots WHERE session_id = ?', [id])
+        migrated = true
+      }
+      let savedSettings = {}
+      try {
+        savedSettings = settings ? JSON.parse(settings) : {}
+      } catch {
+        /* Optional operation; failure leaves the current state unchanged. */
+      }
+      sessions[id] = {
+        ...savedSettings,
+        id,
+        title,
+        project_id,
+        summary: summary || '',
+        messageHistory: normalizedHistory,
+        turnCount:
+          normalizedHistory.length !== messageHistory.length
+            ? Math.floor(normalizedHistory.length / 2)
+            : turn_count || 0,
         lastActiveAt: last_active_at || Date.now(),
-        messages 
+        messages
       }
     }
+    if (migrated) saveDatabaseSync()
     console.log(`[Database] Loaded ${Object.keys(sessions).length} chat sessions from DB.`)
     return sessions
   } catch (err) {
@@ -610,14 +600,13 @@ export const getChatSessions = (projectId) => {
     return {}
   }
 }
-
 export const deleteChatSession = (sessionId) => {
   if (!db) return false
   try {
     // Explicitly delete messages first — sql.js does not reliably cascade via FK constraints
-    db.run(`DELETE FROM chat_messages WHERE session_id = '${sessionId}'`)
-    db.run(`DELETE FROM snapshots WHERE session_id = '${sessionId}'`)
-    db.run(`DELETE FROM chat_sessions WHERE id = '${sessionId}'`)
+    db.run('DELETE FROM chat_messages WHERE session_id = ?', [sessionId])
+    db.run('DELETE FROM snapshots WHERE session_id = ?', [sessionId])
+    db.run('DELETE FROM chat_sessions WHERE id = ?', [sessionId])
     saveDatabase()
     console.log(`[Database] Deleted session ${sessionId} and all its messages & snapshots`)
     return true
@@ -626,7 +615,6 @@ export const deleteChatSession = (sessionId) => {
     return false
   }
 }
-
 export const saveSnapshot = (sessionId, chunkIndex, turnsCovered, snapshot) => {
   if (!db) {
     console.error('[Database] Cannot save snapshot: DB not initialized')
@@ -637,19 +625,12 @@ export const saveSnapshot = (sessionId, chunkIndex, turnsCovered, snapshot) => {
     const turnsCoveredStr = JSON.stringify(turnsCovered)
     const snapshotStr = JSON.stringify(snapshot)
     const now = Date.now()
-
-    db.run(`
-      INSERT OR REPLACE INTO snapshots (id, session_id, chunk_index, turns_covered, snapshot, created_at)
-      VALUES (
-        '${id}',
-        '${sessionId}',
-        ${chunkIndex},
-        '${turnsCoveredStr.replace(/'/g, "''")}',
-        '${snapshotStr.replace(/'/g, "''")}',
-        ${now}
-      )
-    `)
-    saveDatabase()
+    if (!Number.isInteger(chunkIndex) || chunkIndex < 0) throw new Error('Invalid snapshot index')
+    db.run(
+      'INSERT OR REPLACE INTO snapshots (id, session_id, chunk_index, turns_covered, snapshot, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      [id, sessionId, chunkIndex, turnsCoveredStr, snapshotStr, now]
+    )
+    saveDatabaseSync()
     console.log(`[Database] Saved snapshot chunk ${chunkIndex} for session ${sessionId}`)
     return true
   } catch (err) {
@@ -657,7 +638,6 @@ export const saveSnapshot = (sessionId, chunkIndex, turnsCovered, snapshot) => {
     return false
   }
 }
-
 export const getSnapshots = (sessionId) => {
   if (!db) {
     console.error('[Database] Cannot get snapshots: DB not initialized')
@@ -665,20 +645,25 @@ export const getSnapshots = (sessionId) => {
   }
   try {
     console.log(`[Database] Fetching snapshots for session ${sessionId}...`)
-    const result = db.exec(`
+    const result = db.exec(
+      `
       SELECT session_id, chunk_index, turns_covered, snapshot, created_at
       FROM snapshots
-      WHERE session_id = '${sessionId}'
+      WHERE session_id = ?
       ORDER BY chunk_index ASC
-    `)
+    `,
+      [sessionId]
+    )
     if (!result.length) return []
-    return result[0].values.map(([session_id, chunk_index, turns_covered, snapshot, created_at]) => ({
-      session_id,
-      chunk_index,
-      turns_covered: JSON.parse(turns_covered),
-      snapshot: JSON.parse(snapshot),
-      created_at
-    }))
+    return result[0].values.map(
+      ([session_id, chunk_index, turns_covered, snapshot, created_at]) => ({
+        session_id,
+        chunk_index,
+        turns_covered: JSON.parse(turns_covered),
+        snapshot: JSON.parse(snapshot),
+        created_at
+      })
+    )
   } catch (err) {
     console.error('[Database] getSnapshots error:', err)
     return []
@@ -687,15 +672,22 @@ export const getSnapshots = (sessionId) => {
 
 // Run raw query (DEVELOPMENT ONLY)
 export const runRawQuery = (sql) => {
-  if (!db) return { success: false, error: 'Database not initialized' }
+  if (!db)
+    return {
+      success: false,
+      error: 'Database not initialized'
+    }
   try {
     const result = db.exec(sql)
     if (result.length === 0) {
-      return { success: true, columns: [], rows: [] }
+      return {
+        success: true,
+        columns: [],
+        rows: []
+      }
     }
     const columns = result[0].columns
     const values = result[0].values
-
     const rows = values.map((row) => {
       const obj = {}
       columns.forEach((col, i) => {
@@ -703,14 +695,19 @@ export const runRawQuery = (sql) => {
       })
       return obj
     })
-
-    return { success: true, columns, rows }
+    return {
+      success: true,
+      columns,
+      rows
+    }
   } catch (error) {
     console.error('[Database] Raw query error:', error)
-    return { success: false, error: error.message }
+    return {
+      success: false,
+      error: error.message
+    }
   }
 }
-
 export default {
   initDatabase,
   getRecentProjects,

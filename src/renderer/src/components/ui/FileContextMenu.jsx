@@ -1,4 +1,5 @@
-import React, { useEffect, useRef } from 'react'
+import PropTypes from 'prop-types'
+import { useEffect, useRef } from 'react'
 import { Pencil, Trash, FileText, FolderPlus } from 'lucide-react'
 import { useStore } from '../../store/store'
 
@@ -94,6 +95,11 @@ const FileContextMenu = ({ position, itemId, onClose }) => {
       </button>
     </div>
   )
+}
+FileContextMenu.propTypes = {
+  itemId: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
+  onClose: PropTypes.func,
+  position: PropTypes.object
 }
 
 export default FileContextMenu

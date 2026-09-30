@@ -1,4 +1,10 @@
-import { ipcMain, BrowserWindow } from 'electron'
+import { exportProjectChats } from './projectAIMetadata.js'
+import { restoreProject } from './restoreProject.js'
+import { assertTrustedSender } from './ipcSecurity'
+import { resolveWithin } from './projectPaths'
+import { loadBackupKey, saveBackupKey, createBackupKey } from './BackupKeyStore'
+import { createHash, randomUUID } from 'crypto'
+import { ipcMain, BrowserWindow, dialog } from 'electron'
 import path from 'path'
 import fs from 'fs'
 
@@ -10,7 +16,8 @@ import SupabaseAuthService from './SupabaseAuthService'
 // Derive backend base URL from VITE_API_URL (which includes /api suffix) so we
 // always hit the correct local or production server without needing a separate env var.
 // e.g. VITE_API_URL='http://localhost:3001/api' → BACKEND_URL='http://localhost:3001'
-const _rawApiUrl = process.env.VITE_API_URL || process.env.BACKEND_URL || 'http://localhost:3001/api'
+const _rawApiUrl =
+  process.env.VITE_API_URL || process.env.BACKEND_URL || 'http://localhost:3001/api'
 const BACKEND_URL = _rawApiUrl.replace(/\/api\/?$/, '')
 
 /**
@@ -26,7 +33,7 @@ class SyncManager {
     this.lastSyncedChars = 0
     this.lastSyncTime = 0
     this.currentProject = null // { path, id }
-    this.userParams = null     // { userId, salt }
+    this.userParams = null // { userId, salt }
     this.debounceTimer = null
   }
 
@@ -38,13 +45,22 @@ class SyncManager {
     // ── Char count driven debounce ──
     ipcMain.removeAllListeners('editor:char-count-update')
     ipcMain.on('editor:char-count-update', (event, { charCount, projectId, projectPath }) => {
+      assertTrustedSender(event)
+      if (projectPath !== this.currentProject?.path) return
       this.handleCharCountUpdate(charCount, projectId, projectPath)
     })
 
     // ── Utility: safe (re-)register handle ──
     const safeHandle = (channel, handler) => {
-      try { ipcMain.removeHandler(channel) } catch (_) {}
-      ipcMain.handle(channel, handler)
+      try {
+        ipcMain.removeHandler(channel)
+      } catch {
+        /* Optional operation; failure leaves the current state unchanged. */
+      }
+      ipcMain.handle(channel, (event, ...args) => {
+        assertTrustedSender(event)
+        return handler(event, ...args)
+      })
       console.log(`[SyncManager] Registered handler: ${channel}`)
     }
 
@@ -92,7 +108,10 @@ class SyncManager {
       try {
         if (sessionData && sessionData.user && sessionData.user.id) {
           await this._onAuthSuccess(sessionData.user.id)
-          console.log('[SyncManager] auth:saveSession — keys initialized for user:', sessionData.user.id)
+          console.log(
+            '[SyncManager] auth:saveSession — keys initialized for user:',
+            sessionData.user.id
+          )
         }
       } catch (err) {
         console.error('[SyncManager] auth:saveSession — key init failed:', err)
@@ -122,6 +141,48 @@ class SyncManager {
       }
     })
 
+    safeHandle('sync:exportRecoveryKey', async () => {
+      const user = SupabaseAuthService.getProfile()?.id
+      if (!user) throw new Error('Please sign in first')
+      const key = loadBackupKey(user)
+      if (!key) throw new Error('No backup key exists on this device')
+      const result = await dialog.showSaveDialog({
+        title: 'Save backup recovery key somewhere secure',
+        defaultPath: 'zen-writer-recovery.json',
+        filters: [{ name: 'Recovery key', extensions: ['json'] }]
+      })
+      if (result.canceled) return { cancelled: true }
+      fs.writeFileSync(
+        result.filePath,
+        JSON.stringify({ version: 2, userId: user, key: key.toString('base64') }),
+        { mode: 0o600 }
+      )
+      return { success: true }
+    })
+    safeHandle('sync:importRecoveryKey', async () => {
+      const user = SupabaseAuthService.getProfile()?.id
+      if (!user) throw new Error('Please sign in first')
+      const result = await dialog.showOpenDialog({
+        title: 'Import backup recovery key',
+        properties: ['openFile'],
+        filters: [{ name: 'Recovery key', extensions: ['json'] }]
+      })
+      if (result.canceled) return { cancelled: true }
+      const record = JSON.parse(fs.readFileSync(result.filePaths[0], 'utf8'))
+      if (record.version !== 2 || record.userId !== user)
+        throw new Error('This recovery key belongs to another account')
+      const key = Buffer.from(record.key || '', 'base64')
+      if (key.length !== 32) throw new Error('Invalid recovery key')
+      const marker = JSON.parse(
+        (await R2SyncService.downloadFile('.config/key-version.json')).toString()
+      )
+      if (marker.fingerprint !== createHash('sha256').update(key).digest('hex'))
+        throw new Error('Recovery key does not match the cloud backup')
+      saveBackupKey(user, key)
+      await this.initializeKeys(user)
+      return { success: true }
+    })
+
     // ── Startup: restore session ──
     try {
       await SupabaseAuthService.init()
@@ -145,12 +206,21 @@ class SyncManager {
   async _onAuthSuccess(userId) {
     const token = SupabaseAuthService.getToken()
     R2SyncService.configure({ token, backendUrl: BACKEND_URL })
-    await this.initializeKeys(userId)
+    try {
+      await this.initializeKeys(userId)
+      this.keyError = null
+    } catch (error) {
+      this.keyError = error.message
+      this.userParams = null
+      console.error('[Sync]', error.message)
+    }
   }
 
   async logout() {
     await SupabaseAuthService.logout()
     this.userParams = null
+    CryptoService.reset()
+    this.keyError = null
     R2SyncService.configure({ token: null, backendUrl: BACKEND_URL })
   }
 
@@ -175,7 +245,7 @@ class SyncManager {
           if (parts.length >= 2) {
             const base64Url = parts[1]
             const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/')
-            const padded = base64.padEnd(base64.length + (4 - base64.length % 4) % 4, '=')
+            const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=')
             const payload = JSON.parse(Buffer.from(padded, 'base64').toString('utf8'))
             activeUserId = payload.sub || payload.id
             console.log('[SyncManager] Recovered activeUserId from JWT token:', activeUserId)
@@ -187,37 +257,51 @@ class SyncManager {
     }
 
     if (!activeUserId) {
-      console.error('[SyncManager] initializeKeys error: userId is empty and could not be resolved.')
-      throw new Error('Missing User ID or Salt for key derivation: user profile ID could not be resolved.')
+      console.error(
+        '[SyncManager] initializeKeys error: userId is empty and could not be resolved.'
+      )
+      throw new Error(
+        'Missing User ID or Salt for key derivation: user profile ID could not be resolved.'
+      )
     }
 
-    const configRelPath = '.config/config.salt'
-    let salt
-
+    this.userParams = null
+    CryptoService.reset()
+    let key = loadBackupKey(activeUserId)
+    let marker = null
     try {
-      // Try to download existing salt from R2
-      const saltBuffer = await R2SyncService.downloadFile(configRelPath)
-      salt = saltBuffer.toString('hex')
-      console.log('[SyncManager] Restored existing salt from R2')
-    } catch (downloadErr) {
-      console.warn('[SyncManager] Salt not found in R2, generating new one...')
-      // Generate a new salt
-      salt = CryptoService.generateSalt()
-      try {
-        // Attempt to persist it to R2 so future logins restore the same key
-        const saltBuffer = Buffer.from(salt, 'hex')
-        await R2SyncService.uploadBuffer(configRelPath, saltBuffer, 'text/plain')
-        console.log('[SyncManager] Uploaded new salt to R2')
-      } catch (uploadErr) {
-        // R2 not yet configured — still derive a deterministic local key so
-        // userParams is set and syncNow() won't fail with "Not authenticated".
-        // When R2 creds are added later, the salt will be persisted on next sync.
-        console.warn('[SyncManager] Could not upload salt to R2 (creds not set?). Using local key derivation:', uploadErr.message)
-      }
+      marker = JSON.parse((await R2SyncService.downloadFile('.config/key-version.json')).toString())
+    } catch (error) {
+      if (error.status !== 404) throw error
     }
-
-    await CryptoService.deriveKey(activeUserId, salt)
-    this.userParams = { userId: activeUserId, salt }
+    if (marker && (!key || createHash('sha256').update(key).digest('hex') !== marker.fingerprint)) {
+      throw new Error(
+        'Import your backup recovery key from the original device before syncing or restoring.'
+      )
+    }
+    if (!key) key = createBackupKey(activeUserId)
+    // Older encrypted backups remain readable without weakening new backups.
+    try {
+      const salt = await R2SyncService.downloadFile('.config/config.salt')
+      await CryptoService.deriveKey(activeUserId, salt, true)
+    } catch (error) {
+      if (error.status !== 404) throw error
+    }
+    if (!marker)
+      await R2SyncService.uploadBuffer(
+        '.config/key-version.json',
+        Buffer.from(
+          JSON.stringify({
+            version: 2,
+            fingerprint: createHash('sha256').update(key).digest('hex')
+          })
+        ),
+        'application/json',
+        null
+      )
+    CryptoService.setKey(key)
+    this.userParams = { userId: activeUserId }
+    this.keyError = null
     console.log('[SyncManager] Encryption keys ready for user:', activeUserId)
   }
 
@@ -251,26 +335,55 @@ class SyncManager {
   async syncNow(charCount = null) {
     if (this.isSyncing) return { status: 'in-progress' }
     if (!this.currentProject || !this.userParams) {
-      return { status: 'error', message: 'Not authenticated or no project open' }
+      return { status: 'error', message: this.keyError || 'Not authenticated or no project open' }
     }
 
     this.isSyncing = true
+    this.syncVersion = R2SyncService.configurationVersion
     console.log('[SyncManager] Starting R2 sync...')
 
     try {
       const projectPath = this.currentProject.path
-      const projectName = path.basename(projectPath)
+      const manifestPath = path.join(projectPath, 'manifest.json')
+      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+      if (!manifest.id) {
+        manifest.id = randomUUID()
+        fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2))
+      }
+      const projectName = `${path.basename(projectPath)}--${manifest.id}`
+      const indexPath = path.join(projectPath, '.sync-index.json')
+      try {
+        this.syncIndex = JSON.parse(fs.readFileSync(indexPath, 'utf8'))
+      } catch {
+        this.syncIndex = {}
+      }
+      this.syncIndexPath = indexPath
+
+      exportProjectChats(projectPath, manifest.id, this.userParams.userId)
+      const canon = await R2SyncService._apiRequest(
+        'GET',
+        `/api/bible?project_id=${encodeURIComponent(manifest.id)}`
+      )
+      const bibleFile = path.join(projectPath, '.ai', 'bible.json')
+      fs.writeFileSync(
+        bibleFile + '.tmp',
+        JSON.stringify({
+          projectId: manifest.id,
+          ownerId: this.userParams.userId,
+          bible: canon.bible
+        }),
+        { mode: 0o600 }
+      )
+      fs.renameSync(bibleFile + '.tmp', bibleFile)
 
       // Fetch remote file index for this project once (avoids per-file API calls)
       const remoteFiles = await R2SyncService.listProjectFiles(projectName)
-
-      // Sync manifest.json (always)
-      await this._syncFile(
-        path.join(projectPath, 'manifest.json'),
-        projectName,
-        'manifest.json',
-        remoteFiles
+      const previousManifest = this.syncIndex['manifest.json']
+      if (
+        remoteFiles.has('manifest.json') &&
+        previousManifest?.etag !== remoteFiles.get('manifest.json').etag
       )
+        throw new Error('Cloud backup changed. Restore to a separate folder before continuing.')
 
       // Sync custom-dictionary.txt (if exists)
       const dictPath = path.join(projectPath, 'custom-dictionary.txt')
@@ -279,7 +392,7 @@ class SyncManager {
       }
 
       // Sync subfolders
-      const foldersToSync = ['Documents', 'Notes', 'assets', '.snapshots']
+      const foldersToSync = ['Documents', 'Notes', 'assets', '.snapshots', '.consistency', '.ai']
       for (const folder of foldersToSync) {
         const localDir = path.join(projectPath, folder)
         if (fs.existsSync(localDir)) {
@@ -287,6 +400,23 @@ class SyncManager {
         }
       }
 
+      for (const relativePath of Object.keys(this.syncIndex)) {
+        if (!fs.existsSync(resolveWithin(projectPath, relativePath))) {
+          // Omit deletions from the committed manifest. Retain remote objects
+          // because R2 does not document conditional DELETE support.
+          delete this.syncIndex[relativePath]
+        }
+      }
+      // Sync manifest.json (always)
+      await this._syncFile(
+        path.join(projectPath, 'manifest.json'),
+        projectName,
+        'manifest.json',
+        remoteFiles
+      )
+
+      fs.writeFileSync(this.syncIndexPath + '.tmp', JSON.stringify(this.syncIndex))
+      fs.renameSync(this.syncIndexPath + '.tmp', this.syncIndexPath)
       this.lastSyncedChars = charCount ?? this.lastSyncedChars
       this.lastSyncTime = Date.now()
 
@@ -308,26 +438,54 @@ class SyncManager {
    * @param {Map}    remoteFiles   - Remote file index
    */
   async _syncFile(localPath, projectName, relName, remoteFiles) {
-    if (!fs.existsSync(localPath)) return
-
-    const stats = fs.statSync(localPath)
-    const remoteKey = relName
-    const remote = remoteFiles.get(remoteKey)
-
-    let shouldUpload = false
-    if (!remote) {
-      shouldUpload = true
-    } else {
-      // Compare local mtime vs remote lastModified (30-second tolerance)
-      const localTime = stats.mtime.getTime()
-      const remoteTime = remote.lastModified.getTime()
-      shouldUpload = localTime > remoteTime + 30_000
+    if (this.syncVersion !== R2SyncService.configurationVersion)
+      throw new Error('Cloud account changed during backup')
+    resolveWithin(this.currentProject.path, localPath)
+    if (!fs.existsSync(localPath) || /\.tmp(?:_|\.)|\.bak$/.test(relName)) return
+    let content = fs.readFileSync(localPath)
+    const isManifest = relName === 'manifest.json'
+    if (isManifest) {
+      const files = Object.fromEntries(
+        Object.entries(this.syncIndex)
+          .filter(([name]) => name !== 'manifest.json')
+          .map(([name, entry]) => [name, entry.hash])
+      )
+      content = Buffer.from(
+        JSON.stringify(
+          { ...JSON.parse(content.toString('utf8')), cloudBackup: { version: 2, files } },
+          null,
+          2
+        )
+      )
     }
-
-    if (shouldUpload) {
-      console.log(`[SyncManager] Uploading: ${relName}`)
-      const r2RelPath = `${projectName}/${relName}`
-      await R2SyncService.uploadLocalFile(localPath, r2RelPath, CryptoService)
+    const hash = createHash('sha256').update(content).digest('hex')
+    const remoteName = isManifest ? relName : `.backup-content/${hash}`
+    const remote = remoteFiles.get(remoteName)
+    if (
+      isManifest &&
+      this.syncIndex[relName]?.hash === hash &&
+      this.syncIndex[relName]?.etag === remote?.etag
+    )
+      return
+    if (!isManifest && remote) {
+      this.syncIndex[relName] = { hash, etag: remote.etag }
+      return
+    }
+    const result = await R2SyncService.uploadLocalFile(
+      localPath,
+      `${projectName}/${remoteName}`,
+      CryptoService,
+      isManifest ? remote?.etag || null : null,
+      content
+    )
+    if (!result.etag) throw new Error('Cloud upload did not return a version identifier')
+    remoteFiles.set(remoteName, { etag: result.etag })
+    this.syncIndex[relName] = { hash, etag: result.etag }
+    // File blobs are immutable. Publishing manifest.json is the commit point;
+    // interrupted uploads leave the last committed backup fully readable.
+    if (isManifest) {
+      fs.writeFileSync(this.syncIndexPath + '.tmp', JSON.stringify(this.syncIndex))
+      fs.renameSync(this.syncIndexPath + '.tmp', this.syncIndexPath)
     }
   }
 
@@ -344,6 +502,8 @@ class SyncManager {
 
     for (const entry of entries) {
       const localEntry = path.join(localDir, entry)
+      if (fs.lstatSync(localEntry).isSymbolicLink())
+        throw new Error('Symlinks cannot be included in backups')
       const relEntry = `${relDir}/${entry}`
       const stat = fs.statSync(localEntry)
 
@@ -368,56 +528,40 @@ class SyncManager {
    */
   async importProject(projectName, destPath) {
     if (!this.userParams) {
-      return { success: false, error: 'Encryption keys not initialized. Please authenticate first.' }
+      return {
+        success: false,
+        error: this.keyError || 'Encryption keys not initialized. Please authenticate first.'
+      }
     }
 
     const sendProgress = (data) => {
       try {
         const win = BrowserWindow.getAllWindows()[0]
         if (win && !win.isDestroyed()) win.webContents.send('import:progress', data)
-      } catch (_) {}
-    }
-
-    console.log(`[SyncManager] Importing "${projectName}" to ${destPath}`)
-    sendProgress({ phase: 'discovering', projectName, currentFile: '', processed: 0, total: 0, percent: 0 })
-
-    // 1. List all remote files for this project
-    const remoteFiles = await R2SyncService.listProjectFiles(projectName)
-    const files = [...remoteFiles.keys()]
-    const total = files.length
-
-    sendProgress({ phase: 'downloading', projectName, currentFile: '', processed: 0, total, percent: 0 })
-
-    // 2. Create local project directory
-    const projectDir = path.join(destPath, projectName)
-    if (!fs.existsSync(projectDir)) fs.mkdirSync(projectDir, { recursive: true })
-
-    // 3. Download each file, decrypt, decompress, write
-    let processed = 0
-    for (const relPath of files) {
-      try {
-        sendProgress({
-          phase: 'processing',
-          projectName,
-          currentFile: relPath,
-          processed,
-          total,
-          percent: Math.round((processed / total) * 100)
-        })
-
-        const localFilePath = path.join(projectDir, relPath.replace(/\//g, path.sep))
-        const r2RelPath = `${projectName}/${relPath}`
-        await R2SyncService.downloadToFile(r2RelPath, localFilePath, CryptoService)
-        processed++
-      } catch (err) {
-        console.error(`[SyncManager] Failed to import ${relPath}:`, err)
+      } catch {
+        /* Optional operation; failure leaves the current state unchanged. */
       }
     }
 
-    console.log(`[SyncManager] Import complete: ${processed}/${total} files`)
-    sendProgress({ phase: 'done', projectName, currentFile: '', processed, total, percent: 100 })
+    console.log(`[SyncManager] Importing "${projectName}" to ${destPath}`)
+    sendProgress({
+      phase: 'discovering',
+      projectName,
+      currentFile: '',
+      processed: 0,
+      total: 0,
+      percent: 0
+    })
 
-    return { success: true, path: projectDir, filesImported: processed }
+    // 1. List all remote files for this project
+    const remoteFiles = await R2SyncService.listProjectFiles(projectName)
+    return restoreProject({
+      projectName,
+      destPath,
+      remoteFiles,
+      download: (remote, local) => R2SyncService.downloadToFile(remote, local, CryptoService),
+      progress: sendProgress
+    })
   }
 }
 

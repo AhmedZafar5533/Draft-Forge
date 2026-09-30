@@ -17,7 +17,7 @@ async function runTest() {
   }
 
   const testSupabaseId = 'auth-test-uuid-987654321'
-  
+
   // Clean up any stale test user
   await User.deleteOne({ supabaseId: testSupabaseId })
   console.log('[MongoTest] Cleaned up prior test records.')
@@ -65,7 +65,10 @@ async function runTest() {
     console.log(' - Name:', updated.name)
     console.log(' - Metadata:', updated.metadata)
 
-    if (updated.name !== 'Updated Zen Writer User' || updated.metadata.avatar_url !== 'https://avatar.com/updated.png') {
+    if (
+      updated.name !== 'Updated Zen Writer User' ||
+      updated.metadata.avatar_url !== 'https://avatar.com/updated.png'
+    ) {
       throw new Error('Verification failed: Updated fields were not persisted correctly')
     }
 
