@@ -23,7 +23,7 @@ const contextBuilder = require('../services/contextBuilder')
 const { classifyIntent, buildClarificationMessage } = require('../services/routerAgent')
 const { generateBibleDiff } = require('../services/bibleDiffAgent')
 const { extractTopic, checkContradictions, hasBibleContent } = require('../services/postProcessor')
-const { getStoryBible } = require('../services/bibleStore')
+const { getStoryBible, EMPTY_BIBLE } = require('../services/bibleStore')
 const { assertSafeJson, fail } = require('../services/validation')
 
 // ── SSE Helpers ───────────────────────────────────────────────────────────────
@@ -55,6 +55,8 @@ class ChatController {
         pinnedContext = '',
         sessionMemory = {},
         includeProjectMemory = true,
+        includeStoryFacts = includeProjectMemory,
+        includeNarrativeSummaries = includeProjectMemory,
         activeDocument = null,
         projectContext = null,
         analysisContext = '',
@@ -62,6 +64,12 @@ class ChatController {
       } = req.body
 
       assertSafeJson(req.body)
+      if (
+        [includeProjectMemory, includeStoryFacts, includeNarrativeSummaries].some(
+          (value) => typeof value !== 'boolean'
+        )
+      )
+        fail('Invalid story context preferences')
       if (typeof userMessage !== 'string' || userMessage.length > 60000)
         fail('Message must be text under 60,000 characters', 413)
       if (
@@ -100,7 +108,11 @@ class ChatController {
       }
 
       // ── 1. Fetch bible (server-side) ────────────────────────────────────────
-      const bible = getStoryBible(project_id, req.user.id)
+      const storedBible = getStoryBible(project_id, req.user.id)
+      const bible = includeStoryFacts
+        ? storedBible
+        : { ...structuredClone(EMPTY_BIBLE), _revision: storedBible._revision }
+      const contextWarnings = []
 
       // ── 1b. Load Story Brain from Master File (Two-Tier: Crown + Needle) ─────
       let storyCrownText = ''
@@ -108,9 +120,16 @@ class ChatController {
       let narrativeRecapText = ''
       let cachedMasterFile = null
       let cachedChapterSummaries = null
-      if (includeProjectMemory && projectContext) {
-        cachedMasterFile = projectContext.masterFile || null
-        cachedChapterSummaries = projectContext.chapterSummaries || null
+      if ((includeStoryFacts || includeNarrativeSummaries) && projectContext) {
+        cachedMasterFile =
+          includeStoryFacts && !projectContext.factsStale ? projectContext.masterFile || null : null
+        cachedChapterSummaries = includeNarrativeSummaries
+          ? projectContext.chapterSummaries || null
+          : null
+        if (projectContext.coverage && !projectContext.coverage.complete)
+          contextWarnings.push(
+            'Story context is partial or outdated. Build story context to refresh it; unavailable chapters are not assumed known.'
+          )
         if (cachedMasterFile) storyCrownText = contextBuilder.formatStoryCrown(cachedMasterFile)
       }
       const routerResult = await classifyIntent(userMessage, mode, messageHistory, latestSnapshot)
@@ -142,6 +161,25 @@ class ChatController {
         )
       }
 
+      if (includeNarrativeSummaries && projectContext?.relevantPassages?.length) {
+        const passages = projectContext.relevantPassages.slice(0, 2)
+        if (
+          !passages.every(
+            (passage) =>
+              Number.isInteger(passage.chapter_index) && typeof passage.excerpt === 'string'
+          )
+        )
+          fail('Invalid retrieved manuscript passages')
+        narrativeRecapText +=
+          '\n[RETRIEVED MANUSCRIPT EXCERPTS — partial passages, not entire chapters]\n' +
+          passages
+            .map(
+              (passage) => `Chapter ${passage.chapter_index + 1}: ${passage.excerpt.slice(0, 2000)}`
+            )
+            .join('\n\n')
+      }
+      if (contextWarnings.length)
+        narrativeRecapText += '\n[CONTEXT LIMITATION]: ' + contextWarnings.join(' ')
       let contradictionPromise = null
       // ── 4. Start Bible Diff (non-blocking, fired early) ─────────────────────
       let diffPromise = null
@@ -151,7 +189,7 @@ class ChatController {
           .map((m) => ({ role: m.role, content: m.content }))
 
         diffPromise = generateBibleDiff(
-          bible,
+          storedBible,
           commitDetection.extractedIdea,
           'model_suggested_user_selected',
           recentTurnsForDiff,
@@ -178,7 +216,7 @@ class ChatController {
           dynamicNeedleText,
           narrativeRecapText,
           activeDocument,
-          analysisContext
+          analysisContext: includeStoryFacts && !projectContext?.factsStale ? analysisContext : ''
         })
 
         if (commitDetection.action === 'show_modal') {
@@ -217,6 +255,7 @@ class ChatController {
             : null,
           contradictions,
           warnings: [
+            ...contextWarnings,
             ...(routerResult.warnings || []),
             ...(contradictionPromise ? (await contradictionPromise).warnings || [] : [])
           ],
@@ -283,7 +322,7 @@ class ChatController {
         dynamicNeedleText,
         narrativeRecapText,
         activeDocument,
-        analysisContext
+        analysisContext: includeStoryFacts && !projectContext?.factsStale ? analysisContext : ''
       })
 
       if (commitDetection.action === 'show_modal') {
@@ -379,6 +418,7 @@ class ChatController {
         lastActiveAt: Date.now(),
         contradictions,
         warnings: [
+          ...contextWarnings,
           ...(routerResult.warnings || []),
           ...(contradictionPromise ? (await contradictionPromise).warnings || [] : [])
         ],

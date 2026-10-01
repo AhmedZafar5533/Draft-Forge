@@ -166,10 +166,18 @@ const api = {
 
   // Consistency Management
   consistency: {
-    beginAnalysis: (projectId, startIndex = 0) =>
-      ipcRenderer.invoke('consistency:beginAnalysis', { projectId, startIndex }),
-    finishAnalysis: (jobId, commit) =>
-      ipcRenderer.invoke('consistency:finishAnalysis', { jobId, commit }),
+    beginAnalysis: (projectId, startIndex = 0, options = {}) =>
+      ipcRenderer.invoke('consistency:beginAnalysis', {
+        projectId,
+        startIndex,
+        resume: options.resume === true
+      }),
+    finishAnalysis: (jobId, commit, options = {}) =>
+      ipcRenderer.invoke('consistency:finishAnalysis', {
+        jobId,
+        commit,
+        keepProgress: options.keepProgress === true
+      }),
     wipe: (projectId) => ipcRenderer.invoke('consistency:wipe', { projectId }),
     readState: (projectId, chapterIndex = null) =>
       ipcRenderer.invoke('consistency:readState', { projectId, chapterIndex }),

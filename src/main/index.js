@@ -1,3 +1,7 @@
+import { createHash } from 'node:crypto'
+import { beginAnalysisJob, finishAnalysisJob } from './services/analysisJobs.js'
+import { inspectStoryContext, chapterSourceHash } from './services/storyContextStatus.js'
+import { getOrderedManuscriptFiles } from '../renderer/src/utils/textUtils.js'
 import { assertTrustedSender } from './services/ipcSecurity.js'
 import { pruneAnalysisBackups } from './services/analysisRetention.js'
 import { resolveWithin } from './services/projectPaths.js'
@@ -29,16 +33,7 @@ import * as fileManager from './services/fileManager.js'
 import { startWatcher, stopWatcher } from './services/watcherService.js'
 import snapshotManager from './services/snapshotManager.js'
 import { exportFilesToDocx } from './services/docxService.js'
-import {
-  writeFileSync,
-  existsSync,
-  rmSync,
-  mkdirSync,
-  readFileSync,
-  mkdtempSync,
-  renameSync,
-  cpSync
-} from 'fs'
+import { writeFileSync, existsSync, mkdirSync, readFileSync } from 'fs'
 import nspell from 'nspell'
 import dictionary from 'dictionary-en-us'
 import SyncManager from './services/SyncManager.js'
@@ -642,7 +637,8 @@ function registerIPCHandlers() {
         error: 'Item not found'
       }
     }
-    return fileManager.readFile(currentProjectPath, item)
+    const result = await fileManager.readFile(currentProjectPath, item)
+    return result.success ? { ...result, sourceHash: chapterSourceHash(result.content) } : result
   })
 
   // Write file content
@@ -979,70 +975,54 @@ function registerIPCHandlers() {
   safeHandle('chat:getSnapshots', async (event, { sessionId }) => {
     return getSnapshots(sessionId)
   })
-  safeHandle('consistency:beginAnalysis', async (event, { projectId, startIndex = 0 }) => {
-    assertProject(projectId)
-    if ([...analysisJobs.values()].some((job) => job.project === projectId))
-      throw new Error('An analysis is already running for this project')
-    const stage = mkdtempSync(join(projectId, '.analysis-'))
-    const id = basename(stage)
-    try {
-      if (startIndex > 0 && existsSync(join(projectId, '.consistency')))
-        cpSync(join(projectId, '.consistency'), join(stage, '.consistency'), {
-          recursive: true
-        })
-      const replayFrom = await StoryBrainManager.rewind(stage, startIndex)
-      analysisJobs.set(id, {
-        project: projectId,
-        stage
-      })
-      return {
-        id,
-        path: stage,
-        startIndex: replayFrom
+  safeHandle(
+    'consistency:beginAnalysis',
+    async (event, { projectId, startIndex = 0, resume = false }) => {
+      assertProject(projectId)
+      if (typeof resume !== 'boolean') throw new Error('Invalid resume option')
+      let replayFrom = startIndex
+      let resumeKey = null
+      if (projectId === currentProjectPath) {
+        const summaries = await StoryBrainManager.getChapterSummaries(projectId)
+        const chapters = getOrderedManuscriptFiles(currentManifest?.tree || {})
+        const inspected = await inspectStoryContext(summaries, chapters, (file) =>
+          fileManager.readFile(projectId, file)
+        )
+        if (inspected.coverage.firstInvalidIndex !== null)
+          replayFrom = Math.min(startIndex, inspected.coverage.firstInvalidIndex)
       }
-    } catch (error) {
-      StoryBrainManager.close(stage)
-      rmSync(stage, {
-        recursive: true,
-        force: true
-      })
-      throw error
-    }
-  })
-  safeHandle('consistency:finishAnalysis', async (event, { jobId, commit }) => {
-    const job = analysisJobs.get(jobId)
-    if (!job) throw new Error('Unknown analysis job')
-    try {
-      StoryBrainManager.close(job.stage)
-      if (commit) {
-        assertProject(job.project)
-        StoryBrainManager.close(job.project)
-        const current = join(job.project, '.consistency')
-        const previous = join(job.project, `.consistency-backup-${Date.now()}`)
-        if (existsSync(current)) renameSync(current, previous)
-        try {
-          renameSync(join(job.stage, '.consistency'), current)
-        } catch (error) {
-          if (existsSync(previous)) renameSync(previous, current)
-          throw error
+      if (resume) {
+        if (projectId !== currentProjectPath)
+          throw new Error('Context builds require the current project')
+        const sources = []
+        for (const file of getOrderedManuscriptFiles(currentManifest?.tree || {})) {
+          const result = await fileManager.readFile(projectId, file)
+          if (!result.success) throw new Error(result.error || 'Unreadable chapter')
+          sources.push([file.id, file.name, chapterSourceHash(result.content)])
         }
-        try {
-          pruneAnalysisBackups(job.project, { dryRun: false })
-        } catch (error) {
-          console.warn('[Analysis retention]', error.message)
-        }
+        resumeKey = createHash('sha256')
+          .update(JSON.stringify(['extraction-sections-v1', currentManifest.id, sources]))
+          .digest('hex')
       }
-      return {
-        success: true
-      }
-    } finally {
-      analysisJobs.delete(jobId)
-      rmSync(job.stage, {
-        recursive: true,
-        force: true
-      })
+      return beginAnalysisJob(analysisJobs, StoryBrainManager, projectId, replayFrom, { resumeKey })
     }
-  })
+  )
+  safeHandle(
+    'consistency:finishAnalysis',
+    async (event, { jobId, commit, keepProgress = false }) => {
+      if (typeof commit !== 'boolean' || typeof keepProgress !== 'boolean')
+        throw new Error('Invalid analysis commit option')
+      return finishAnalysisJob(
+        analysisJobs,
+        StoryBrainManager,
+        jobId,
+        commit,
+        assertProject,
+        pruneAnalysisBackups,
+        { keepProgress }
+      )
+    }
+  )
 
   // Consistency SQLite Story Brain Handlers
   safeHandle('consistency:wipe', async (event, { projectId }) => {
@@ -1099,7 +1079,10 @@ function registerIPCHandlers() {
   })
   safeHandle('consistency:readSummaries', async (event, { projectId }) => {
     assertProject(projectId)
-    return await StoryBrainManager.getChapterSummaries(projectId)
+    const summaries = await StoryBrainManager.getChapterSummaries(projectId)
+    if (projectId !== currentProjectPath) return summaries
+    const chapters = getOrderedManuscriptFiles(currentManifest?.tree || {})
+    return inspectStoryContext(summaries, chapters, (file) => fileManager.readFile(projectId, file))
   })
   safeHandle('consistency:writeSummaries', async (event, { projectId, summaries }) => {
     assertProject(projectId)

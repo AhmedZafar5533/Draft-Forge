@@ -37,7 +37,7 @@ function withAIRequest(handler) {
     if ((active.get(user) || 0) >= 2 || [...active.values()].reduce((a, b) => a + b, 0) >= 16) {
       return res.status(429).json({ error: 'AI is busy. Please wait for the current task.' })
     }
-    const limit = Number(process.env.AI_DAILY_TOKEN_LIMIT || 500000)
+    const limit = Number(process.env.AI_DAILY_TOKEN_LIMIT || 5000000)
     if (!Number.isFinite(limit) || limit <= 0)
       return res.status(503).json({ error: 'AI allowance is not configured correctly' })
     try {

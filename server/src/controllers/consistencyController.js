@@ -1,6 +1,8 @@
 'use strict'
+const { BATCH_SIZE, RECENT_MINIMUM, recentChapters } = require('../services/summaryPolicy')
 
 const aiService = require('../services/aiService')
+const { extractChapter } = require('../services/chapterExtraction')
 
 // ─── In-Memory Contradiction Log Helpers ──────────────────────────────────────
 
@@ -19,18 +21,10 @@ function appendContradictionsInMemory(logArray, newContradictions, chapterName) 
 
 const { parseModelJson, assertSafeJson, fail } = require('../services/validation')
 
-const {
-  scanEntities,
-  segmentScenes,
-  pullSlices,
-  mergeMasterFile,
-  updateEntityLedger
-} = require('../services/continuityState')
-
 // ─── Prompts ───────────────────────────────────────────────────────────────────
 
 /**
- * Unified static system prompt shared across ALL chapters.
+ * Unified static system prompt for Pass 1: Fact & Continuity Auditor.
  * DeepSeek caches matching prefixes: keeping this static guarantees near-100% cache hits.
  */
 const UNIFIED_CONSISTENCY_SYSTEM_PROMPT = `You are an elite narrative continuity editor, narrative architect, and consistency auditor.
@@ -38,11 +32,10 @@ Your job is to read the provided chapter text, extract deep continuity and story
 
 You must identify:
 1. STORY FRAMEWORK & PLOT ARCHITECTURE: Novel premise, themes, active arcs, resolved threads, open mysteries, and planted setups/foreshadowing (Chekhov's guns).
-2. NEW & UPDATED ENTITIES: Characters (with importance, motivations, inventory/weapons, physical traits, injuries), locations, lore rules, and key items.
+2. NEW & UPDATED ENTITIES: Characters (with importance, motivations [mot], inventory/weapons [inv], physical traits [phys], injuries [inj]), locations, lore rules, and key items.
 3. TIMELINE EVENTS: Key chronological beats of this chapter with time-of-day, location, participants, and outcomes.
 4. ALIAS DISCOVERIES: Any titles, honorifics, nicknames, or role designations used to refer to entities (e.g., "the Commander", "Lord Eadric", "Father", "the old hunter").
 5. CONTRADICTIONS: Genuine, undeniable continuity discrepancies between the established facts and this chapter, OR intra-chapter scene-to-scene contradictions within this chapter itself.
-6. CHAPTER SUMMARY: A concise 2-4 sentence narrative synopsis of the core dramatic developments of this chapter, with an evocative scene or chapter title.
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 VITAL CONTINUITY RULES (READ WITH EXTREME CARE)
@@ -89,7 +82,7 @@ Respond ONLY with a valid JSON object matching this exact structure:
 {
   "chapter_summary": {
     "title": "Evocative chapter or scene title",
-    "summary": "2-4 sentence narrative summary of key plot developments and character choices in this chapter",
+    "summary": "Concise scene synopsis",
     "key_events": ["Key event 1", "Key event 2"]
   },
   "story_framework": {
@@ -110,52 +103,52 @@ Respond ONLY with a valid JSON object matching this exact structure:
   "new_entities": {
     "characters": {
       "Canonical Name": {
-        "importance": "major/supporting/minor_extra",
+        "imp": "major/supporting/minor_extra",
         "aliases": ["alias1"],
-        "status": "alive/injured/deceased/unknown",
+        "stat": "alive/injured/deceased/unknown",
         "death_confirmed": false,
-        "death_details": "Exact on-page evidence if deceased; otherwise empty",
-        "role_or_faction": "Role, title, or faction affiliation",
-        "physical_traits": "Key identifying features (eyes, hair, build, marks)",
-        "psychology_and_motivation": "Core desires, fears, internal conflict",
-        "inventory_and_weapons": "Current weapons, gear, and items carried or concealed",
-        "active_injuries": [
-          { "type": "wound/burn/etc", "location": "body part", "severity": "minor/moderate/severe/critical" }
+        "death_details": "Exact evidence if deceased; else empty",
+        "role": "Role, title, or faction affiliation",
+        "phys": "Key identifying features",
+        "mot": "Core desires, fears, internal conflict",
+        "inv": ["Current weapons, gear, items carried"],
+        "inj": [
+          { "t": "wound/burn", "loc": "body part", "sev": "minor/moderate/severe/critical" }
         ]
       }
     },
     "locations": {
-      "Location Name": { "description": "Concise visual/spatial details", "status": "intact/ruined/etc" }
+      "Location Name": { "desc": "Concise visual/spatial details", "stat": "intact/ruined" }
     },
     "lore_rules": {
-      "Rule Name": { "type": "magic/tech/world", "rule": "Core mechanics or law", "limitation": "Costs or limits" }
+      "Rule Name": { "t": "magic/tech/world", "rule": "Core mechanics or law", "lim": "Costs or limits" }
     },
     "key_items": {
-      "Item Name": { "description": "Significant object", "state": "held by / location" }
+      "Item Name": { "desc": "Significant object", "state": "held by / location" }
     }
   },
   "entity_updates": {
     "characters": {
       "Existing Canonical Name": {
-        "status": "alive/injured/deceased/unknown",
+        "stat": "alive/injured/deceased/unknown",
         "death_confirmed": false,
-        "death_details": "Exact on-page evidence if deceased; otherwise empty",
-        "physical_traits": "Any newly revealed or changed traits",
-        "inventory_and_weapons": "Updated gear state (e.g. 'unarmed after gate search' or 'armed with dagger')",
-        "new_injuries": [
-          { "type": "wound/burn/etc", "location": "body part", "severity": "minor/moderate/severe/critical" }
+        "death_details": "Exact evidence if deceased; else empty",
+        "phys": "Newly revealed or changed traits",
+        "inv": ["Updated gear state"],
+        "new_inj": [
+          { "t": "wound/burn", "loc": "body part", "sev": "minor/moderate/severe/critical" }
         ],
-        "healed_injuries": ["resolved injury type or body part"],
-        "role_or_faction": "Updated affiliation if changed"
+        "healed_inj": ["resolved injury type or body part"],
+        "role": "Updated affiliation if changed"
       }
     },
     "locations": {
-      "Location Name": { "status": "updated status if changed", "notes": "..." }
+      "Location Name": { "stat": "updated status", "notes": "..." }
     },
     "key_items": {
       "Item Name": { "state": "new owner, location, or destroyed" }
     },
-    "lore_rules": { "Rule Name": { "rule": "explicit revised rule", "limitation": "explicit revised limitation" } }
+    "lore_rules": { "Rule Name": { "rule": "explicit revised rule", "lim": "explicit revised limitation" } }
   },
   "timeline_events": [
     {
@@ -181,9 +174,31 @@ Respond ONLY with a valid JSON object matching this exact structure:
 
 Leave empty objects/arrays for categories with no additions. Be concise, precise, and objective.`
 
+/**
+ * System prompt for Pass 2: Dedicated Chapter Narrative Summarizer.
+ * Takes Chapter Text + Timeline Beats from Pass 1 and generates a rich 300-500 word narrative synopsis.
+ */
+const CHAPTER_SUMMARY_SYSTEM_PROMPT = `You are a factual narrative archivist and story continuity recorder.
+Your task is to write a clear, objective, high-fidelity chapter summary and key event breakdown based strictly on the provided chapter text and timeline beats.
+
+STRICT GUIDELINES:
+1. OBJECTIVE PLOT & CHARACTER SUMMARY: Detail all major scene events, character interactions, revelations, conflicts, and decisions.
+2. NO EDITORIAL FLUFF OR REVIEW COMMENTARY: Do NOT include promotional blurb language, meta-commentary, or critical praise (e.g. NEVER write "masterclass in tension", "gripping narrative", "visceral action", "the chapter plunges us into"). Write purely about what happens in the story world.
+3. ACCURACY & CONSTRAINTS: Rely strictly on the chapter text and timeline beats. Do not exaggerate or distort facts.
+4. LENGTH: Write a comprehensive, factual summary (150-300 words).
+
+Respond ONLY with a valid JSON object matching this structure:
+{
+  "title": "Clear, accurate chapter or scene title",
+  "summary": "Objective, factual narrative synopsis of what occurs in the chapter",
+  "key_events": ["Factual key event 1", "Factual key event 2"]
+}`
+
 function getChapterAnalysisPrompt(chapterName, chapterContent, relevantSlices, isFirstChapter) {
   const contextText =
-    isFirstChapter || !relevantSlices || Object.keys(relevantSlices.characters || {}).length === 0
+    isFirstChapter ||
+    !relevantSlices ||
+    Object.values(relevantSlices).every((group) => !group || Object.keys(group).length === 0)
       ? 'None yet (Opening Chapter — extract foundational entities, story framework, and check internal scene-to-scene continuity)'
       : JSON.stringify(relevantSlices, null, 2)
 
@@ -196,6 +211,27 @@ function getChapterAnalysisPrompt(chapterName, chapterContent, relevantSlices, i
       role: 'user',
       content: `=== ESTABLISHED KNOWLEDGE BASE ===
 ${contextText}
+
+=== CHAPTER CONTENT ===
+Title: ${chapterName || 'Untitled Chapter'}
+Content:
+"""
+${chapterContent}
+"""`
+    }
+  ]
+}
+
+function getChapterSummaryPrompt(chapterName, chapterContent, timelineEvents = []) {
+  return [
+    {
+      role: 'system',
+      content: CHAPTER_SUMMARY_SYSTEM_PROMPT
+    },
+    {
+      role: 'user',
+      content: `=== TIMELINE BEATS ===
+${JSON.stringify(timelineEvents, null, 2)}
 
 === CHAPTER CONTENT ===
 Title: ${chapterName || 'Untitled Chapter'}
@@ -262,10 +298,12 @@ A direct, numbered checklist of specific edits the author should make to resolve
 
 // ─── Rolling Chapter Consolidation Helper ────────────────────────────────────
 
-async function consolidateOlderChaptersIfNeeded(summaries, aiServiceInstance, force = false) {
+async function consolidateOlderChaptersIfNeeded(summaries, aiServiceInstance, _force = false) {
   if (!summaries || !Array.isArray(summaries.all_chapters)) return summaries
 
   if (!Array.isArray(summaries.consolidated_arcs)) summaries.consolidated_arcs = []
+  if (summaries.all_chapters.some((chapter) => chapter.stale))
+    fail('Rebuild outdated story context before consolidating summaries', 409)
   if (!Array.isArray(summaries.recent_chapters)) summaries.recent_chapters = []
 
   const lastConsolidated = summaries.consolidated_arcs.reduce(
@@ -274,14 +312,14 @@ async function consolidateOlderChaptersIfNeeded(summaries, aiServiceInstance, fo
   )
 
   const unconsolidated = summaries.all_chapters
-    .filter((c) => c.chapter_index + 1 > lastConsolidated)
+    .filter((c) => !c.stale && c.chapter_index + 1 > lastConsolidated)
     .sort((a, b) => a.chapter_index - b.chapter_index)
 
-  // Trigger consolidation when we have at least 6 unconsolidated chapters (moving past a 5-chapter batch),
-  // OR if force=true and we have at least 5 unconsolidated chapters.
-  const threshold = force ? 5 : 6
+  // Consolidate five chapters once eight are available, preserving three recent chapters.
+  // Keep at least three unconsolidated chapters, including when explicitly requested.
+  const threshold = BATCH_SIZE + RECENT_MINIMUM
   if (unconsolidated.length >= threshold) {
-    const batchToConsolidate = unconsolidated.slice(0, 5)
+    const batchToConsolidate = unconsolidated.slice(0, BATCH_SIZE)
     const startNum = batchToConsolidate[0].chapter_index + 1
     const endNum = batchToConsolidate[batchToConsolidate.length - 1].chapter_index + 1
     const rangeLabel = `Chapters ${startNum}–${endNum}`
@@ -298,7 +336,7 @@ async function consolidateOlderChaptersIfNeeded(summaries, aiServiceInstance, fo
           {
             role: 'system',
             content:
-              'You are an elite narrative architect. Synthesize the provided 5 individual chapter summaries into a cohesive, evocative, 1-paragraph macro arc synopsis (~100-150 words) and provide a 2-5 word Arc Title capturing the theme/turning point.'
+              'You are an elite narrative architect. Synthesize the provided 5 individual chapter summaries into a cohesive, evocative, 1-paragraph macro arc synopsis (~200 words) and provide a 2-5 word Arc Title capturing the theme/turning point.'
           },
           {
             role: 'user',
@@ -312,11 +350,11 @@ async function consolidateOlderChaptersIfNeeded(summaries, aiServiceInstance, fo
         const comp = await aiServiceInstance.getChatCompletion(
           prompt,
           `consolidate-${rangeLabel}`,
-          3,
-          400,
-          { response_format: { type: 'json_object' } }
+          2,
+          500,
+          { max_tokens: 1024, response_format: { type: 'json_object' }, timeoutMs: 45000 }
         )
-        const parsed = JSON.parse(comp.content)
+        const parsed = parseModelJson(comp.content)
         if (parsed.summary) arcSummary = parsed.summary
         if (parsed.title) arcTitle = parsed.title
       } catch (err) {
@@ -332,11 +370,11 @@ async function consolidateOlderChaptersIfNeeded(summaries, aiServiceInstance, fo
       summary: arcSummary,
       updated_at: new Date().toISOString()
     })
-    return consolidateOlderChaptersIfNeeded(summaries, aiServiceInstance, force)
+    return consolidateOlderChaptersIfNeeded(summaries, aiServiceInstance, _force)
   }
 
-  // Trailing recent chapters (up to 5)
-  summaries.recent_chapters = summaries.all_chapters.slice(-5)
+  // Individual context covers only chapters outside consolidated arcs.
+  summaries.recent_chapters = recentChapters(summaries)
   return summaries
 }
 
@@ -348,6 +386,9 @@ class ConsistencyController {
       const {
         chapterIndex,
         chapterName,
+        chapterId,
+        chapterSourceHash,
+        buildContext = false,
         chapterContent: rawChapterContent,
         isFirst,
         isLast,
@@ -362,10 +403,15 @@ class ConsistencyController {
       }
 
       assertSafeJson(req.body)
+      if (typeof buildContext !== 'boolean') fail('Invalid context build option')
+      if (
+        chapterSourceHash != null &&
+        (typeof chapterSourceHash !== 'string' || !/^[a-f0-9]{64}$/.test(chapterSourceHash))
+      )
+        fail('Invalid chapter source hash')
       if (typeof rawChapterContent !== 'string' || rawChapterContent.length > 100000)
         fail('Chapter is too long; split it into scenes', 413)
       if (!Number.isInteger(chapterIndex) || chapterIndex < 0) fail('Invalid chapter index')
-      const chapterContent = segmentScenes(rawChapterContent)
 
       const hasMasterFile = inputMasterFile && Object.keys(inputMasterFile).length > 0
       const isFirstChapterFlow = isFirst || !hasMasterFile
@@ -387,66 +433,33 @@ class ConsistencyController {
         `[Consistency] Processing Chapter ${chapterIndex + 1}: "${chapterName}" (isFirst: ${isFirstChapterFlow})`
       )
 
-      // ── Step 1: Scan for relevant entity slices ────────────────────────────
-      let relevantSlices = {}
-      if (!isFirstChapterFlow) {
-        const hits = scanEntities(chapterContent, currentLedger)
-        relevantSlices = pullSlices(hits, currentMasterFile)
-      }
-
-      // ── Step 2: Unified Single-Pass Chapter Analysis ───────────────────────
-      // Shares the 100% identical UNIFIED_CONSISTENCY_SYSTEM_PROMPT for prefix cache hitting
-      const prompt = getChapterAnalysisPrompt(
+      const extraction = await extractChapter({
+        text: rawChapterContent,
+        chapterIndex,
         chapterName,
-        chapterContent,
-        relevantSlices,
-        isFirstChapterFlow
-      )
-
-      const response = await aiService.getChatCompletion(
-        prompt,
-        `consistency-ch-${chapterIndex + 1}`,
-        3,
-        1500,
-        { response_format: { type: 'json_object' } }
-      )
-
-      const extractedData = parseModelJson(response.content)
-
-      if (
-        !extractedData.chapter_summary ||
-        typeof extractedData.chapter_summary.summary !== 'string' ||
-        !Array.isArray(extractedData.contradictions) ||
-        !extractedData.new_entities ||
-        !extractedData.entity_updates ||
-        !Array.isArray(extractedData.timeline_events)
-      )
-        fail('Incomplete continuity response', 502)
-
-      // ── Step 3: Fast Deterministic In-Memory Merging (Zero 2nd LLM Call!) ───
-      extractedData.timeline_events = extractedData.timeline_events.map((event) => ({
-        ...event,
-        chapter_index: chapterIndex,
-        chapter: chapterName
-      }))
-      currentMasterFile = mergeMasterFile(currentMasterFile, extractedData)
-      currentLedger = updateEntityLedger(currentLedger, extractedData)
-
-      const newContradictions = extractedData.contradictions || []
-      if (newContradictions.length > 0) {
+        masterFile: currentMasterFile,
+        ledger: currentLedger,
+        ai: aiService,
+        promptFor: getChapterAnalysisPrompt,
+        isFirst: isFirstChapterFlow
+      })
+      const extractedData = extraction.result
+      currentMasterFile = extraction.masterFile
+      currentLedger = extraction.ledger
+      const newContradictions = extraction.contradictions
+      if (newContradictions.length)
         currentContradictionsLog = appendContradictionsInMemory(
           currentContradictionsLog,
           newContradictions,
           chapterName
         )
-      }
 
       // ── Step 4: Process Chapter Summary & Rolling Consolidation ────────────
-      const chSum = extractedData.chapter_summary || {}
+      const chSum = extraction.summary
       const chEvents =
         Array.isArray(chSum.key_events) && chSum.key_events.length > 0
           ? chSum.key_events
-          : (extractedData.timeline_events || []).map((e) => e.summary).filter(Boolean)
+          : (extraction.timelineEvents || []).map((e) => e.summary).filter(Boolean)
 
       const wordCount = rawChapterContent
         ? rawChapterContent.split(/\s+/).filter(Boolean).length
@@ -454,12 +467,15 @@ class ConsistencyController {
 
       const chEntry = {
         chapter_index: chapterIndex,
+        chapter_id: typeof chapterId === 'string' ? chapterId : '',
         chapter_name: chapterName || `Chapter ${chapterIndex + 1}`,
         title: chSum.title || chapterName || `Chapter ${chapterIndex + 1}`,
         summary: chSum.summary || `Events of ${chapterName || `Chapter ${chapterIndex + 1}`}`,
         key_events: chEvents,
         word_count: wordCount,
-        source_hash: require('crypto').createHash('sha256').update(rawChapterContent).digest('hex'),
+        source_hash:
+          chapterSourceHash ||
+          require('crypto').createHash('sha256').update(rawChapterContent.trim()).digest('hex'),
         updated_at: new Date().toISOString()
       }
 
@@ -480,12 +496,12 @@ class ConsistencyController {
       currentSummaries = await consolidateOlderChaptersIfNeeded(currentSummaries, aiService)
 
       console.log(
-        `[Consistency] Chapter ${chapterIndex + 1} finished in 1 pass. New contradictions: ${newContradictions.length}`
+        `[Consistency] Chapter ${chapterIndex + 1} finished in ${extraction.coverage.sections} sections. New contradictions: ${newContradictions.length}`
       )
 
       // ── Step 5: Final Executive Report Generation (Only on Last Chapter) ───
       let reportMarkdown = null
-      if (isLast) {
+      if (isLast && !buildContext) {
         console.log(`[Consistency] Generating concise final report...`)
         const reportPrompt = getReportGenerationPrompt(currentContradictionsLog, currentMasterFile)
         const reportResponse = await aiService.getChatCompletion(
@@ -497,6 +513,7 @@ class ConsistencyController {
 
       return res.json({
         result: JSON.stringify(extractedData),
+        coverage: extraction.coverage,
         masterFile: currentMasterFile,
         entityLedger: currentLedger,
         contradictionsLog: currentContradictionsLog,
@@ -528,9 +545,15 @@ class ConsistencyController {
       return res.json({ success: true, chapterSummaries: updated })
     } catch (error) {
       console.error('[ConsistencyController] Consolidate Error:', error)
-      return res.status(500).json({ error: 'Failed to consolidate chapters: ' + error.message })
+      return res
+        .status(error.status || 500)
+        .json({ error: 'Failed to consolidate chapters: ' + error.message })
     }
   }
 }
 
-module.exports = new ConsistencyController()
+const controllerInstance = new ConsistencyController()
+controllerInstance.getChapterAnalysisPrompt = getChapterAnalysisPrompt
+controllerInstance.getChapterSummaryPrompt = getChapterSummaryPrompt
+
+module.exports = controllerInstance

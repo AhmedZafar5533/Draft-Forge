@@ -1,4 +1,5 @@
 'use strict'
+const { recentChapters, selectOlderChapters } = require('./summaryPolicy')
 
 /**
  * contextBuilder.js
@@ -661,81 +662,33 @@ function extractDynamicNeedle(masterFile, userMessage, entities = [], recentText
  */
 function formatNarrativeRecap(chapterSummaries, userMessage = '') {
   if (!chapterSummaries || typeof chapterSummaries !== 'object') return ''
-  const consolidatedArcs = Array.isArray(chapterSummaries.consolidated_arcs)
-    ? chapterSummaries.consolidated_arcs
-    : []
-  const recentChapters = Array.isArray(chapterSummaries.recent_chapters)
-    ? chapterSummaries.recent_chapters
-    : Array.isArray(chapterSummaries.all_chapters)
-      ? chapterSummaries.all_chapters.slice(-5)
-      : []
-  if (consolidatedArcs.length === 0 && recentChapters.length === 0) return ''
-  const lower = (userMessage || '').toLowerCase()
-
-  // 1. Detect Narrative Progress / Story Recap / Outlining Intent
-  const isRecapQuery =
-    /\b(progress|happened\s+so\s+far|what\s+happened|catch\s+me\s+up|recap|summary|synopsis|story\s+so\s+far|where\s+are\s+we|story\s+recap)\b/i.test(
-      lower
+  const arcs = (chapterSummaries.consolidated_arcs || []).filter((arc) => !arc.stale)
+  const recent = recentChapters(chapterSummaries)
+  const recentIndices = new Set(recent.map((chapter) => chapter.chapter_index))
+  const retrieved = selectOlderChapters(chapterSummaries, userMessage).filter(
+    (chapter) => !recentIndices.has(chapter.chapter_index)
+  )
+  if (!arcs.length && !recent.length && !retrieved.length) return ''
+  const lines = ['[MANUSCRIPT NARRATIVE SUMMARIES — extracted observations, not approved canon]']
+  for (const arc of arcs)
+    lines.push(
+      `${arc.range || `Chapters ${arc.start_chapter}–${arc.end_chapter}`}: ${arc.summary || ''}`
     )
-  const isOutliningQuery =
-    /\b(next\s+scene|what\s+next|next\s+chapter|where\s+should|brainstorm\s+(?:the\s+)?next|where\s+does\s+the\s+plot|how\s+should\s+the\s+story|continue\s+from|pick\s+up\s+from|outline)\b/i.test(
-      lower
+  const addChapter = (chapter) => {
+    lines.push(
+      `Chapter ${chapter.chapter_index + 1} — ${chapter.chapter_name || chapter.title || ''}: ${chapter.summary || ''}`
     )
-
-  // 2. Detect Specific Entity / Lore Lookup (e.g. eye color, weapon, age, wound)
-  const isSpecificEntityQuery =
-    /\b(eye\s+color|what\s+color|weapon|rifle|blade|sword|dagger|injury|wound|how\s+old|age|wear(?:ing)?|clothing)\b/i.test(
-      lower
-    ) &&
-    !isRecapQuery &&
-    !isOutliningQuery
-
-  // If asking specifically about an entity attribute, skip summaries to preserve token budget
-  if (isSpecificEntityQuery) {
-    return ''
+    if (chapter.key_events?.length) lines.push(`Key events: ${chapter.key_events.join('; ')}`)
   }
-
-  // 3. If explicit recap / outlining query: Full Narrative Ingestion
-  if (isRecapQuery || isOutliningQuery) {
-    const lines = [
-      '════════════════════════════════════════',
-      'STORY ARC & CHAPTER PROGRESSION',
-      '════════════════════════════════════════'
-    ]
-    if (consolidatedArcs.length > 0) {
-      lines.push('[CONSOLIDATED STORY ARCS]')
-      consolidatedArcs.forEach((arc) => {
-        const title = arc.title ? ` "${arc.title}"` : ''
-        lines.push(`• ${arc.range || 'Arc'}${title}`)
-        if (arc.summary) lines.push(`  ${arc.summary}`)
-      })
-    }
-    if (recentChapters.length > 0) {
-      lines.push('\n[RECENT CHAPTER PROGRESSION]')
-      recentChapters.forEach((ch) => {
-        const title = ch.title && ch.title !== ch.chapter_name ? ` ("${ch.title}")` : ''
-        lines.push(`• ${ch.chapter_name || `Chapter ${ch.chapter_index + 1}`}${title}:`)
-        if (ch.summary) lines.push(`  ${ch.summary}`)
-        if (Array.isArray(ch.key_events) && ch.key_events.length > 0) {
-          lines.push(`  - Key beats: ${ch.key_events.join('; ')}`)
-        }
-      })
-    }
-    lines.push('════════════════════════════════════════')
-    return lines.join('\n')
+  if (recent.length) {
+    lines.push('[RECENT CHAPTERS]')
+    recent.forEach(addChapter)
   }
-
-  // 4. General turns: Lightweight 1-line current story anchor
-  const latestCh = recentChapters[recentChapters.length - 1]
-  if (latestCh) {
-    const title =
-      latestCh.title && latestCh.title !== latestCh.chapter_name ? ` ("${latestCh.title}")` : ''
-    const shortSummary = latestCh.summary
-      ? ` — ${latestCh.summary.slice(0, 160)}${latestCh.summary.length > 160 ? '...' : ''}`
-      : ''
-    return `[CURRENT NARRATIVE ANCHOR]: ${latestCh.chapter_name || `Chapter ${latestCh.chapter_index + 1}`}${title}${shortSummary}`
+  if (retrieved.length) {
+    lines.push('[RETRIEVED OLDER CHAPTERS]')
+    retrieved.forEach(addChapter)
   }
-  return ''
+  return lines.join('\n')
 }
 
 /**

@@ -1,0 +1,12 @@
+{
+  "watch": ["src", "index.js"],
+  "ignore": [
+    "data/*",
+    "data/**/*",
+    "logs/*",
+    "*.json",
+    "*.jsonl",
+    "*.tmp"
+  ],
+  "ext": "js,mjs,cjs"
+}

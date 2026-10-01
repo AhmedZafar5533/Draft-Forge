@@ -116,11 +116,14 @@ test('chapter checkpoints restore lore, plot, inventory and chronology without f
 test('summary source hashes survive save and reload', async (t) => {
   const dir = temporary(t)
   await brain.saveChapterSummaries(dir, {
-    all_chapters: [{ chapter_index: 0, summary: 'A beginning', source_hash: 'abc123' }],
+    all_chapters: [
+      { chapter_index: 0, chapter_id: 'stable-id', summary: 'A beginning', source_hash: 'abc123' }
+    ],
     consolidated_arcs: []
   })
   brain.close(dir)
   assert.equal((await brain.getChapterSummaries(dir)).all_chapters[0].source_hash, 'abc123')
+  assert.equal((await brain.getChapterSummaries(dir)).all_chapters[0].chapter_id, 'stable-id')
 })
 test('corrupt Story Brain with no backup is preserved instead of overwritten', async (t) => {
   const dir = temporary(t)
@@ -310,6 +313,8 @@ test('chat persistence handles quoted IDs, settings, duplicate timestamps and po
     project_id: dir,
     project_uuid: 'project-uuid',
     pinnedContext: 'Use past tense',
+    useStoryFacts: false,
+    useNarrativeSummaries: true,
     sessionMemory: { decisions: [{ what: 'Choose Ada', status: 'locked' }] },
     messages: [{ id: 100, role: 'user', content: "Don't forget Ada", timestamp: 100 }],
     messageHistory: []
@@ -326,6 +331,8 @@ test('chat persistence handles quoted IDs, settings, duplicate timestamps and po
   assert.equal(database.saveSnapshot(session.id, 0, [1, 5], { summary: 'Ada' }), true)
   const loaded = database.getChatSessions(dir)
   assert.equal(loaded[session.id].pinnedContext, 'Use past tense')
+  assert.equal(loaded[session.id].useStoryFacts, false)
+  assert.equal(loaded[session.id].useNarrativeSummaries, true)
   assert.equal(loaded[session.id].messages[0].content, "Don't forget Ada")
   assert.equal(database.getSnapshots(session.id)[0].snapshot.summary, 'Ada')
   assert.ok(fs.statSync(path.join(dir, 'data', 'projects.db')).size > 0)

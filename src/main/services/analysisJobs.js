@@ -1,0 +1,141 @@
+import { randomUUID } from 'node:crypto'
+import { writeAtomicFile } from '../../shared/atomicFile.js'
+import fs from 'node:fs'
+import path from 'node:path'
+
+export async function beginAnalysisJob(
+  jobs,
+  brain,
+  project,
+  startIndex = 0,
+  { resumeKey = null } = {}
+) {
+  if (!Number.isInteger(startIndex) || startIndex < 0)
+    throw new Error('Invalid analysis start chapter')
+  if ([...jobs.values()].some((job) => job.project === project))
+    throw new Error('An analysis is already running for this project')
+  const stage = fs.mkdtempSync(path.join(project, '.analysis-'))
+  const id = path.basename(stage)
+  jobs.set(id, { project, stage, resumeKey })
+  try {
+    const progress = path.join(project, '.context-build-progress')
+    let resumed = false
+    if (resumeKey && fs.existsSync(progress) && !fs.lstatSync(progress).isSymbolicLink()) {
+      try {
+        const metadata = JSON.parse(fs.readFileSync(path.join(progress, 'resume.json'), 'utf8'))
+        if (
+          metadata.version === 1 &&
+          metadata.key === resumeKey &&
+          Number.isInteger(metadata.nextIndex) &&
+          metadata.nextIndex > 0
+        ) {
+          fs.cpSync(path.join(progress, '.consistency'), path.join(stage, '.consistency'), {
+            recursive: true
+          })
+          startIndex = metadata.nextIndex
+          resumed = true
+        }
+      } catch {
+        // Discard a partially copied cache before falling back to committed state.
+        fs.rmSync(path.join(stage, '.consistency'), { recursive: true, force: true })
+      }
+    }
+    if (!resumed && startIndex > 0 && fs.existsSync(path.join(project, '.consistency')))
+      fs.cpSync(path.join(project, '.consistency'), path.join(stage, '.consistency'), {
+        recursive: true
+      })
+    const replayFrom = await brain.rewind(stage, startIndex)
+    return { id, path: stage, startIndex: replayFrom, resumed }
+  } catch (error) {
+    jobs.delete(id)
+    brain.close(stage)
+    fs.rmSync(stage, { recursive: true, force: true })
+    throw error
+  }
+}
+
+export async function finishAnalysisJob(
+  jobs,
+  brain,
+  jobId,
+  commit,
+  verifyProject,
+  pruneBackups,
+  { keepProgress = false } = {}
+) {
+  const job = jobs.get(jobId)
+  if (!job) throw new Error('Unknown analysis job')
+  let nextIndex = 0
+  try {
+    if (!commit && keepProgress && job.resumeKey) {
+      const summaries = await brain.getChapterSummaries(job.stage)
+      const complete = new Set(
+        summaries.all_chapters
+          .filter((chapter) => chapter.source_hash)
+          .map((chapter) => chapter.chapter_index)
+      )
+      while (complete.has(nextIndex)) nextIndex++
+    }
+    brain.close(job.stage)
+    if (commit) {
+      verifyProject(job.project)
+      brain.close(job.project)
+      const current = path.join(job.project, '.consistency')
+      const previous = path.join(job.project, `.consistency-backup-${Date.now()}`)
+      if (fs.existsSync(current)) fs.renameSync(current, previous)
+      try {
+        fs.renameSync(path.join(job.stage, '.consistency'), current)
+      } catch (error) {
+        if (fs.existsSync(previous)) fs.renameSync(previous, current)
+        throw error
+      }
+      try {
+        pruneBackups(job.project, { dryRun: false })
+      } catch (error) {
+        console.warn('[Analysis retention]', error.message)
+      }
+    }
+    const progress = path.join(job.project, '.context-build-progress')
+    if (nextIndex > 0) {
+      writeAtomicFile(
+        path.join(job.stage, 'resume.json'),
+        JSON.stringify({ version: 1, key: job.resumeKey, nextIndex })
+      )
+      const previous = path.join(job.project, '.analysis-progress-backup-' + randomUUID())
+      const hadProgress = fs.existsSync(progress)
+      if (hadProgress) {
+        if (fs.lstatSync(progress).isSymbolicLink())
+          throw new Error('Unsafe build progress directory')
+        fs.renameSync(progress, previous)
+      }
+      try {
+        fs.renameSync(job.stage, progress)
+      } catch (error) {
+        if (hadProgress) fs.renameSync(previous, progress)
+        throw error
+      }
+      if (hadProgress) {
+        try {
+          fs.rmSync(previous, { recursive: true, force: true })
+        } catch (error) {
+          console.warn('[Build progress cleanup]', error.message)
+        }
+      }
+    } else if (
+      commit &&
+      job.resumeKey &&
+      fs.existsSync(progress) &&
+      !fs.lstatSync(progress).isSymbolicLink()
+    ) {
+      try {
+        fs.rmSync(progress, { recursive: true, force: true })
+      } catch (error) {
+        console.warn('[Build progress cleanup]', error.message)
+      }
+    }
+    return { success: true, resumeAvailable: nextIndex > 0, completedChapters: nextIndex }
+  } finally {
+    jobs.delete(jobId)
+    fs.rmSync(job.stage, { recursive: true, force: true })
+  }
+}

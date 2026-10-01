@@ -1,0 +1,18 @@
+{
+  "watch": ["server/src", "server/index.js"],
+  "ignore": [
+    "server/data/*",
+    "server/data/**/*",
+    "server/logs/*",
+    "data/*",
+    "data/**/*",
+    "out/*",
+    "dist/*",
+    "src/*",
+    "build/*",
+    "*.json",
+    "*.jsonl",
+    "*.tmp"
+  ],
+  "ext": "js,mjs,cjs"
+}

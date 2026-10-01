@@ -9,6 +9,8 @@
     "lint": "eslint --cache .",
     "start": "electron-vite preview",
     "dev": "electron-vite dev",
+    "dev:landing": "vite landing --host 127.0.0.1",
+    "build:landing": "vite build landing --base ./ --outDir ../dist/landing --emptyOutDir",
     "build": "electron-vite build && node scripts/check-preload.mjs && node scripts/check-renderer-size.mjs",
     "postinstall": "electron-builder install-app-deps",
     "build:unpack": "npm run build && electron-builder --dir",

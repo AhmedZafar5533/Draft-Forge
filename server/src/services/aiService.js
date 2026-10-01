@@ -9,7 +9,7 @@ const client = new OpenAI({
   maxRetries: 0
 })
 const model = process.env.AI_MODEL || 'deepseek-v4-flash'
-function options(messages, task, maxTokens) {
+function options(messages, task, maxTokens, timeoutMs) {
   const state = context.getStore()
   if (state?.signal.aborted) throw new Error('AI task cancelled')
   if (state && ++state.calls > 50) fail('AI task call limit exceeded', 429)
@@ -19,7 +19,9 @@ function options(messages, task, maxTokens) {
   state?.reserve(inputTokens + maxTokens)
   return {
     signal: state?.signal,
-    timeout: /topic/.test(task) ? 3500 : /critique|consistency|report/.test(task) ? 120000 : 60000,
+    timeout:
+      timeoutMs ||
+      (/topic/.test(task) ? 3500 : /critique|consistency|report/.test(task) ? 120000 : 60000),
     maxRetries: 0
   }
 }
@@ -28,7 +30,23 @@ function track(usage) {
   if (state && usage) state.tokens += usage.total_tokens || 0
 }
 
+function structuredThinking(extraOptions, task) {
+  const host = new URL(process.env.AI_BASE_URL || 'https://api.deepseek.com').hostname
+  if (
+    host !== 'api.deepseek.com' ||
+    !(extraOptions.response_format || /router|topic|memory|snapshot|consolidate/.test(task))
+  )
+    return {}
+  const mode = process.env.AI_STRUCTURED_THINKING || 'disabled'
+  if (!['enabled', 'disabled'].includes(mode)) fail('Invalid AI_STRUCTURED_THINKING setting', 503)
+  return { thinking: { type: mode } }
+}
+
 class AIService {
+  constructor(provider = client) {
+    this.client = provider
+  }
+
   async getChatCompletion(
     messages,
     task = 'completion',
@@ -37,6 +55,7 @@ class AIService {
     extraOptions = {}
   ) {
     if (!process.env.DEEPSEEK_API_KEY) fail('AI provider is not configured', 503)
+    const { timeoutMs, ...providerOptions } = extraOptions
     const maxTokens =
       extraOptions.max_tokens ||
       (/router/.test(task)
@@ -48,24 +67,58 @@ class AIService {
             : 8192)
     for (let attempt = 0; attempt < Math.min(retries, 3); attempt++) {
       try {
-        const result = await client.chat.completions.create(
+        const result = await this.client.chat.completions.create(
           {
             model: /router|topic|memory/.test(task) ? process.env.AI_SMALL_MODEL || model : model,
-            ...extraOptions,
+            ...structuredThinking(providerOptions, task),
+            ...providerOptions,
             max_tokens: maxTokens,
             messages
           },
-          options(messages, task, maxTokens)
+          options(messages, task, maxTokens, timeoutMs)
         )
         track(result.usage)
-        if (result.choices[0]?.finish_reason !== 'stop')
-          fail('AI response was incomplete; retry with a smaller input', 502)
+        const reason = result.choices[0]?.finish_reason
+        if (reason !== 'stop') {
+          const error = Object.assign(
+            new Error(
+              reason === 'length'
+                ? 'AI output reached its token limit; the chapter needs smaller extraction sections'
+                : `AI response did not complete (${reason || 'missing finish reason'})`
+            ),
+            {
+              status: 502,
+              code: reason === 'length' ? 'AI_OUTPUT_TRUNCATED' : 'AI_INCOMPLETE_RESPONSE',
+              finishReason: reason,
+              retryable: false
+            }
+          )
+          console.warn('[AI completion]', {
+            task,
+            finishReason: reason,
+            maxTokens,
+            completionTokens: result.usage?.completion_tokens
+          })
+          throw error
+        }
         const content = result.choices[0]?.message?.content
         if (!content) fail('AI returned an empty response', 502)
         return { content, usage: result.usage }
       } catch (error) {
+        if (
+          error.name === 'APIConnectionTimeoutError' ||
+          error.constructor?.name === 'APIConnectionTimeoutError'
+        )
+          throw Object.assign(
+            new Error(
+              'AI provider timed out while processing this section. Retry the build to resume completed chapters.'
+            ),
+            { status: 504, code: 'AI_PROVIDER_TIMEOUT', retryable: false }
+          )
         const retryable =
-          error.status === 429 || error.status >= 500 || error.name === 'APIConnectionError'
+          error.retryable !== false &&
+          error.name !== 'APIConnectionTimeoutError' &&
+          (error.status === 429 || error.status >= 500 || error.name === 'APIConnectionError')
         if (context.getStore()?.signal.aborted || !retryable || attempt + 1 >= Math.min(retries, 3))
           throw error
         await delay(wait * 2 ** attempt, undefined, { signal: context.getStore()?.signal })
@@ -74,7 +127,7 @@ class AIService {
   }
   async getChatStream(messages, task = 'chat') {
     if (!process.env.DEEPSEEK_API_KEY) fail('AI provider is not configured', 503)
-    return client.chat.completions.create(
+    return this.client.chat.completions.create(
       { model, max_tokens: 8192, messages, stream: true, stream_options: { include_usage: true } },
       options(messages, task, 8192)
     )
@@ -84,3 +137,5 @@ class AIService {
   }
 }
 module.exports = new AIService()
+
+module.exports.AIService = AIService

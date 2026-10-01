@@ -187,6 +187,11 @@ function initSchema(db) {
     /* Optional operation; failure leaves the current state unchanged. */
   }
   try {
+    db.run('ALTER TABLE chapter_summaries ADD COLUMN chapter_id TEXT')
+  } catch {
+    /* Existing databases already include this column. */
+  }
+  try {
     db.run('ALTER TABLE chapter_summaries ADD COLUMN source_hash TEXT')
   } catch {
     /* Optional operation; failure leaves the current state unchanged. */
@@ -237,6 +242,46 @@ function saveDbSync(projectId, db) {
     console.error('[StoryBrain] saveDbSync error:', err)
     throw err
   }
+}
+
+function resolveOrEnsureEntity(
+  db,
+  canonicalId,
+  type = 'characters',
+  now = new Date().toISOString()
+) {
+  if (!canonicalId || typeof canonicalId !== 'string') return null
+  const target = canonicalId.trim()
+  if (!target) return null
+
+  // 1. Direct ID match
+  const idStmt = db.prepare('SELECT id FROM entities WHERE id = ?;')
+  idStmt.bind([target])
+  if (idStmt.step()) {
+    const id = idStmt.getAsObject().id
+    idStmt.free()
+    return id
+  }
+  idStmt.free()
+
+  // 2. Case-insensitive name match
+  const nameStmt = db.prepare('SELECT id FROM entities WHERE LOWER(name) = LOWER(?);')
+  nameStmt.bind([target])
+  if (nameStmt.step()) {
+    const id = nameStmt.getAsObject().id
+    nameStmt.free()
+    return id
+  }
+  nameStmt.free()
+
+  // 3. Auto-insert stub entity if missing so foreign key constraint is satisfied
+  db.run(
+    `INSERT OR IGNORE INTO entities
+     (id, name, type, role, importance, current_status, created_at, updated_at)
+     VALUES (?, ?, ?, 'supporting', 'supporting', 'alive', ?, ?)`,
+    [target, target, type, now, now]
+  )
+  return target
 }
 
 // ── Seed from existing master_file.json (Auto-Migration) ──────────────────────
@@ -396,10 +441,18 @@ function seedFromMasterFile(projectId, db) {
     // 3. Aliases
     for (const [alias, data] of Object.entries(entityLedger)) {
       if (data && data.canonical) {
-        db.run(
-          `INSERT OR REPLACE INTO entity_aliases (alias, entity_id, confidence, created_at) VALUES (?, ?, 1.0, ?)`,
-          [alias, data.canonical, now]
+        const validEntityId = resolveOrEnsureEntity(
+          db,
+          data.canonical,
+          data.type || 'characters',
+          now
         )
+        if (validEntityId) {
+          db.run(
+            `INSERT OR REPLACE INTO entity_aliases (alias, entity_id, confidence, created_at) VALUES (?, ?, 1.0, ?)`,
+            [alias, validEntityId, now]
+          )
+        }
       }
     }
 
@@ -611,12 +664,14 @@ export function getSummariesFromDb(db) {
       word_count: c.word_count || 0,
       consolidated_into: c.consolidated_into,
       source_hash: c.source_hash || '',
+      chapter_id: c.chapter_id || '',
       updated_at: c.updated_at || ''
     })
   }
   chStmt.free()
 
-  const recent_chapters = all_chapters.slice(-5)
+  const lastCovered = Math.max(0, ...consolidated_arcs.map((arc) => arc.end_chapter))
+  const recent_chapters = all_chapters.filter((chapter) => chapter.chapter_index + 1 > lastCovered)
 
   return {
     consolidated_arcs,
@@ -643,8 +698,8 @@ export function saveSummariesToDb(db, summariesData, _projectId) {
 
       db.run(
         `INSERT OR REPLACE INTO chapter_summaries
-         (chapter_index, chapter_name, title, summary, key_events, word_count, consolidated_into, updated_at, source_hash)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+         (chapter_index, chapter_name, title, summary, key_events, word_count, consolidated_into, updated_at, source_hash, chapter_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           idx,
           name,
@@ -654,7 +709,8 @@ export function saveSummariesToDb(db, summariesData, _projectId) {
           wordCount,
           consolidatedInto,
           now,
-          ch.source_hash || ''
+          ch.source_hash || '',
+          ch.chapter_id || ''
         ]
       )
     })
@@ -1102,10 +1158,18 @@ export async function commitState(
     if (entityLedger && typeof entityLedger === 'object') {
       for (const [alias, data] of Object.entries(entityLedger)) {
         if (data && data.canonical) {
-          db.run(
-            `INSERT OR REPLACE INTO entity_aliases (alias, entity_id, confidence, created_at) VALUES (?, ?, 1.0, ?)`,
-            [alias, data.canonical, now]
+          const validEntityId = resolveOrEnsureEntity(
+            db,
+            data.canonical,
+            data.type || 'characters',
+            now
           )
+          if (validEntityId) {
+            db.run(
+              `INSERT OR REPLACE INTO entity_aliases (alias, entity_id, confidence, created_at) VALUES (?, ?, 1.0, ?)`,
+              [alias, validEntityId, now]
+            )
+          }
         }
       }
     }
@@ -1117,6 +1181,9 @@ export async function commitState(
       const chName = chapterInfo.chapterName || `Chapter ${chIdx + 1}`
 
       for (const [name, c] of Object.entries(masterFile.characters)) {
+        const validEntityId = resolveOrEnsureEntity(db, name, 'characters', now)
+        if (!validEntityId) continue
+
         const inventory = c.inventory ?? c.inventory_and_weapons ?? []
         const invStr = JSON.stringify(
           Array.isArray(inventory) ? inventory : inventory ? [inventory] : []
@@ -1130,7 +1197,7 @@ export async function commitState(
 
         // Delete previous delta for same entity & chapter to keep deltas idempotent
         db.run('DELETE FROM entity_state_deltas WHERE entity_id = ? AND chapter_index = ?;', [
-          name,
+          validEntityId,
           chIdx
         ])
 
@@ -1139,7 +1206,7 @@ export async function commitState(
            (entity_id, chapter_index, chapter_name, scene_index, status, location, active_injuries, inventory, motivation, delta_summary, timestamp, details_json)
            VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
-            name,
+            validEntityId,
             chIdx,
             chName,
             c.status || 'alive',

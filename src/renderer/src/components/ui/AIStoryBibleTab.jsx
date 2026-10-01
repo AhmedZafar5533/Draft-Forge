@@ -976,18 +976,15 @@ const SummariesTab = ({ projectPath }) => {
       [field]: value
     }
     const chIdx = updatedChs[idx].chapter_index
-    const updatedRecent = (summaries.recent_chapters || []).map((r) =>
-      r.chapter_index === chIdx
-        ? {
-            ...r,
-            [field]: value
-          }
-        : r
-    )
+    const arcs = summaries.consolidated_arcs.filter((arc) => arc.end_chapter <= chIdx)
+    const covered = Math.max(0, ...arcs.map((arc) => arc.end_chapter))
     setSummaries({
       ...summaries,
       all_chapters: updatedChs,
-      recent_chapters: updatedRecent
+      consolidated_arcs: arcs,
+      recent_chapters: updatedChs.filter(
+        (chapter) => !chapter.stale && chapter.chapter_index + 1 > covered
+      )
     })
     setIsDirty(true)
   }
@@ -1028,7 +1025,10 @@ const SummariesTab = ({ projectPath }) => {
       } else {
         useStore
           .getState()
-          .addNotification('error', 'Consolidation requires at least 5 unconsolidated chapters.')
+          .addNotification(
+            'error',
+            'Consolidation requires eight current chapters, leaving three recent chapters.'
+          )
       }
     } catch (err) {
       console.error('[SummariesTab] Consolidation error:', err)
@@ -1106,16 +1106,20 @@ const SummariesTab = ({ projectPath }) => {
 
           <button
             onClick={handleConsolidate}
-            disabled={isConsolidating || unconsolidatedCount < 5}
+            disabled={
+              isConsolidating ||
+              unconsolidatedCount < 8 ||
+              summaries.all_chapters.some((chapter) => chapter.stale)
+            }
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200/50 dark:border-indigo-800/40 bg-indigo-50/60 dark:bg-indigo-950/30 hover:bg-indigo-100/70 dark:hover:bg-indigo-900/40 text-xs font-medium text-indigo-600 dark:text-indigo-400 transition-colors disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
             title={
-              unconsolidatedCount < 5
-                ? `Need at least 5 unconsolidated chapters (currently ${unconsolidatedCount})`
-                : 'Synthesize oldest 5 chapters into a macro-arc'
+              unconsolidatedCount < 8
+                ? `Need at least 8 unconsolidated chapters (currently ${unconsolidatedCount})`
+                : 'Combine the oldest five chapters while keeping at least three recent chapters'
             }
           >
             <Sparkles size={13} className={isConsolidating ? 'animate-spin' : ''} />
-            {isConsolidating ? 'Consolidating...' : `Consolidate Arcs (${unconsolidatedCount}/5)`}
+            {isConsolidating ? 'Consolidating...' : `Consolidate Arcs (${unconsolidatedCount}/8)`}
           </button>
 
           {isDirty && (
@@ -1223,6 +1227,9 @@ const SummariesTab = ({ projectPath }) => {
                   <div className="flex items-center gap-2 flex-1">
                     <span className="px-2 py-0.5 rounded-md font-mono text-[10.5px] font-bold bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300">
                       {ch.chapter_name || `Chapter ${ch.chapter_index + 1}`}
+                      {ch.stale && (
+                        <span className="ml-2 text-amber-600">Outdated — rebuild context</span>
+                      )}
                     </span>
                     <input
                       type="text"
@@ -1244,7 +1251,7 @@ const SummariesTab = ({ projectPath }) => {
                   onChange={(e) => updateChapter(idx, 'summary', e.target.value)}
                   rows={2}
                   className="w-full text-xs leading-relaxed text-[var(--color-notion-text)] bg-transparent resize-y rounded-md p-2 border border-transparent hover:border-[var(--color-notion-border)] focus:border-indigo-500 outline-none"
-                  placeholder="2-4 sentence summary of what occurs in this chapter..."
+                  placeholder="100–200-word summary of events, choices and emotional changes..."
                 />
 
                 {Array.isArray(ch.key_events) && ch.key_events.length > 0 && (

@@ -4,7 +4,8 @@
   "main": "index.js",
   "scripts": {
     "test": "node --test --test-isolation=none --test-reporter=tap test/*.test.cjs",
-    "start": "node index.js"
+    "start": "node index.js",
+    "dev": "nodemon index.js"
   },
   "keywords": [],
   "author": "",

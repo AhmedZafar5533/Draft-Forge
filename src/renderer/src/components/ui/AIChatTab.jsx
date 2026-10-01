@@ -1,3 +1,5 @@
+import { useProjectStore } from '../../store/projectStore'
+import { memoryPreferences } from '../../utils/storyContext'
 import PropTypes from 'prop-types'
 import { aiRequest } from '../../utils/aiRequest'
 import { flushPendingSaves } from '../../utils/pendingSaves'
@@ -18,7 +20,6 @@ import {
   X,
   PenLine,
   Pin,
-  Brain,
   PanelRight,
   ArrowUp,
   ScanSearch
@@ -271,16 +272,25 @@ ChapterResultView.propTypes = {
 /* ─── Consistency Check Progress Component ──────────────────────── */
 const ConsistencyCheckProgress = ({ msg }) => {
   const [expandedChapterId, setExpandedChapterId] = useState(null)
+  const [clock, setClock] = useState(Date.now)
+  const running = msg.chapters?.some((chapter) => chapter.status === 'processing')
+  useEffect(() => {
+    if (!running) return
+    const timer = setInterval(() => setClock(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [running])
   return (
     <div className="w-full my-2 msg-enter">
       <div className="flex items-center gap-2 mb-3">
         <ScanSearch size={13} className="text-indigo-500" strokeWidth={2} />
         <span className="text-[12px] font-semibold text-[var(--text)] tracking-tight">
-          Consistency check
+          {msg.contextBuild ? 'Building story context' : 'Consistency check'}
         </span>
         <span className="text-[var(--muted)]/60">·</span>
         <span className="text-[11px] text-[var(--muted)]">
-          {msg.chapters?.length || 0} {msg.chapters?.length === 1 ? 'chapter' : 'chapters'}
+          {(msg.resumeOffset || 0) +
+            (msg.chapters || []).filter((chapter) => chapter.status === 'done').length}
+          /{msg.totalChapters || msg.chapters?.length || 0} complete
         </span>
       </div>
 
@@ -314,7 +324,13 @@ const ConsistencyCheckProgress = ({ msg }) => {
                     <span
                       className={`text-[10.5px] font-mono tracking-tight ${isError ? 'text-rose-500' : isProcessing ? 'text-indigo-500' : 'text-[var(--muted)]/70'}`}
                     >
-                      {isDone ? 'done' : isError ? 'error' : isProcessing ? 'running…' : 'queued'}
+                      {isDone
+                        ? 'done'
+                        : isError
+                          ? 'error'
+                          : isProcessing
+                            ? `running ${Math.max(0, Math.floor((clock - (ch.startedAt || clock)) / 1000))}s`
+                            : 'queued'}
                     </span>
                   </div>
 
@@ -509,6 +525,8 @@ MessageNavRail.propTypes = {
 /* ─── Main Component ─────────────────────────────────────────────── */
 const AIChatTab = ({ isSidebarMode = false }) => {
   const items = useStore((s) => s.items)
+  const projectPath = useProjectStore((state) => state.currentProject?.path)
+  const [storyContextStatus, setStoryContextStatus] = useState(null)
   const openAISidebar = useStore((s) => s.openAISidebar)
   const closeTab = useStore((s) => s.closeTab)
   useStore((s) => s.isBinderOpen)
@@ -527,7 +545,7 @@ const AIChatTab = ({ isSidebarMode = false }) => {
     contradictionWarnings,
     dismissContradictionWarning,
     setPinnedContext,
-    toggleMemory
+    setContextPreference
   } = useAIStore()
   const [showFilePicker, setShowFilePicker] = useState(false)
   const [attachedFileId, setAttachedFileId] = useState(null)
@@ -568,13 +586,11 @@ const AIChatTab = ({ isSidebarMode = false }) => {
   )
   const isWelcome = activeSession?.messages.length === 0
   const messages = activeSession.messages
-  const isMemoryEnabled = activeSession?.isMemoryEnabled !== false
-  const handleToggleMemory = () => {
+  const contextPreferences = memoryPreferences(activeSession)
+  const changeContextPreference = (key, enabled) => {
     let targetId = activeChatId
-    if (targetId === 'new' || !chatSessions[targetId]) {
-      targetId = initNewChatSession()
-    }
-    toggleMemory(targetId)
+    if (targetId === 'new' || !chatSessions[targetId]) targetId = initNewChatSession()
+    setContextPreference(targetId, key, enabled)
   }
 
   // Group messages into turns — one tick per user-prompt + reply exchange
@@ -778,6 +794,29 @@ const AIChatTab = ({ isSidebarMode = false }) => {
     s.title.toLowerCase().includes(searchQuery.toLowerCase())
   )
   const projectFiles = useMemo(() => getOrderedManuscriptFiles(items), [items])
+  useEffect(() => {
+    if (!projectPath || !window.api?.consistency) return
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      try {
+        const data = await window.api.consistency.readSummaries(projectPath)
+        if (!cancelled) setStoryContextStatus({ path: projectPath, ...data.coverage })
+      } catch {
+        if (!cancelled)
+          setStoryContextStatus({
+            path: projectPath,
+            total: projectFiles.length,
+            ready: 0,
+            complete: false,
+            unavailable: true
+          })
+      }
+    }, 1200)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [projectPath, items, projectFiles.length, isAnalyzing])
   const handleConsistencyCheckerClick = useCallback(() => {
     setAnalysisKind('consistency')
     if (activeSession && activeSession.messages.length > 0) {
@@ -787,220 +826,255 @@ const AIChatTab = ({ isSidebarMode = false }) => {
     }
   }, [activeSession])
   const analysisControllerRef = useRef(null)
-  useEffect(() => () => analysisControllerRef.current?.abort(), [])
-  import.meta.env.VITE_API_URL || 'http://localhost:3001/api'
-  const startConsistencyCheck = useCallback(async () => {
-    let chatIdToUse = activeChatId
-    if (activeChatId === 'new') {
-      chatIdToUse = initNewChatSession()
-    }
-    if (analysisControllerRef.current) return
-    const controller = new AbortController()
-    analysisControllerRef.current = controller
-    setIsAnalyzing(true)
-    const currentSession = useAIStore.getState().chatSessions[chatIdToUse]
-    const projectId = currentSession?.project_id || ''
-    const selectedFiles = projectFiles.filter((f) => selectedChapterIds.has(f.id))
-    if (!selectedFiles.length || !projectId) {
-      analysisControllerRef.current = null
-      setIsAnalyzing(false)
-      return
-    }
-    const messageId = Date.now()
-    const initialCheckMessage = {
-      id: messageId,
-      role: 'assistant',
-      type: 'consistency_check',
-      chapters: selectedFiles.map((f) => ({
-        id: f.id,
-        name: f.name,
-        status: 'pending',
-        result: ''
-      })),
-      timestamp: Date.now()
-    }
-    addChatMessage(initialCheckMessage, chatIdToUse)
-    setShowChapterSelector(false)
-    setSelectedChapterIds(new Set())
-    const runSequentialExtraction = async () => {
-      let currentChapters = [...initialCheckMessage.chapters]
-      let hasError = false
-      let finalReport = null
-      let job = null
-      try {
-        await flushPendingSaves()
-        job = await window.api.consistency.beginAnalysis(
-          projectId,
-          projectFiles.findIndex((file) => file.id === selectedFiles[0].id)
-        )
-        currentChapters = projectFiles.slice(job.startIndex).map((file) => ({
-          id: file.id,
-          name: file.name,
-          status: 'pending',
-          result: ''
-        }))
-        useAIStore.getState().updateChatMessageCustom(
-          messageId,
-          {
-            chapters: currentChapters
-          },
-          chatIdToUse
-        )
-        for (let i = 0; i < currentChapters.length; i++) {
-          const ch = currentChapters[i]
-          currentChapters = currentChapters.map((c, idx) =>
-            idx === i
-              ? {
-                  ...c,
-                  status: 'processing'
-                }
-              : c
-          )
-          useAIStore.getState().updateChatMessageCustom(
-            messageId,
-            {
-              chapters: currentChapters
-            },
-            chatIdToUse
-          )
-          let resultText = ''
-          let isSuccess = false
-          try {
-            if (!window.api?.consistency) {
-              throw new Error(
-                'Local consistency storage API is not loaded. Please restart the desktop application to load the updated native modules.'
-              )
-            }
-            const fileData = await window.api.file.read(ch.id)
-            const plainText = extractPlainText(fileData.content)
-            if (controller.signal.aborted) throw new Error('Analysis stopped')
-            if (!fileData.success) throw new Error(fileData.error || 'Could not read chapter')
-            const localState = await window.api.consistency.readState(job.path)
-            const localSummaries = window.api.consistency.readSummaries
-              ? await window.api.consistency.readSummaries(job.path)
-              : null
-            const token = useStore.getState().token
-            const headers = {
-              'Content-Type': 'application/json',
-              'X-Client-Secret': import.meta.env.VITE_APP_SECRET || ''
-            }
-            if (token) {
-              headers['Authorization'] = `Bearer ${token}`
-            }
-            const response = await aiRequest('/consistency/extract', {
-              token,
-              signal: controller.signal,
-              method: 'POST',
-              headers,
-              body: JSON.stringify({
-                chapterIndex: projectFiles.findIndex((file) => file.id === ch.id),
-                chapterName: ch.name,
-                chapterContent: plainText,
-                isFirst: projectFiles.findIndex((file) => file.id === ch.id) === 0,
-                isLast: i === currentChapters.length - 1,
-                masterFile: localState.masterFile,
-                entityLedger: localState.entityLedger,
-                contradictionsLog: localState.contradictionsLog,
-                chapterSummaries: localSummaries
-              })
-            })
-            if (response.ok) {
-              const data = await response.json()
-              resultText = data.result
-              await window.api.consistency.writeState(job.path, {
-                masterFile: data.masterFile,
-                entityLedger: data.entityLedger,
-                contradictionsLog: data.contradictionsLog,
-                chapterInfo: {
-                  chapterIndex: projectFiles.findIndex((file) => file.id === ch.id),
-                  chapterName: ch.name,
-                  chapterId: ch.id
-                }
-              })
-              if (data.chapterSummaries && window.api.consistency.writeSummaries) {
-                await window.api.consistency.writeSummaries(job.path, data.chapterSummaries)
-              }
-              const filename = `ch_${String(projectFiles.findIndex((file) => file.id === ch.id) + 1).padStart(2, '0')}_extraction.json`
-              await window.api.consistency.writeExtraction(job.path, filename, resultText)
-              if (data.report) {
-                finalReport = data.report
-                await window.api.consistency.writeReport(job.path, finalReport)
-              }
-              isSuccess = true
-            } else if (response.status === 401) {
-              if (window.api?.auth?.logout) {
-                window.api.auth.logout()
-              }
-              resultText = 'Authentication failed. Please sign in to use the Consistency Checker.'
-              hasError = true
-            } else {
-              resultText = 'Failed to extract consistency data: Server returned error status.'
-              hasError = true
-            }
-          } catch (err) {
-            console.error('[Consistency] Error extracting ' + ch.name, err)
-            resultText = 'Failed to extract consistency data: ' + err.message
-            hasError = true
-          }
-          currentChapters = currentChapters.map((c, idx) =>
-            idx === i
-              ? {
-                  ...c,
-                  status: isSuccess ? 'done' : 'error',
-                  result: resultText
-                }
-              : c
-          )
-          useAIStore.getState().updateChatMessageCustom(
-            messageId,
-            {
-              chapters: currentChapters
-            },
-            chatIdToUse
-          )
-          if (!isSuccess) break
-        }
-        const wasCancelled = controller.signal.aborted
-        await window.api.consistency.finishAnalysis(job.id, !hasError && !wasCancelled)
-        job = null
-        const finalSummary = wasCancelled
-          ? 'Consistency Check stopped. The previous analysis has been preserved.'
-          : hasError
-            ? `Consistency Check finished with some errors for chapters: ${selectedFiles.map((f) => f.name).join(', ')}. Expand the red steps above to view the errors.`
-            : `Consistency Check finished successfully for ${currentChapters.length} chapters, including dependent chapters after the selection. Expand each step to review the results.`
-        addChatMessage(
-          {
-            id: Date.now(),
-            role: 'system',
-            content: finalSummary,
-            timestamp: Date.now()
-          },
-          chatIdToUse
-        )
-        if (finalReport && !hasError && !wasCancelled) {
-          addChatMessage(
-            {
-              id: Date.now() + 10,
-              role: 'assistant',
-              content: finalReport,
-              type: 'analysis_report',
-              timestamp: Date.now() + 10
-            },
-            chatIdToUse
-          )
-        }
-      } catch (error) {
-        useStore.getState().addNotification('error', error.message)
-      } finally {
-        if (job) await window.api.consistency.finishAnalysis(job.id, false).catch(() => {})
+  useEffect(() => () => analysisControllerRef.current?.abort(), [projectPath])
+  const startConsistencyCheck = useCallback(
+    async (options = {}) => {
+      const buildContext = options.buildContext === true
+      let chatIdToUse = activeChatId
+      if (activeChatId === 'new' || chatSessions[activeChatId]?.project_id !== projectPath) {
+        chatIdToUse = initNewChatSession()
+      }
+      if (analysisControllerRef.current) return
+      const controller = new AbortController()
+      analysisControllerRef.current = controller
+      setIsAnalyzing(true)
+      const currentSession = useAIStore.getState().chatSessions[chatIdToUse]
+      const projectId = currentSession?.project_id || ''
+      const selectedFiles = buildContext
+        ? projectFiles
+        : projectFiles.filter((f) => selectedChapterIds.has(f.id))
+      if (!selectedFiles.length || !projectId) {
         analysisControllerRef.current = null
         setIsAnalyzing(false)
+        return
       }
-    }
-    runSequentialExtraction().catch((error) =>
-      useStore.getState().addNotification('error', error.message)
-    )
-  }, [activeChatId, projectFiles, selectedChapterIds, initNewChatSession, addChatMessage])
+      const messageId = Date.now()
+      const initialCheckMessage = {
+        id: messageId,
+        role: 'assistant',
+        type: 'consistency_check',
+        contextBuild: buildContext,
+        chapters: selectedFiles.map((f) => ({
+          id: f.id,
+          name: f.name,
+          status: 'pending',
+          result: ''
+        })),
+        timestamp: Date.now()
+      }
+      addChatMessage(initialCheckMessage, chatIdToUse)
+      setShowChapterSelector(false)
+      setSelectedChapterIds(new Set())
+      const runSequentialExtraction = async () => {
+        let currentChapters = [...initialCheckMessage.chapters]
+        let hasError = false
+        let finalReport = null
+        let job = null
+        try {
+          await flushPendingSaves()
+          job = await window.api.consistency.beginAnalysis(
+            projectId,
+            projectFiles.findIndex((file) => file.id === selectedFiles[0].id),
+            { resume: buildContext }
+          )
+          currentChapters = projectFiles.slice(job.startIndex).map((file) => ({
+            id: file.id,
+            name: file.name,
+            status: 'pending',
+            result: ''
+          }))
+          useAIStore.getState().updateChatMessageCustom(
+            messageId,
+            {
+              chapters: currentChapters,
+              resumeOffset: job.resumed ? job.startIndex : 0,
+              totalChapters: buildContext ? projectFiles.length : currentChapters.length
+            },
+            chatIdToUse
+          )
+          for (let i = 0; i < currentChapters.length; i++) {
+            const ch = currentChapters[i]
+            currentChapters = currentChapters.map((c, idx) =>
+              idx === i
+                ? {
+                    ...c,
+                    status: 'processing',
+                    startedAt: Date.now()
+                  }
+                : c
+            )
+            useAIStore.getState().updateChatMessageCustom(
+              messageId,
+              {
+                chapters: currentChapters
+              },
+              chatIdToUse
+            )
+            let resultText = ''
+            let isSuccess = false
+            try {
+              if (!window.api?.consistency) {
+                throw new Error(
+                  'Local consistency storage API is not loaded. Please restart the desktop application to load the updated native modules.'
+                )
+              }
+              const fileData = await window.api.file.read(ch.id)
+              const plainText = extractPlainText(fileData.content)
+              if (controller.signal.aborted) throw new Error('Analysis stopped')
+              if (!fileData.success) throw new Error(fileData.error || 'Could not read chapter')
+              const localState = await window.api.consistency.readState(job.path)
+              const localSummaries = window.api.consistency.readSummaries
+                ? await window.api.consistency.readSummaries(job.path)
+                : null
+              const token = useStore.getState().token
+              const headers = {
+                'Content-Type': 'application/json',
+                'X-Client-Secret': import.meta.env.VITE_APP_SECRET || ''
+              }
+              if (token) {
+                headers['Authorization'] = `Bearer ${token}`
+              }
+              const response = await aiRequest('/consistency/extract', {
+                token,
+                signal: controller.signal,
+                method: 'POST',
+                headers,
+                body: JSON.stringify({
+                  chapterIndex: projectFiles.findIndex((file) => file.id === ch.id),
+                  chapterName: ch.name,
+                  chapterId: ch.id,
+                  chapterSourceHash: fileData.sourceHash,
+                  buildContext,
+                  chapterContent: plainText,
+                  isFirst: projectFiles.findIndex((file) => file.id === ch.id) === 0,
+                  isLast: i === currentChapters.length - 1,
+                  masterFile: localState.masterFile,
+                  entityLedger: localState.entityLedger,
+                  contradictionsLog: localState.contradictionsLog,
+                  chapterSummaries: localSummaries
+                })
+              })
+              if (response.ok) {
+                const data = await response.json()
+                resultText = data.result
+                await window.api.consistency.writeState(job.path, {
+                  masterFile: data.masterFile,
+                  entityLedger: data.entityLedger,
+                  contradictionsLog: data.contradictionsLog,
+                  chapterInfo: {
+                    chapterIndex: projectFiles.findIndex((file) => file.id === ch.id),
+                    chapterName: ch.name,
+                    chapterId: ch.id
+                  }
+                })
+                if (data.chapterSummaries && window.api.consistency.writeSummaries) {
+                  await window.api.consistency.writeSummaries(job.path, data.chapterSummaries)
+                }
+                const filename = `ch_${String(projectFiles.findIndex((file) => file.id === ch.id) + 1).padStart(2, '0')}_extraction.json`
+                await window.api.consistency.writeExtraction(job.path, filename, resultText)
+                if (data.report) {
+                  finalReport = data.report
+                  await window.api.consistency.writeReport(job.path, finalReport)
+                }
+                isSuccess = true
+              } else if (response.status === 401) {
+                if (window.api?.auth?.logout) {
+                  window.api.auth.logout()
+                }
+                resultText = 'Authentication failed. Please sign in to use the Consistency Checker.'
+                hasError = true
+              } else {
+                const failure = await response.json().catch(() => ({}))
+                resultText = `Failed to extract consistency data: ${failure.error || `Server returned ${response.status}`}`
+                hasError = true
+              }
+            } catch (err) {
+              console.error('[Consistency] Error extracting ' + ch.name, err)
+              resultText = 'Failed to extract consistency data: ' + err.message
+              hasError = true
+            }
+            currentChapters = currentChapters.map((c, idx) =>
+              idx === i
+                ? {
+                    ...c,
+                    status: isSuccess ? 'done' : 'error',
+                    result: resultText
+                  }
+                : c
+            )
+            useAIStore.getState().updateChatMessageCustom(
+              messageId,
+              {
+                chapters: currentChapters
+              },
+              chatIdToUse
+            )
+            if (!isSuccess) break
+          }
+          const wasCancelled = controller.signal.aborted
+          const finished = await window.api.consistency.finishAnalysis(
+            job.id,
+            !hasError && !wasCancelled,
+            { keepProgress: buildContext }
+          )
+          job = null
+          const finalSummary = wasCancelled
+            ? `${buildContext ? 'Story context build' : 'Consistency check'} stopped. The previous analysis has been preserved.`
+            : hasError
+              ? `Consistency Check finished with some errors for chapters: ${selectedFiles.map((f) => f.name).join(', ')}. Expand the red steps above to view the errors.`
+              : buildContext
+                ? `Story context built for ${projectFiles.length} chapters. Extracted facts and summaries are available; approved canon has not been changed.`
+                : `Consistency Check finished successfully for ${currentChapters.length} chapters, including dependent chapters after the selection. Expand each step to review the results.`
+          addChatMessage(
+            {
+              id: Date.now(),
+              role: 'system',
+              content:
+                finalSummary +
+                (finished.resumeAvailable
+                  ? ` ${finished.completedChapters} completed chapters were saved privately. Build story context again to resume.`
+                  : ''),
+              timestamp: Date.now()
+            },
+            chatIdToUse
+          )
+          if (finalReport && !hasError && !wasCancelled) {
+            addChatMessage(
+              {
+                id: Date.now() + 10,
+                role: 'assistant',
+                content: finalReport,
+                type: 'analysis_report',
+                timestamp: Date.now() + 10
+              },
+              chatIdToUse
+            )
+          }
+        } catch (error) {
+          useStore.getState().addNotification('error', error.message)
+        } finally {
+          if (job)
+            await window.api.consistency
+              .finishAnalysis(job.id, false, { keepProgress: buildContext })
+              .catch(() => {})
+          analysisControllerRef.current = null
+          setIsAnalyzing(false)
+        }
+      }
+      runSequentialExtraction().catch((error) =>
+        useStore.getState().addNotification('error', error.message)
+      )
+    },
+    [
+      activeChatId,
+      projectFiles,
+      selectedChapterIds,
+      initNewChatSession,
+      addChatMessage,
+      projectPath,
+      chatSessions
+    ]
+  )
   const startCritique = useCallback(async () => {
     if (analysisControllerRef.current) return
     const controller = new AbortController()
@@ -1362,6 +1436,35 @@ const AIChatTab = ({ isSidebarMode = false }) => {
                   </div>
                 )}
 
+                {projectFiles.length > 0 && (
+                  <div
+                    className="flex items-center justify-between gap-3 px-2 pb-2 text-xs text-[var(--muted)]"
+                    role="status"
+                  >
+                    <span>
+                      {isAnalyzing
+                        ? 'Analyzing chapters — progress appears above. You can stop the analysis.'
+                        : storyContextStatus?.path !== projectPath
+                          ? 'Checking story context…'
+                          : storyContextStatus.complete
+                            ? `Story context ready for ${storyContextStatus.ready} chapters`
+                            : storyContextStatus.unavailable
+                              ? 'Story context could not be checked. The AI may have limited context.'
+                              : `Partial story context: ${storyContextStatus.ready || 0}/${storyContextStatus.total || projectFiles.length} chapters current${storyContextStatus.stale ? '. Edited chapters and dependent context need rebuilding.' : '.'}`}
+                    </span>
+                    <button
+                      type="button"
+                      className="shrink-0 rounded-md border border-[var(--border)] px-2 py-1 hover:bg-[var(--surface-3)] disabled:opacity-50"
+                      disabled={isAnalyzing || isGenerating}
+                      onClick={() => startConsistencyCheck({ buildContext: true })}
+                    >
+                      {storyContextStatus?.path === projectPath && storyContextStatus.ready > 0
+                        ? 'Rebuild story context'
+                        : 'Build story context'}
+                    </button>
+                  </div>
+                )}
+
                 <textarea
                   ref={textareaRef}
                   rows={1}
@@ -1377,8 +1480,8 @@ const AIChatTab = ({ isSidebarMode = false }) => {
                   }}
                 />
 
-                <div className="flex items-center justify-between px-3 py-2.5 border-t border-[var(--border)]/60 bg-[var(--surface-2)]/50">
-                  <div className="flex items-center gap-1">
+                <div className="flex items-center justify-between gap-2 px-3 py-2.5 border-t border-[var(--border)]/60 bg-[var(--surface-2)]/50">
+                  <div className="flex flex-wrap min-w-0 flex-1 items-center gap-x-2 gap-y-1">
                     <Tooltip title="Attach file" position="top">
                       <button
                         onClick={() => setShowFilePicker(true)}
@@ -1409,33 +1512,31 @@ const AIChatTab = ({ isSidebarMode = false }) => {
 
                     <div className="w-px h-4 bg-[var(--border)] mx-1" />
 
-                    <Tooltip
-                      title={
-                        isMemoryEnabled
-                          ? 'Story Brain Memory: Enabled'
-                          : 'Story Brain Memory: Disabled'
-                      }
-                      description={
-                        isMemoryEnabled
-                          ? 'Injects manuscript continuity, active plot arcs, and character profiles from master_file.json into chat'
-                          : 'Chat operates without master file manuscript context'
-                      }
-                      position="top"
-                    >
-                      <button
-                        onClick={handleToggleMemory}
-                        className={`relative p-2 rounded-xl transition-all duration-150 cursor-pointer flex items-center justify-center ${isMemoryEnabled ? 'text-[var(--accent)] bg-[var(--accent)]/10 shadow-xs' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-3)] opacity-60'}`}
+                    {[
+                      [
+                        'useStoryFacts',
+                        'Use story facts',
+                        'Include approved canon and current extracted story facts. Earlier chat messages remain in the conversation.'
+                      ],
+                      [
+                        'useNarrativeSummaries',
+                        'Use narrative summaries',
+                        'Include arc and recent chapter summaries, with relevant older summaries and excerpts.'
+                      ]
+                    ].map(([key, label, description]) => (
+                      <label
+                        key={key}
+                        className="text-[11px] flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                        title={description}
                       >
-                        <Brain
-                          size={15}
-                          className={`transition-transform duration-200 ${isMemoryEnabled ? 'scale-105' : ''}`}
-                          strokeWidth={2}
+                        <input
+                          type="checkbox"
+                          checked={contextPreferences[key]}
+                          onChange={(event) => changeContextPreference(key, event.target.checked)}
                         />
-                        {isMemoryEnabled && (
-                          <span className="absolute top-1 right-1 w-1.5 h-1.5 bg-[var(--accent)] rounded-full animate-pulse" />
-                        )}
-                      </button>
-                    </Tooltip>
+                        {label}
+                      </label>
+                    ))}
 
                     <div className="w-px h-4 bg-[var(--border)] mx-1" />
 
@@ -1449,7 +1550,10 @@ const AIChatTab = ({ isSidebarMode = false }) => {
                         onChange={(event) =>
                           useAIStore
                             .getState()
-                            .setAttachActiveDocument(activeChatId, event.target.checked)
+                            .setAttachActiveDocument(
+                              activeChatId === 'new' ? initNewChatSession() : activeChatId,
+                              event.target.checked
+                            )
                         }
                       />
                       Include draft

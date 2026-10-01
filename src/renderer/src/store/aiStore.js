@@ -1,3 +1,5 @@
+import { flushPendingSaves } from '../utils/pendingSaves'
+import { memoryPreferences, scopeSummaries, retrieveChapterPassages } from '../utils/storyContext'
 import { create } from 'zustand'
 import useStore from './store'
 import { useProjectStore } from './projectStore'
@@ -293,7 +295,6 @@ export const useAIStore = create((set, get) => ({
   },
 
   flushChatSessions: async () => {
-    generationController?.abort()
     if (saveTimeout) {
       clearTimeout(saveTimeout)
       saveTimeout = null
@@ -339,7 +340,9 @@ export const useAIStore = create((set, get) => ({
       // New sessions have no history — not a returning session
       isReturningSession: false,
       // Project Story Brain Memory toggle (default: true)
-      isMemoryEnabled: true
+      isMemoryEnabled: true,
+      useStoryFacts: true,
+      useNarrativeSummaries: true
     }
 
     set((state) => ({
@@ -395,6 +398,7 @@ export const useAIStore = create((set, get) => ({
             lastActiveAt: 0,
             isMemoryEnabled: s.isMemoryEnabled !== false,
             ...s,
+            ...memoryPreferences(s),
             isReturningSession
           }
         }
@@ -408,17 +412,14 @@ export const useAIStore = create((set, get) => ({
 
   // ── Memory Actions ──────────────────────────────────────────────────────────
 
-  toggleMemory: (sessionId) => {
-    set((state) => {
-      const session = state.chatSessions[sessionId]
-      if (!session) return state
-      const currentVal = session.isMemoryEnabled !== false
-      const updatedSession = { ...session, isMemoryEnabled: !currentVal }
-      window.api?.chat?.saveSession(updatedSession)
-      return {
-        chatSessions: { ...state.chatSessions, [sessionId]: updatedSession }
-      }
-    })
+  setContextPreference: (sessionId, key, enabled) => {
+    if (!['useStoryFacts', 'useNarrativeSummaries'].includes(key) || typeof enabled !== 'boolean')
+      return
+    const session = get().chatSessions[sessionId]
+    if (!session) return
+    const updated = { ...session, ...memoryPreferences(session), [key]: enabled }
+    set((state) => ({ chatSessions: { ...state.chatSessions, [sessionId]: updated } }))
+    window.api?.chat?.saveSession(updated)
   },
 
   setPinnedContext: (sessionId, text) => {
@@ -646,6 +647,7 @@ export const useAIStore = create((set, get) => ({
 
       // ── Determine Active Manuscript Document Context ──────────────────────
       let activeDocument = null
+      let contextChapterId = null
       try {
         const mainStore = useStore.getState()
         let activeDocId = mainStore.activeTabId
@@ -653,6 +655,7 @@ export const useAIStore = create((set, get) => ({
           activeDocId = mainStore.lastActiveDocumentId || mainStore.selectedItemId
         }
 
+        contextChapterId = activeDocId
         if (
           freshSession.attachActiveDocument !== false &&
           activeDocId &&
@@ -677,41 +680,56 @@ export const useAIStore = create((set, get) => ({
       }
 
       const project = useProjectStore.getState().currentProject
+      const preferences = memoryPreferences(freshSession)
       let projectContext = null
+      let includeAnalysisReports = false
       if (
-        freshSession.isMemoryEnabled !== false &&
+        (preferences.useStoryFacts || preferences.useNarrativeSummaries) &&
         project?.path === freshSession.project_id &&
         window.api?.consistency
       ) {
+        await flushPendingSaves()
         const ordered = getOrderedManuscriptFiles(useStore.getState().items)
-        const chapterIndex = activeDocument
-          ? ordered.findIndex((item) => item.id === activeDocument.id)
-          : -1
-        const state = await window.api.consistency.readState(
-          project.path,
+        const chapterIndex = ordered.findIndex((item) => item.id === contextChapterId)
+        const summaries = scopeSummaries(
+          await window.api.consistency.readSummaries(project.path),
           chapterIndex >= 0 ? chapterIndex : null
         )
-        let chapterSummaries = await window.api.consistency.readSummaries(project.path)
-        if (chapterIndex >= 0)
-          chapterSummaries = {
-            ...chapterSummaries,
-            all_chapters: (chapterSummaries.all_chapters || []).filter(
-              (ch) => ch.chapter_index <= chapterIndex
-            ),
-            recent_chapters: (chapterSummaries.recent_chapters || []).filter(
-              (ch) => ch.chapter_index <= chapterIndex
-            ),
-            consolidated_arcs: (chapterSummaries.consolidated_arcs || []).filter(
-              (arc) => arc.end_chapter <= chapterIndex + 1
-            )
-          }
-        projectContext = { masterFile: state.masterFile, chapterSummaries }
+        const staleFacts = summaries.all_chapters.some((chapter) => chapter.stale)
+        const state =
+          preferences.useStoryFacts && !staleFacts
+            ? await window.api.consistency.readState(
+                project.path,
+                chapterIndex >= 0 ? chapterIndex : null
+              )
+            : null
+        const passages = preferences.useNarrativeSummaries
+          ? await retrieveChapterPassages(summaries, ordered, userMessageContent, async (file) => {
+              const result = await window.api.file.read(file.id)
+              if (!result.success) return ''
+              return extractPlainText(result.content)
+            })
+          : []
+        includeAnalysisReports =
+          preferences.useStoryFacts &&
+          !staleFacts &&
+          summaries.coverage?.complete &&
+          (chapterIndex < 0 || chapterIndex === ordered.length - 1)
+        projectContext = {
+          masterFile: state?.masterFile || null,
+          chapterSummaries: preferences.useNarrativeSummaries ? summaries : null,
+          relevantPassages: passages,
+          coverage: summaries.coverage,
+          factsStale: staleFacts
+        }
       }
-      const analysisContext = (freshSession.messages || [])
-        .filter((m) => m.type === 'analysis_report')
-        .slice(-2)
-        .map((m) => m.content)
-        .join('\n')
+      const analysisContext = includeAnalysisReports
+        ? (freshSession.messages || [])
+            .filter((m) => m.type === 'analysis_report')
+            .slice(-2)
+            .map((m) => m.content)
+            .join('\n')
+        : ''
       const response = await aiRequest(`/chat`, {
         token: useStore.getState().token,
         signal: controller.signal,
@@ -729,7 +747,9 @@ export const useAIStore = create((set, get) => ({
           latestSnapshot,
           pinnedContext: freshSession.pinnedContext || '',
           sessionMemory: freshSession.sessionMemory || {},
-          includeProjectMemory: freshSession.isMemoryEnabled !== false,
+          includeProjectMemory: preferences.useStoryFacts || preferences.useNarrativeSummaries,
+          includeStoryFacts: preferences.useStoryFacts,
+          includeNarrativeSummaries: preferences.useNarrativeSummaries,
           activeDocument,
           projectContext,
           analysisContext,

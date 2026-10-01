@@ -49,3 +49,5 @@ Cloud backup keys are random account keys protected by the operating system's se
 Projects have stable UUIDs. Backups include manuscripts, assets, snapshots, approved canon, continuity state and portable chat history. Uploads publish the manifest after immutable file versions are uploaded; restore validates file hashes and publishes locally only after every required file succeeds.
 
 Old server story bibles require explicit account and project ownership migration. The migration command, deployment requirements, fixes and outstanding validation are in [the system review](docs/SYSTEM_IMPROVEMENTS.md).
+
+See [story context](docs/STORY_CONTEXT.md) for cold-start builds, independent context controls, summary consolidation and freshness checks.

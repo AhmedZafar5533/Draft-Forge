@@ -443,6 +443,8 @@ export const saveChatSession = (session) => {
       pinnedContext: session.pinnedContext || '',
       sessionMemory: session.sessionMemory || {},
       isMemoryEnabled: session.isMemoryEnabled !== false,
+      useStoryFacts: session.useStoryFacts ?? session.isMemoryEnabled !== false,
+      useNarrativeSummaries: session.useNarrativeSummaries ?? session.isMemoryEnabled !== false,
       attachActiveDocument: session.attachActiveDocument !== false,
       resolvedMode: session.resolvedMode || null,
       project_uuid: session.project_uuid || null

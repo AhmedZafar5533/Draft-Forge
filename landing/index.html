@@ -1,1171 +1,519 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Zen Writer — Distraction-Free Writing</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f7f5ef" />
     <meta
       name="description"
-      content="A minimal, beautiful writing app for authors who value focus. Cloud sync, version history, and a calm interface designed for deep work."
+      content="Zen Writer brings your manuscript, story bible, and AI writing companion together in one calm desktop workspace. Write locally. Keep your story connected."
     />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Instrument+Serif&display=swap"
-      rel="stylesheet"
-    />
-    <style>
-      /* ── Reset ── */
-      *,
-      *::before,
-      *::after {
-        margin: 0;
-        padding: 0;
-        box-sizing: border-box;
-      }
-
-      html {
-        scroll-behavior: smooth;
-      }
-
-      :root {
-        --bg: #fafaf9;
-        --surface: #ffffff;
-        --text: #1a1a1a;
-        --text-secondary: #737373;
-        --text-tertiary: #a3a3a3;
-        --border: #e8e8e6;
-        --border-subtle: #f0f0ee;
-        --sans: 'Inter', -apple-system, system-ui, sans-serif;
-        --serif: 'Instrument Serif', Georgia, serif;
-      }
-
-      body {
-        font-family: var(--sans);
-        background: var(--bg);
-        color: var(--text);
-        -webkit-font-smoothing: antialiased;
-        overflow-x: hidden;
-      }
-
-      ::selection {
-        background: rgba(26, 26, 26, 0.08);
-      }
-
-      /* ── Reveal System ── */
-      [data-reveal] {
-        opacity: 0;
-        transform: translateY(16px);
-        transition:
-          opacity 0.7s cubic-bezier(0.16, 1, 0.3, 1),
-          transform 0.7s cubic-bezier(0.16, 1, 0.3, 1);
-      }
-
-      [data-reveal].in {
-        opacity: 1;
-        transform: translateY(0);
-      }
-
-      [data-reveal='1'] {
-        transition-delay: 0.06s;
-      }
-
-      [data-reveal='2'] {
-        transition-delay: 0.12s;
-      }
-
-      [data-reveal='3'] {
-        transition-delay: 0.18s;
-      }
-
-      [data-reveal='4'] {
-        transition-delay: 0.24s;
-      }
-
-      [data-reveal='5'] {
-        transition-delay: 0.3s;
-      }
-
-      /* ── Nav ── */
-      nav {
-        position: fixed;
-        inset: 0 0 auto 0;
-        z-index: 100;
-        padding: 0 clamp(1.5rem, 4vw, 3rem);
-      }
-
-      nav::after {
-        content: '';
-        position: absolute;
-        inset: 0;
-        background: rgba(250, 250, 249, 0.8);
-        backdrop-filter: blur(16px);
-        -webkit-backdrop-filter: blur(16px);
-        border-bottom: 1px solid transparent;
-        transition: border-color 0.4s ease;
-        z-index: -1;
-        opacity: 0;
-        transition: opacity 0.4s ease;
-      }
-
-      nav.scrolled::after {
-        opacity: 1;
-        border-bottom-color: var(--border);
-      }
-
-      .nav-inner {
-        max-width: 1000px;
-        margin: 0 auto;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        height: 56px;
-      }
-
-      .logo {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        text-decoration: none;
-        color: var(--text);
-        font-size: 0.85rem;
-        font-weight: 500;
-        letter-spacing: -0.01em;
-      }
-
-      .logo svg {
-        width: 22px;
-        height: 22px;
-      }
-
-      .nav-right {
-        display: flex;
-        align-items: center;
-        gap: 1.75rem;
-      }
-
-      .nav-link {
-        font-size: 0.775rem;
-        color: var(--text-secondary);
-        text-decoration: none;
-        transition: color 0.2s ease;
-      }
-
-      .nav-link:hover {
-        color: var(--text);
-      }
-
-      .nav-download {
-        font-size: 0.75rem;
-        font-weight: 500;
-        color: var(--bg);
-        background: var(--text);
-        padding: 6px 16px;
-        border-radius: 6px;
-        text-decoration: none;
-        transition: opacity 0.2s ease;
-      }
-
-      .nav-download:hover {
-        opacity: 0.8;
-      }
-
-      /* ── Hero ── */
-      .hero {
-        max-width: 1000px;
-        margin: 0 auto;
-        padding: 10rem clamp(1.5rem, 4vw, 3rem) 6rem;
-        text-align: center;
-      }
-
-      .hero-eyebrow {
-        font-size: 0.7rem;
-        letter-spacing: 0.1em;
-        text-transform: uppercase;
-        color: var(--text-tertiary);
-        margin-bottom: 1.5rem;
-      }
-
-      .hero h1 {
-        font-family: var(--serif);
-        font-size: clamp(2.75rem, 7vw, 4.5rem);
-        font-weight: 400;
-        line-height: 1.05;
-        letter-spacing: -0.02em;
-        margin-bottom: 1.5rem;
-      }
-
-      .hero h1 em {
-        font-style: italic;
-      }
-
-      .hero-desc {
-        font-size: 1rem;
-        line-height: 1.7;
-        color: var(--text-secondary);
-        max-width: 400px;
-        margin: 0 auto 2.5rem;
-      }
-
-      .hero-cta {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        padding: 10px 24px;
-        background: var(--text);
-        color: var(--bg);
-        border-radius: 8px;
-        text-decoration: none;
-        font-size: 0.825rem;
-        font-weight: 500;
-        transition: opacity 0.2s ease;
-      }
-
-      .hero-cta:hover {
-        opacity: 0.8;
-      }
-
-      .hero-cta svg {
-        width: 15px;
-        height: 15px;
-        stroke: currentColor;
-        stroke-width: 2;
-        fill: none;
-      }
-
-      .hero-platforms {
-        margin-top: 0.75rem;
-        font-size: 0.675rem;
-        color: var(--text-tertiary);
-      }
-
-      /* ── Mockup ── */
-      .mockup-section {
-        max-width: 880px;
-        margin: 0 auto;
-        padding: 0 clamp(1.5rem, 4vw, 3rem) 6rem;
-      }
-
-      .mockup {
-        border: 1px solid var(--border);
-        border-radius: 10px;
-        overflow: hidden;
-        background: var(--surface);
-        box-shadow:
-          0 1px 2px rgba(0, 0, 0, 0.03),
-          0 8px 32px rgba(0, 0, 0, 0.04);
-      }
-
-      .mockup-bar {
-        display: flex;
-        align-items: center;
-        height: 36px;
-        padding: 0 14px;
-        background: var(--bg);
-        border-bottom: 1px solid var(--border);
-      }
-
-      .mockup-dots {
-        display: flex;
-        gap: 6px;
-      }
-
-      .mockup-dots i {
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        background: var(--border);
-      }
-
-      .mockup-body {
-        display: flex;
-        min-height: 340px;
-      }
-
-      .mock-sidebar {
-        width: 180px;
-        border-right: 1px solid var(--border-subtle);
-        padding: 16px 10px;
-        background: var(--bg);
-        flex-shrink: 0;
-      }
-
-      .mock-sidebar-label {
-        font-size: 0.55rem;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        color: var(--text-tertiary);
-        padding: 0 8px;
-        margin-bottom: 6px;
-      }
-
-      .mock-sidebar-item {
-        font-size: 0.72rem;
-        padding: 5px 8px;
-        border-radius: 4px;
-        color: var(--text-secondary);
-        display: flex;
-        align-items: center;
-        gap: 7px;
-        margin-bottom: 1px;
-      }
-
-      .mock-sidebar-item.active {
-        background: rgba(0, 0, 0, 0.04);
-        color: var(--text);
-        font-weight: 500;
-      }
-
-      .mock-sidebar-item svg {
-        width: 13px;
-        height: 13px;
-        stroke: currentColor;
-        stroke-width: 1.5;
-        fill: none;
-        flex-shrink: 0;
-        opacity: 0.5;
-      }
-
-      .mock-editor {
-        flex: 1;
-        padding: 2.5rem 3rem;
-      }
-
-      .mock-title {
-        font-family: var(--serif);
-        font-size: 1.55rem;
-        margin-bottom: 1.25rem;
-        color: var(--text);
-      }
-
-      .mock-prose {
-        font-size: 0.88rem;
-        line-height: 1.85;
-        color: var(--text-secondary);
-      }
-
-      .mock-cursor {
-        display: inline-block;
-        width: 1.5px;
-        height: 1em;
-        background: var(--text);
-        vertical-align: text-bottom;
-        margin-left: 1px;
-        animation: blink 1s step-end infinite;
-      }
-
-      @keyframes blink {
-        50% {
-          opacity: 0;
-        }
-      }
-
-      /* ── Divider ── */
-      .divider {
-        width: 32px;
-        height: 1px;
-        background: var(--border);
-        margin: 5rem auto;
-      }
-
-      /* ── Features ── */
-      .section-wrap {
-        max-width: 1000px;
-        margin: 0 auto;
-        padding: 0 clamp(1.5rem, 4vw, 3rem);
-      }
-
-      .section-header {
-        text-align: center;
-        margin-bottom: 3.5rem;
-      }
-
-      .section-eyebrow {
-        font-size: 0.65rem;
-        text-transform: uppercase;
-        letter-spacing: 0.12em;
-        color: var(--text-tertiary);
-        margin-bottom: 0.75rem;
-      }
-
-      .section-heading {
-        font-family: var(--serif);
-        font-size: clamp(1.75rem, 4vw, 2.5rem);
-        font-weight: 400;
-        letter-spacing: -0.01em;
-        line-height: 1.15;
-      }
-
-      .features-list {
-        display: grid;
-        grid-template-columns: repeat(3, 1fr);
-        gap: 0;
-        border: 1px solid var(--border);
-        border-radius: 10px;
-        overflow: hidden;
-      }
-
-      .feature {
-        padding: 2rem 1.75rem;
-        border-bottom: 1px solid var(--border);
-        background: var(--surface);
-        transition: background 0.3s ease;
-      }
-
-      .feature:nth-child(1),
-      .feature:nth-child(2) {
-        border-right: 1px solid var(--border);
-      }
-
-      .feature:nth-child(4),
-      .feature:nth-child(5) {
-        border-right: 1px solid var(--border);
-      }
-
-      .feature:nth-child(4),
-      .feature:nth-child(5),
-      .feature:nth-child(6) {
-        border-bottom: none;
-      }
-
-      .feature:hover {
-        background: var(--bg);
-      }
-
-      .feature-icon {
-        width: 32px;
-        height: 32px;
-        border-radius: 7px;
-        border: 1px solid var(--border);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        margin-bottom: 1rem;
-        transition: border-color 0.3s ease;
-      }
-
-      .feature:hover .feature-icon {
-        border-color: var(--text-tertiary);
-      }
-
-      .feature-icon svg {
-        width: 15px;
-        height: 15px;
-        stroke: var(--text);
-        stroke-width: 1.6;
-        fill: none;
-      }
-
-      .feature h3 {
-        font-size: 0.825rem;
-        font-weight: 600;
-        letter-spacing: -0.01em;
-        margin-bottom: 0.35rem;
-      }
-
-      .feature p {
-        font-size: 0.76rem;
-        line-height: 1.55;
-        color: var(--text-secondary);
-      }
-
-      /* ── Quote ── */
-      .quote-section {
-        text-align: center;
-        padding: 5rem clamp(1.5rem, 4vw, 3rem);
-      }
-
-      .quote-section blockquote {
-        font-family: var(--serif);
-        font-size: clamp(1.2rem, 2.5vw, 1.5rem);
-        font-style: italic;
-        color: var(--text-secondary);
-        max-width: 520px;
-        margin: 0 auto;
-        line-height: 1.5;
-      }
-
-      .quote-section cite {
-        display: block;
-        font-family: var(--sans);
-        font-style: normal;
-        font-size: 0.7rem;
-        color: var(--text-tertiary);
-        margin-top: 1rem;
-        letter-spacing: 0.05em;
-      }
-
-      /* ── Themes ── */
-      .themes-wrap {
-        max-width: 1000px;
-        margin: 0 auto;
-        padding: 5rem clamp(1.5rem, 4vw, 3rem);
-      }
-
-      .themes-chips {
-        display: flex;
-        gap: 8px;
-        justify-content: center;
-        flex-wrap: wrap;
-      }
-
-      .theme-pill {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 8px 14px 8px 10px;
-        border: 1px solid var(--border);
-        border-radius: 100px;
-        background: var(--surface);
-        cursor: pointer;
-        transition: all 0.25s ease;
-        font-size: 0;
-      }
-
-      .theme-pill:hover {
-        border-color: var(--text-tertiary);
-      }
-
-      .theme-pill.active {
-        border-color: var(--text);
-        box-shadow: 0 0 0 1px var(--text);
-      }
-
-      .theme-swatch {
-        width: 18px;
-        height: 18px;
-        border-radius: 50%;
-        border: 1px solid rgba(0, 0, 0, 0.08);
-        flex-shrink: 0;
-      }
-
-      .theme-name {
-        font-size: 0.7rem;
-        font-weight: 500;
-        color: var(--text);
-      }
-
-      /* ── Bento Detail Cards ── */
-      .bento-section {
-        max-width: 1000px;
-        margin: 0 auto;
-        padding: 0 clamp(1.5rem, 4vw, 3rem) 5rem;
-      }
-
-      .bento {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        border: 1px solid var(--border);
-        border-radius: 10px;
-        overflow: hidden;
-      }
-
-      .bento-item {
-        padding: 2.5rem 2rem;
-        background: var(--surface);
-        border-bottom: 1px solid var(--border);
-      }
-
-      .bento-item:nth-child(odd) {
-        border-right: 1px solid var(--border);
-      }
-
-      .bento-item:nth-child(3),
-      .bento-item:nth-child(4) {
-        border-bottom: none;
-      }
-
-      .bento-item h3 {
-        font-size: 0.875rem;
-        font-weight: 600;
-        margin-bottom: 0.4rem;
-        letter-spacing: -0.01em;
-      }
-
-      .bento-item p {
-        font-size: 0.78rem;
-        line-height: 1.6;
-        color: var(--text-secondary);
-      }
-
-      .bento-mini {
-        margin-top: 1.5rem;
-        padding: 1rem;
-        background: var(--bg);
-        border: 1px solid var(--border-subtle);
-        border-radius: 6px;
-        font-size: 0.78rem;
-        line-height: 1.55;
-        color: var(--text-secondary);
-      }
-
-      .bento-mini strong {
-        color: var(--text);
-        font-weight: 500;
-      }
-
-      .bento-mini .hl {
-        background: rgba(37, 99, 235, 0.07);
-        padding: 0 3px;
-        border-radius: 2px;
-      }
-
-      .version-pills {
-        display: flex;
-        gap: 6px;
-        margin-top: 1.5rem;
-      }
-
-      .vpill {
-        display: flex;
-        align-items: center;
-        gap: 5px;
-        padding: 4px 10px;
-        border: 1px solid var(--border);
-        border-radius: 100px;
-        font-size: 0.625rem;
-        color: var(--text-secondary);
-        background: var(--bg);
-      }
-
-      .vpill i {
-        width: 4px;
-        height: 4px;
-        border-radius: 50%;
-        background: var(--border);
-      }
-
-      .vpill.current i {
-        background: #22c55e;
-      }
-
-      /* ── CTA ── */
-      .cta {
-        text-align: center;
-        padding: 5rem clamp(1.5rem, 4vw, 3rem) 6rem;
-      }
-
-      .cta h2 {
-        font-family: var(--serif);
-        font-size: clamp(1.75rem, 4vw, 2.5rem);
-        font-weight: 400;
-        margin-bottom: 0.75rem;
-      }
-
-      .cta p {
-        font-size: 0.9rem;
-        color: var(--text-secondary);
-        margin-bottom: 2rem;
-      }
-
-      .cta-btns {
-        display: flex;
-        gap: 8px;
-        justify-content: center;
-        flex-wrap: wrap;
-      }
-
-      .cta-btn {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        padding: 10px 20px;
-        border: 1px solid var(--border);
-        border-radius: 8px;
-        text-decoration: none;
-        font-size: 0.8rem;
-        font-weight: 500;
-        color: var(--text);
-        background: var(--surface);
-        transition: all 0.2s ease;
-      }
-
-      .cta-btn:hover {
-        border-color: var(--text-tertiary);
-        background: var(--bg);
-      }
-
-      .cta-btn svg {
-        width: 16px;
-        height: 16px;
-        fill: currentColor;
-      }
-
-      .cta-sub {
-        margin-top: 1rem;
-        font-size: 0.65rem;
-        color: var(--text-tertiary);
-      }
-
-      /* ── Footer ── */
-      footer {
-        border-top: 1px solid var(--border);
-        padding: 2rem clamp(1.5rem, 4vw, 3rem);
-      }
-
-      .footer-inner {
-        max-width: 1000px;
-        margin: 0 auto;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-      }
-
-      .footer-left {
-        font-size: 0.7rem;
-        color: var(--text-tertiary);
-      }
-
-      .footer-links {
-        display: flex;
-        gap: 1.5rem;
-        list-style: none;
-      }
-
-      .footer-links a {
-        font-size: 0.7rem;
-        color: var(--text-tertiary);
-        text-decoration: none;
-        transition: color 0.2s ease;
-      }
-
-      .footer-links a:hover {
-        color: var(--text-secondary);
-      }
-
-      /* ── Responsive ── */
-      @media (max-width: 768px) {
-        .nav-links-group {
-          display: none;
-        }
-
-        .features-list {
-          grid-template-columns: 1fr;
-        }
-
-        .feature {
-          border-right: none !important;
-        }
-
-        .feature:last-child {
-          border-bottom: none;
-        }
-
-        .bento {
-          grid-template-columns: 1fr;
-        }
-
-        .bento-item {
-          border-right: none !important;
-        }
-
-        .bento-item:nth-child(3) {
-          border-bottom: 1px solid var(--border);
-        }
-
-        .mock-sidebar {
-          display: none;
-        }
-
-        .mock-editor {
-          padding: 1.75rem;
-        }
-
-        .cta-btns {
-          flex-direction: column;
-          align-items: center;
-        }
-
-        .footer-inner {
-          flex-direction: column;
-          gap: 1rem;
-        }
-      }
-    </style>
+    <title>Zen Writer — A little more space for your story.</title>
+    <link rel="icon" href="assets/mark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css" />
+    <script type="module" src="script.js"></script>
   </head>
-
   <body>
-    <!-- ── Nav ── -->
-    <nav id="nav">
-      <div class="nav-inner">
-        <a href="#" class="logo">
-          <svg viewBox="0 0 512 512" fill="none">
-            <g
-              transform="translate(106,106) scale(0.6)"
-              stroke="currentColor"
-              stroke-width="44"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path d="M100 100L400 100L100 400L400 400" />
-            </g>
-          </svg>
-          Zen Writer
-        </a>
-        <div class="nav-right">
-          <span class="nav-links-group">
-            <a href="#features" class="nav-link">Features</a>
-            <a href="#themes" class="nav-link">Themes</a>
-          </span>
-          <a href="#download" class="nav-download">Download</a>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="#top" aria-label="Zen Writer home"
+        ><img src="assets/mark.svg" alt="" width="30" height="30" />zen writer</a
+      >
+      <nav aria-label="Main navigation">
+        <a href="#workspace">The workspace</a><a href="#story">Story intelligence</a
+        ><a href="#questions">Good to know</a>
+      </nav>
+      <a class="button button-small" href="#get-app"
+        >Meet your writing space <span aria-hidden="true">↗</span></a
+      >
+    </header>
+    <main id="main">
+      <section class="hero section-shell" id="top">
+        <div class="eyebrow">
+          <span class="tiny-star" aria-hidden="true">✳</span> FOR THE STORIES ONLY YOU CAN TELL
         </div>
+        <h1>
+          A little more space<br />for <em>your story.</em
+          ><span class="heading-star" aria-hidden="true">✳</span>
+        </h1>
+        <p class="hero-description">
+          A calm place to write. A thoughtful companion for the details.<br class="desktop-break" />
+          Bring your manuscript, your world, and your next big idea together.
+        </p>
+        <div class="hero-actions">
+          <a class="button" href="#workspace"
+            >Step inside the workspace <span aria-hidden="true">↗</span></a
+          ><a class="text-link" href="#story"
+            >See how your story connects <span aria-hidden="true">↓</span></a
+          >
+        </div>
+        <div class="hero-note">
+          <span class="status-dot"></span> Desktop writing. Local manuscripts. Your creative
+          direction.
+        </div>
+        <div class="workspace-stage" id="workspace">
+          <div class="preview-controls">
+            <span class="preview-caption">A LOOK INSIDE ZEN WRITER</span>
+            <div class="preview-tabs" role="tablist" aria-label="Workspace preview">
+              <button
+                role="tab"
+                id="tab-write"
+                aria-controls="panel-write"
+                aria-selected="true"
+                data-view="write"
+              >
+                Write</button
+              ><button
+                role="tab"
+                id="tab-story"
+                aria-controls="panel-story"
+                aria-selected="false"
+                tabindex="-1"
+                data-view="story"
+              >
+                Story bible</button
+              ><button
+                role="tab"
+                id="tab-check"
+                aria-controls="panel-check"
+                aria-selected="false"
+                tabindex="-1"
+                data-view="check"
+              >
+                Continuity
+              </button>
+            </div>
+          </div>
+          <div class="app-window" data-theme="paper">
+            <div class="window-bar">
+              <div class="window-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+              <span>The Cartographer’s Daughter</span
+              ><span class="window-save">Saved locally <span aria-hidden="true">✓</span></span>
+            </div>
+            <div class="app-body">
+              <aside class="binder">
+                <div class="binder-heading">YOUR MANUSCRIPT <span aria-hidden="true">＋</span></div>
+                <div class="book-name">
+                  <span aria-hidden="true">▤</span> The Cartographer’s Daughter
+                </div>
+                <div class="binder-section">⌄ &nbsp; Manuscript</div>
+                <div class="chapter"><span>01</span> The last map</div>
+                <div class="chapter selected"><span>02</span> A familiar stranger</div>
+                <div class="chapter"><span>03</span> Beyond the harbor</div>
+                <div class="chapter"><span>04</span> The northern road</div>
+                <div class="chapter"><span>05</span> What the tide kept</div>
+                <div class="binder-divider"></div>
+                <div class="binder-extra">◇ &nbsp; Story bible</div>
+                <div class="binder-extra">◷ &nbsp; Snapshots</div>
+                <div class="binder-extra">▧ &nbsp; Research & notes</div>
+                <div class="binder-bottom">
+                  <span class="status-dot"></span> One chapter at a time.
+                </div>
+              </aside>
+              <div class="editor-area">
+                <section
+                  id="panel-write"
+                  role="tabpanel"
+                  aria-labelledby="tab-write"
+                  class="demo-panel"
+                >
+                  <div class="editor-toolbar">
+                    <span>Manuscript &nbsp; / &nbsp; Chapter 02</span>
+                    <div>
+                      <span aria-hidden="true">B &nbsp; <em>I</em> &nbsp; ≡</span
+                      ><button
+                        class="theme-toggle"
+                        aria-label="Switch preview to dark theme"
+                        title="Switch preview theme"
+                      >
+                        ◐
+                      </button>
+                    </div>
+                  </div>
+                  <article class="manuscript">
+                    <div class="chapter-kicker">CHAPTER TWO</div>
+                    <h2>A familiar stranger</h2>
+                    <p>
+                      By the time Elara reached the harbor, the boats were already leaving. She
+                      counted seven sails against the pale morning sky, each one carrying someone
+                      who had decided not to stay.
+                    </p>
+                    <p>
+                      Her father’s map lay folded in her coat pocket. Three days ago, it had shown a
+                      coastline she knew by heart. This morning, there was an island where the open
+                      sea should have been.
+                    </p>
+                    <p>“You’re late,” said a voice behind her.</p>
+                    <p>
+                      She turned. The stranger wore her father’s compass on a chain around his neck.
+                    </p>
+                    <p>
+                      “And you,” she said, “have something that belongs to me.”<span
+                        class="writing-caret"
+                        aria-hidden="true"
+                      ></span>
+                    </p>
+                  </article>
+                  <div class="editor-status">
+                    <span>Chapter 02</span
+                    ><span>124 words &nbsp; · &nbsp; A story taking shape</span>
+                  </div>
+                </section>
+                <section
+                  id="panel-story"
+                  role="tabpanel"
+                  aria-labelledby="tab-story"
+                  class="demo-panel alternate-panel"
+                  hidden
+                >
+                  <div class="editor-toolbar">
+                    <span>Your world &nbsp; / &nbsp; Story bible</span><span>Approved canon</span>
+                  </div>
+                  <article class="bible-preview">
+                    <div class="chapter-kicker">THE PEOPLE BEHIND THE PAGES</div>
+                    <h2>Elara Venn</h2>
+                    <div class="character-tags">
+                      <span>Protagonist</span><span>Cartographer</span>
+                    </div>
+                    <dl>
+                      <div>
+                        <dt>What she wants</dt>
+                        <dd>Find her father and understand the island on his last map.</dd>
+                      </div>
+                      <div>
+                        <dt>What she carries</dt>
+                        <dd>A changing map. A letter she hasn’t opened.</dd>
+                      </div>
+                      <div>
+                        <dt>What she believes</dt>
+                        <dd>Every place can be understood, if you look closely enough.</dd>
+                      </div>
+                    </dl>
+                    <div class="canon-note">
+                      <span aria-hidden="true">◇</span> Your approved facts give the story a
+                      foundation.
+                    </div>
+                  </article>
+                </section>
+                <section
+                  id="panel-check"
+                  role="tabpanel"
+                  aria-labelledby="tab-check"
+                  class="demo-panel alternate-panel"
+                  hidden
+                >
+                  <div class="editor-toolbar">
+                    <span>Story intelligence &nbsp; / &nbsp; Continuity</span
+                    ><span>For your review</span>
+                  </div>
+                  <article class="check-preview">
+                    <div class="chapter-kicker">KEEP THE SMALL DETAILS CONNECTED</div>
+                    <h2>A second pair of eyes.</h2>
+                    <p class="check-intro">
+                      Review possible inconsistencies against established story facts.
+                    </p>
+                    <div class="review-card">
+                      <span class="review-tag">POSSIBLE CONTINUITY ISSUE</span>
+                      <h3>One compass. Two places.</h3>
+                      <p>
+                        In Chapter 1, Elara places her father’s compass in a locked drawer. In
+                        Chapter 2, the stranger is wearing it.
+                      </p>
+                      <div class="review-evidence">
+                        <span>Chapter 01 → Chapter 02</span
+                        ><strong>Intentional mystery, or a detail to revisit?</strong>
+                      </div>
+                    </div>
+                    <p class="review-footnote">
+                      Illustrative example. AI observations are suggestions for you to review.
+                    </p>
+                  </article>
+                </section>
+              </div>
+              <aside class="companion">
+                <div class="companion-heading">
+                  <span aria-hidden="true">✳</span> Your story companion
+                  <span class="companion-menu" aria-hidden="true">···</span>
+                </div>
+                <div class="context-badge">
+                  <span class="status-dot"></span> Story facts + chapter summaries
+                </div>
+                <div class="companion-question">What’s driving Elara in this scene?</div>
+                <div class="companion-answer">
+                  <span class="ai-mark" aria-hidden="true">✳</span>
+                  <p>She’s looking for answers, but the compass makes this personal.</p>
+                  <p>
+                    The stranger connects her father’s disappearance to the changing map. Her
+                    curiosity becomes a reason to act.
+                  </p>
+                  <div class="source-pill">◇ &nbsp; Chapter 02 · Story bible</div>
+                </div>
+                <div class="companion-bottom">
+                  <span>Ask about your story…</span
+                  ><span class="send-mark" aria-hidden="true">↑</span>
+                </div>
+              </aside>
+            </div>
+          </div>
+          <div class="preview-bottom">
+            <span>Illustrative workspace preview</span
+            ><span>Less friction. More fiction. <span aria-hidden="true">↗</span></span>
+          </div>
+        </div>
+      </section>
+      <div class="promise-strip section-shell">
+        <span>A home for your manuscript</span><i aria-hidden="true">✳</i
+        ><span>A memory for your world</span><i aria-hidden="true">✳</i
+        ><span>A little room to think</span>
       </div>
-    </nav>
-
-    <!-- ── Hero ── -->
-    <section class="hero">
-      <p class="hero-eyebrow" data-reveal>For writers who value focus</p>
-      <h1 data-reveal="1">Write with<br />nothing <em>in the way</em></h1>
-      <p class="hero-desc" data-reveal="2">
-        A calm, minimal environment for your next novel, screenplay, or essay. Just your words —
-        nothing else.
-      </p>
-      <a href="#download" class="hero-cta" data-reveal="3">
-        <svg viewBox="0 0 24 24">
-          <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" />
-        </svg>
-        Download Free
-      </a>
-      <p class="hero-platforms" data-reveal="4">Windows · macOS · Linux</p>
-    </section>
-
-    <!-- ── Mockup ── -->
-    <div class="mockup-section" data-reveal="5">
-      <div class="mockup">
-        <div class="mockup-bar">
-          <div class="mockup-dots"><i></i><i></i><i></i></div>
+      <section class="features section-shell" id="features">
+        <div class="section-intro">
+          <div>
+            <p class="eyebrow">MAKE ROOM FOR THE WORK</p>
+            <h2>Everything your story needs.<br /><em>Nothing crowding the page.</em></h2>
+          </div>
+          <p>
+            From a first line to a sprawling world, keep the pieces close and the writing at the
+            center.
+          </p>
         </div>
-        <div class="mockup-body">
-          <div class="mock-sidebar">
-            <div class="mock-sidebar-label">Chapters</div>
-            <div class="mock-sidebar-item">
-              <svg viewBox="0 0 24 24">
-                <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
-                <polyline points="14 2 14 8 20 8" />
-              </svg>
-              Prologue
+        <div class="feature-grid">
+          <article class="feature-card">
+            <span class="feature-number">01 / FOCUS</span>
+            <div class="feature-art focus-art" aria-hidden="true">
+              <div class="mini-page">
+                <span>Chapter one</span><i></i><i></i><i></i><i></i><b>Keep going.</b>
+              </div>
+              <div class="focus-label">Just you and the next sentence.</div>
             </div>
-            <div class="mock-sidebar-item active">
-              <svg viewBox="0 0 24 24">
-                <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
-                <polyline points="14 2 14 8 20 8" />
-              </svg>
-              Chapter 1
+            <h3>A workspace that gets out of the way.</h3>
+            <p>
+              Organize chapters, keep notes nearby, and settle into an editor made for long
+              stretches of writing.
+            </p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-number">02 / CONTEXT</span>
+            <div class="feature-art context-art" aria-hidden="true">
+              <div class="connection-line"></div>
+              <span class="context-node node-one">The manuscript</span
+              ><span class="context-node node-two">Story facts</span
+              ><span class="context-node node-three">Chapter summaries</span
+              ><span class="context-center">✳</span>
             </div>
-            <div class="mock-sidebar-item">
-              <svg viewBox="0 0 24 24">
-                <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
-                <polyline points="14 2 14 8 20 8" />
-              </svg>
-              Chapter 2
-            </div>
-            <div style="margin-top: 14px">
-              <div class="mock-sidebar-label">Notes</div>
-              <div class="mock-sidebar-item">
-                <svg viewBox="0 0 24 24">
-                  <path d="M12 20h9M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4z" />
-                </svg>
-                Characters
+            <h3>A companion with story context.</h3>
+            <p>
+              Bring approved facts and narrative summaries into AI conversations. Choose what
+              context you share, and keep your creative decisions yours.
+            </p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-number">03 / PEACE OF MIND</span>
+            <div class="feature-art snapshots-art" aria-hidden="true">
+              <div class="snapshot"><span>Yesterday’s draft</span><i></i><i></i></div>
+              <div class="snapshot"><span>A new direction</span><i></i><i></i></div>
+              <div class="snapshot">
+                <span><b>✓</b> Your current draft</span><i></i><i></i>
               </div>
             </div>
-          </div>
-          <div class="mock-editor">
-            <div class="mock-title">The Weight of Crowns</div>
-            <div class="mock-prose" id="typewriter"></div>
-          </div>
+            <h3>Room to try a different direction.</h3>
+            <p>
+              Keep version snapshots, revisit earlier drafts, and create encrypted cloud backups
+              when you’re ready.
+            </p>
+          </article>
         </div>
-      </div>
-    </div>
-
-    <div class="divider"></div>
-
-    <!-- ── Features ── -->
-    <section id="features" class="section-wrap">
-      <div class="section-header">
-        <p class="section-eyebrow" data-reveal>Features</p>
-        <h2 class="section-heading" data-reveal="1">Everything you need,<br />nothing you don't</h2>
-      </div>
-      <div class="features-list">
-        <div class="feature" data-reveal>
-          <div class="feature-icon">
-            <svg viewBox="0 0 24 24">
-              <circle cx="12" cy="12" r="10" />
-              <path d="M12 8v8M8 12h8" />
-            </svg>
+      </section>
+      <section class="story-section" id="story">
+        <div class="story-inner section-shell">
+          <div class="story-copy">
+            <p class="eyebrow">A LONG STORY. A CONNECTED WORLD.</p>
+            <h2>Your story grows.<br /><em>The context grows with it.</em></h2>
+            <p>
+              Characters change. Threads cross. Small details become big revelations. Zen Writer
+              helps keep the narrative within reach as the chapters add up.
+            </p>
+            <ul class="story-list">
+              <li>
+                <span>01</span>
+                <div>
+                  <h3>Build a foundation.</h3>
+                  <p>
+                    Keep characters, world rules, and story facts in your story bible. You decide
+                    what becomes approved canon.
+                  </p>
+                </div>
+              </li>
+              <li>
+                <span>02</span>
+                <div>
+                  <h3>Keep the throughline.</h3>
+                  <p>
+                    Chapter summaries build into broader story arcs, with original summaries kept
+                    for looking back.
+                  </p>
+                </div>
+              </li>
+              <li>
+                <span>03</span>
+                <div>
+                  <h3>Revisit with perspective.</h3>
+                  <p>
+                    Check continuity, ask about motivations, or get critique. When chapters change,
+                    outdated context is marked for rebuilding.
+                  </p>
+                </div>
+              </li>
+            </ul>
           </div>
-          <h3>Focus Mode</h3>
-          <p>Dims everything except your current paragraph. A blank canvas for deep work.</p>
-        </div>
-        <div class="feature" data-reveal="1">
-          <div class="feature-icon">
-            <svg viewBox="0 0 24 24">
-              <path d="M4 7h16M4 12h16M4 17h10" />
-            </svg>
-          </div>
-          <h3>Typewriter Mode</h3>
-          <p>Your cursor stays centered on screen. No scrolling — just steady, smooth flow.</p>
-        </div>
-        <div class="feature" data-reveal="2">
-          <div class="feature-icon">
-            <svg viewBox="0 0 24 24">
-              <path d="M12 20h9M16.5 3.5a2.12 2.12 0 013 3L7 19l-4 1 1-4z" />
-            </svg>
-          </div>
-          <h3>Spell & Grammar</h3>
-          <p>Built-in checker that catches errors without interrupting your writing rhythm.</p>
-        </div>
-        <div class="feature" data-reveal>
-          <div class="feature-icon">
-            <svg viewBox="0 0 24 24">
-              <circle cx="12" cy="12" r="10" />
-              <polyline points="12 6 12 12 16 14" />
-            </svg>
-          </div>
-          <h3>Version History</h3>
-          <p>Automatic snapshots on every save. Rewind to any earlier version instantly.</p>
-        </div>
-        <div class="feature" data-reveal="1">
-          <div class="feature-icon">
-            <svg viewBox="0 0 24 24">
-              <path d="M18 10h-1.26A8 8 0 109 20h9a5 5 0 000-10z" />
-            </svg>
-          </div>
-          <h3>Cloud Sync</h3>
-          <p>
-            Encrypted Google Drive sync. Your manuscripts stay private and available everywhere.
-          </p>
-        </div>
-        <div class="feature" data-reveal="2">
-          <div class="feature-icon">
-            <svg viewBox="0 0 24 24">
-              <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
-              <path d="M14 2v6h6" />
-            </svg>
-          </div>
-          <h3>Export</h3>
-          <p>One-click PDF and Word export with proper formatting and page breaks.</p>
-        </div>
-      </div>
-    </section>
-
-    <!-- ── Quote ── -->
-    <section class="quote-section">
-      <blockquote data-reveal>"The scariest moment is always just before you start."</blockquote>
-      <cite data-reveal="1">Stephen King</cite>
-    </section>
-
-    <!-- ── Themes ── -->
-    <section id="themes" class="themes-wrap">
-      <div class="section-header">
-        <p class="section-eyebrow" data-reveal>Personalize</p>
-        <h2 class="section-heading" data-reveal="1">Eight themes, one that's yours</h2>
-      </div>
-      <div class="themes-chips" data-reveal="2">
-        <button class="theme-pill active" data-bg="#fbfbfb" data-text="#37352f" data-side="#f4f4f2">
-          <span class="theme-swatch" style="background: #fbfbfb"></span>
-          <span class="theme-name">Default</span>
-        </button>
-        <button class="theme-pill" data-bg="#F9F5EB" data-text="#4A4A4A" data-side="#F2EEE2">
-          <span class="theme-swatch" style="background: #f9f5eb"></span>
-          <span class="theme-name">Paper</span>
-        </button>
-        <button class="theme-pill" data-bg="#121212" data-text="#E0E0E0" data-side="#0D0D0D">
-          <span class="theme-swatch" style="background: #121212"></span>
-          <span class="theme-name">Midnight</span>
-        </button>
-        <button class="theme-pill" data-bg="#F1F5F2" data-text="#2C3E33" data-side="#E6EBE7">
-          <span class="theme-swatch" style="background: #f1f5f2"></span>
-          <span class="theme-name">Sage</span>
-        </button>
-        <button class="theme-pill" data-bg="#F0F4F8" data-text="#334E68" data-side="#E1E8F0">
-          <span class="theme-swatch" style="background: #f0f4f8"></span>
-          <span class="theme-name">Nordic</span>
-        </button>
-        <button class="theme-pill" data-bg="#FFF5F5" data-text="#5E4B56" data-side="#FAEEEE">
-          <span class="theme-swatch" style="background: #fff5f5"></span>
-          <span class="theme-name">Sakura</span>
-        </button>
-        <button class="theme-pill" data-bg="#F5F5F5" data-text="#1A1A1A" data-side="#EEEEEE">
-          <span class="theme-swatch" style="background: #f5f5f5"></span>
-          <span class="theme-name">Carbon</span>
-        </button>
-        <button class="theme-pill" data-bg="#1a1a1a" data-text="#e8e6e3" data-side="#141414">
-          <span class="theme-swatch" style="background: #1a1a1a"></span>
-          <span class="theme-name">Zenith</span>
-        </button>
-      </div>
-    </section>
-
-    <div class="divider"></div>
-
-    <!-- ── Bento ── -->
-    <section class="bento-section">
-      <div class="section-header">
-        <p class="section-eyebrow" data-reveal>Details</p>
-        <h2 class="section-heading" data-reveal="1">The small things<br />that matter most</h2>
-      </div>
-      <div class="bento">
-        <div class="bento-item" data-reveal>
-          <h3>Story Bible</h3>
-          <p>
-            Character profiles, world-building notes, and plot arcs — right beside your manuscript.
-          </p>
-          <div class="bento-mini">
-            <strong>Elena Ashworth</strong><br />
-            Age: 32 · Role: Protagonist<br />
-            <span class="hl">Motivation: Reclaim her family's lost kingdom</span>
+          <div class="story-visual">
+            <div class="story-map-caption">
+              <span>THE BIG PICTURE</span><span aria-hidden="true">↗</span>
+            </div>
+            <div class="chapter-stack">
+              <div>
+                <span>01</span><strong>The last map</strong
+                ><small>A disappearance. A first clue.</small>
+              </div>
+              <div>
+                <span>02</span><strong>A familiar stranger</strong
+                ><small>The mystery becomes personal.</small>
+              </div>
+              <div>
+                <span>03</span><strong>Beyond the harbor</strong
+                ><small>A choice with no easy return.</small>
+              </div>
+            </div>
+            <div class="map-connector" aria-hidden="true"><i></i><span>↓</span><i></i></div>
+            <div class="arc-card">
+              <div class="arc-icon" aria-hidden="true">✳</div>
+              <span>STORY ARC</span>
+              <h3>A map to somewhere new.</h3>
+              <p>Elara’s search for her father becomes a journey beyond the world she knows.</p>
+              <div class="arc-footer">
+                <span>Chapters → summaries → arcs</span><span aria-hidden="true">◇</span>
+              </div>
+            </div>
+            <span class="visual-note">An illustrative view of connected story context.</span>
           </div>
         </div>
-        <div class="bento-item" data-reveal="1">
-          <h3>Version Snapshots</h3>
-          <p>Browse your writing timeline and restore any previous version in one click.</p>
-          <div class="version-pills">
-            <span class="vpill"><i></i> v1 · 2d ago</span>
-            <span class="vpill"><i></i> v2 · Yesterday</span>
-            <span class="vpill current"><i></i> v3 · Now</span>
-          </div>
+      </section>
+      <section class="details section-shell">
+        <p class="eyebrow">THE LITTLE THINGS ADD UP</p>
+        <h2>Made for the way<br /><em>writing actually happens.</em></h2>
+        <div class="detail-grid">
+          <article>
+            <span aria-hidden="true">▤</span>
+            <h3>Keep your manuscript local.</h3>
+            <p>
+              Write and organize on your desktop. Your writing workspace doesn’t need an internet
+              connection.
+            </p>
+          </article>
+          <article>
+            <span aria-hidden="true">◇</span>
+            <h3>Take your work with you.</h3>
+            <p>
+              Export to DOCX or PDF when it’s time to share a draft, gather feedback, or move to the
+              next stage.
+            </p>
+          </article>
+          <article>
+            <span aria-hidden="true">◐</span>
+            <h3>Find your own atmosphere.</h3>
+            <p>
+              Choose a theme that feels right for the session, from a light writing space to a
+              quieter dark view.
+            </p>
+          </article>
+          <article>
+            <span aria-hidden="true">↗</span>
+            <h3>Back up with intention.</h3>
+            <p>
+              Encrypted cloud backups help protect your projects. A recovery key lets you restore on
+              another device.
+            </p>
+          </article>
         </div>
-        <div class="bento-item" data-reveal>
-          <h3>Encrypted Sync</h3>
-          <p>
-            AES-256-GCM encryption with a key derived from your identity. Your manuscripts are
-            encrypted before they leave your machine.
-          </p>
+      </section>
+      <section class="faq section-shell" id="questions">
+        <div>
+          <p class="eyebrow">GOOD TO KNOW</p>
+          <h2>A few things<br /><em>you might be wondering.</em></h2>
+          <p>Clear expectations. More room to write.</p>
         </div>
-        <div class="bento-item" data-reveal="1">
-          <h3>Works Offline</h3>
-          <p>
-            Everything runs locally. No internet needed to write, organize, or export. Sync happens
-            when you reconnect.
-          </p>
+        <div class="faq-list">
+          <details open>
+            <summary>
+              Is Zen Writer an AI that writes my book?<span aria-hidden="true">＋</span>
+            </summary>
+            <p>
+              Zen Writer is your writing workspace, with an AI companion available for conversation,
+              critique, and continuity checks. You choose when to use it, what story context to
+              include, and which suggestions to keep.
+            </p>
+          </details>
+          <details>
+            <summary>Can I write offline?<span aria-hidden="true">＋</span></summary>
+            <p>
+              Yes. Manuscripts, chapter organization, and the desktop editor work locally. AI
+              requests and cloud backups require an internet connection, a signed-in account, and
+              configured services.
+            </p>
+          </details>
+          <details>
+            <summary>
+              What happens when I have lots of chapters?<span aria-hidden="true">＋</span>
+            </summary>
+            <p>
+              Zen Writer keeps individual chapter summaries and consolidates older summaries into
+              story arcs. Relevant older summaries can be brought back into a conversation, so every
+              request doesn’t have to include the entire manuscript.
+            </p>
+          </details>
+          <details>
+            <summary>
+              Who decides what’s true in my story?<span aria-hidden="true">＋</span>
+            </summary>
+            <p>
+              You do. Approved canon stays separate from AI-extracted observations. Continuity
+              findings need your review, and you can control story facts, narrative summaries, and
+              draft attachment independently in each conversation.
+            </p>
+          </details>
+          <details>
+            <summary>
+              Which desktop platforms are available?<span aria-hidden="true">＋</span>
+            </summary>
+            <p>
+              A local Linux build has been verified. The project includes Windows and macOS
+              packaging configurations, but those installers still need platform testing and release
+              preparation. Public downloads are not available on this page yet.
+            </p>
+          </details>
         </div>
-      </div>
-    </section>
-
-    <!-- ── CTA ── -->
-    <section class="cta" id="download">
-      <h2 data-reveal>Start writing today</h2>
-      <p data-reveal="1">Free, open-source, and always will be.</p>
-      <div class="cta-btns" data-reveal="2">
-        <a href="#" class="cta-btn">
-          <svg viewBox="0 0 24 24">
-            <path
-              d="M3 5.548l7.502-.98v7.236H3V5.548zm0 13.063l7.502.98v-7.216H3v6.236zM11.502 4.4L21 3v8.804h-9.498V4.4zm0 15.36L21 21v-8.636h-9.498v7.396z"
-            />
-          </svg>
-          Windows
-        </a>
-        <a href="#" class="cta-btn">
-          <svg viewBox="0 0 24 24">
-            <path
-              d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.8-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M13 3.5c.73-.83 1.94-1.46 2.94-1.5.13 1.17-.34 2.35-1.04 3.19-.69.85-1.83 1.51-2.95 1.42-.15-1.15.41-2.35 1.05-3.11z"
-            />
-          </svg>
-          macOS
-        </a>
-        <a href="#" class="cta-btn">
-          <svg viewBox="0 0 24 24">
-            <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
-          </svg>
-          Linux
-        </a>
-      </div>
-      <p class="cta-sub" data-reveal="3">No account required · Your data stays on your machine</p>
-    </section>
-
-    <!-- ── Footer ── -->
-    <footer>
-      <div class="footer-inner">
-        <div class="footer-left">© 2026 Zen Writer</div>
-        <ul class="footer-links">
-          <li><a href="#">GitHub</a></li>
-          <li><a href="#">Privacy</a></li>
-          <li><a href="#">License</a></li>
-        </ul>
+      </section>
+      <section class="get-app section-shell" id="get-app">
+        <div class="cta-scribble" aria-hidden="true">✳</div>
+        <p class="eyebrow">YOUR NEXT CHAPTER STARTS HERE</p>
+        <h2>Make yourself<br /><em>a little writing space.</em></h2>
+        <p>
+          For the first draft, the fifth revision,<br />and the story you can’t stop thinking about.
+        </p>
+        <a class="button" href="#workspace">Explore Zen Writer <span aria-hidden="true">↑</span></a>
+        <div class="availability">
+          <span class="status-dot"></span> In development · Linux build verified · Public downloads
+          coming later
+        </div>
+      </section>
+    </main>
+    <footer class="site-footer section-shell">
+      <a class="brand" href="#top"
+        ><img src="assets/mark.svg" alt="" width="26" height="26" />zen writer</a
+      ><span>A calm home for a complicated story.</span>
+      <div>
+        <a href="#questions">Questions</a><span>© <span id="year">2026</span> Zen Writer</span>
       </div>
     </footer>
-
-    <script>
-      // Scroll reveal
-      const io = new IntersectionObserver(
-        (entries) => {
-          entries.forEach((e) => {
-            if (e.isIntersecting) e.target.classList.add('in')
-          })
-        },
-        { threshold: 0.12, rootMargin: '0px 0px -30px 0px' }
-      )
-      document.querySelectorAll('[data-reveal]').forEach((el) => io.observe(el))
-
-      // Nav scroll
-      const nav = document.getElementById('nav')
-      let ticking = false
-      window.addEventListener('scroll', () => {
-        if (!ticking) {
-          requestAnimationFrame(() => {
-            nav.classList.toggle('scrolled', scrollY > 32)
-            ticking = false
-          })
-          ticking = true
-        }
-      })
-
-      // Typewriter
-      const prose =
-        'The dawn had not yet broken when Kael stood at the edge of the old stone bridge, the river below whispering secrets to the sleeping willows. He had carried the weight of the crown for three years now, and each passing season the gold felt heavier upon his brow.'
-      const el = document.getElementById('typewriter')
-      let ci = 0
-
-      function type() {
-        if (ci >= prose.length) return
-        const cur = el.querySelector('.mock-cursor')
-        if (cur) cur.remove()
-        el.innerHTML += prose[ci]
-        const c = document.createElement('span')
-        c.className = 'mock-cursor'
-        el.appendChild(c)
-        ci++
-        const ch = prose[ci - 1]
-        const d = ch === '.' || ch === ',' ? 180 : ch === ' ' ? 50 : 30 + Math.random() * 20
-        setTimeout(type, d)
-      }
-
-      setTimeout(type, 900)
-
-      // Theme pills → mockup preview
-      const pills = document.querySelectorAll('.theme-pill')
-      const mockEditor = document.querySelector('.mock-editor')
-      const mockTitle = document.querySelector('.mock-title')
-      const mockSidebar = document.querySelector('.mock-sidebar')
-
-      pills.forEach((p) => {
-        p.addEventListener('click', () => {
-          pills.forEach((x) => x.classList.remove('active'))
-          p.classList.add('active')
-          const bg = p.dataset.bg
-          const txt = p.dataset.text
-          const side = p.dataset.side
-          mockEditor.style.transition = 'background 0.4s ease'
-          mockEditor.style.background = bg
-          mockTitle.style.transition = 'color 0.4s ease'
-          mockTitle.style.color = txt
-          mockSidebar.style.transition = 'background 0.4s ease'
-          mockSidebar.style.background = side
-          document.getElementById('typewriter').style.transition = 'color 0.4s ease'
-          document.getElementById('typewriter').style.color = txt + '88'
-        })
-      })
-
-      // Smooth scroll
-      document.querySelectorAll('a[href^="#"]').forEach((a) => {
-        a.addEventListener('click', (e) => {
-          const t = document.querySelector(a.getAttribute('href'))
-          if (t) {
-            e.preventDefault()
-            t.scrollIntoView({ behavior: 'smooth' })
-          }
-        })
-      })
-    </script>
   </body>
 </html>
