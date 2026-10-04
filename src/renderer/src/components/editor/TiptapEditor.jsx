@@ -335,6 +335,25 @@ const TiptapEditor = ({
     window.addEventListener('comments:action', handleCommentAction)
     return () => window.removeEventListener('comments:action', handleCommentAction)
   }, [editor, openCommentsSidebar])
+
+  // Handle external AI rewrite / content application
+  useEffect(() => {
+    if (!editor) return
+    const handleExternalApply = (e) => {
+      if (e.detail?.fileId === fileId && e.detail?.content) {
+        if (editor.commands?.setContentBypass) {
+          editor.commands.setContentBypass(e.detail.content)
+        } else {
+          editor.commands.setContent(e.detail.content)
+        }
+        lastSavedContent.current = e.detail.content
+        isDirtyRef.current = false
+      }
+    }
+    window.addEventListener('editor:applyContent', handleExternalApply)
+    return () => window.removeEventListener('editor:applyContent', handleExternalApply)
+  }, [editor, fileId])
+
   const flushSave = useCallback(
     async function saveEditor() {
       if (saveTimeoutRef.current) {

@@ -91,9 +91,10 @@ async function classifyIntent(userMessage, clientMode, recentTurns = [], _latest
     )
       resolvedMode = 'critique'
     else if (
-      /\b(rewrite|proofread|edit|polish|improve (?:this|the) prose|fix (?:the )?grammar)\b/i.test(
+      /\b(rewrite|proofread|edit|polish|improve (?:this|the) prose|fix (?:the )?grammar|draft (?:a |the )?(?:new )?(?:chapter|scene|passage|prose)|write (?:a |the )?(?:new )?(?:chapter|scene|passage|prose)|write it|draft it)\b/i.test(
         rawMsg
-      )
+      ) &&
+      !/\b(outline|beat\s*sheet|brainstorm|ideas?)\b/i.test(rawMsg)
     )
       resolvedMode = 'editor'
     else if (/\b(character (?:profile|sheet)|develop (?:a |the )?character)\b/i.test(rawMsg))

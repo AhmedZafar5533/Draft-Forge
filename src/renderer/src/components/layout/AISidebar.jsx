@@ -68,10 +68,10 @@ const AISidebar = () => {
         width: isOverlayMode ? 360 : rightSidebarWidth || 380,
         transition: isResizing
           ? 'none'
-          : 'width 0.25s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease'
+          : 'width 0.35s cubic-bezier(0.16, 1, 0.3, 1), transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s ease'
       }}
       className={`
-        flex flex-col h-full bg-white dark:bg-[#191919] border-l border-neutral-200/80 dark:border-neutral-800/80 shadow-xl shrink-0 z-30 relative overflow-hidden select-none animate-in fade-in slide-in-from-right-4 duration-300
+        flex flex-col h-full bg-white dark:bg-[#191919] border-l border-neutral-200/80 dark:border-neutral-800/80 shadow-xl shrink-0 z-30 relative overflow-hidden select-none animate-in fade-in slide-in-from-right-6 duration-300
         ${isOverlayMode ? 'fixed right-0 top-8 bottom-0 z-50' : 'relative'}
       `}
     >

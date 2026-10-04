@@ -4,7 +4,11 @@ import { create } from 'zustand'
 import useStore from './store'
 import { useProjectStore } from './projectStore'
 import { aiRequest } from '../utils/aiRequest'
-import { extractPlainText, getOrderedManuscriptFiles } from '../utils/textUtils'
+import {
+  extractPlainText,
+  getOrderedManuscriptFiles,
+  textToProseMirrorDoc
+} from '../utils/textUtils'
 
 let generationController = null
 let bibleFetchVersion = 0
@@ -150,6 +154,7 @@ export const useAIStore = create((set, get) => ({
     bibleFetchVersion++
     set({
       pendingBibleDiff: null,
+      pendingManuscriptDraft: null,
       storyBible: null,
       bibleProjectId: null,
       contradictionWarnings: [],
@@ -159,6 +164,7 @@ export const useAIStore = create((set, get) => ({
 
   // ── Memory System State ─────────────────────────────────────────────────────
   pendingBibleDiff: null, // { extractedIdea, diff } — drives BibleDiffModal
+  pendingManuscriptDraft: null, // { action: 'create'|'rewrite', title, content, targetFileId, wordCount }
   contradictionWarnings: [], // [{ id, text, sessionId }]
   storyBible: null,
   storyBibleChangeLog: [],
@@ -587,6 +593,9 @@ export const useAIStore = create((set, get) => ({
 
   dismissBibleDiff: () => set({ pendingBibleDiff: null }),
 
+  openManuscriptDraftModal: (draft) => set({ pendingManuscriptDraft: draft }),
+  dismissManuscriptDraftModal: () => set({ pendingManuscriptDraft: null }),
+
   dismissContradictionWarning: (id) =>
     set((state) => ({
       contradictionWarnings: state.contradictionWarnings.filter((w) => w.id !== id)
@@ -784,6 +793,7 @@ export const useAIStore = create((set, get) => ({
       let receivedResolvedMode = null
 
       let sseBuffer = ''
+      let streamingChapter = null
 
       const processSseLine = (line) => {
         if (!line.startsWith('data: ')) return
@@ -844,6 +854,65 @@ export const useAIStore = create((set, get) => ({
           // Streaming content token
           if (content) {
             fullContent += content
+
+            // Check if model is streaming a manuscript chapter artifact
+            const artifactStartMatch = fullContent.match(
+              /<(?:manuscript_chapter|artifact(?:\s+type=["']chapter["'])?)(?:\s+title=["']([^"']*)["'])?[^>]*>/i
+            )
+
+            if (artifactStartMatch) {
+              const detectedTitle =
+                (artifactStartMatch[1] || '').trim() ||
+                (userMessageContent.match(/\b((?:Chapter|Scene)\s+\d+(?::\s*[^\n,.]+)?)/i)?.[1] || '').trim() ||
+                'New Chapter'
+
+              // 1. Initialize chapter file and smoothly minimize chat window to the side
+              if (!streamingChapter) {
+                streamingChapter = {
+                  fileId: null,
+                  title: detectedTitle,
+                  isCreating: true
+                }
+
+                // Asynchronously create the file in workspace and minimize chat
+                ;(async () => {
+                  try {
+                    const store = useStore.getState()
+                    const res = await store.addItem('root', 'file', detectedTitle)
+                    if (res?.success && res.id) {
+                      streamingChapter.fileId = res.id
+                      streamingChapter.isCreating = false
+
+                      // Smoothly minimize AI chat window to the side if open in full tab
+                      if (store.activeTabId === 'ai-chat' || store.openTabs.includes('ai-chat')) {
+                        store.openAISidebar()
+                        store.closeTab('ai-chat')
+                      }
+                      store.setActiveTab(res.id)
+                    }
+                  } catch (err) {
+                    console.error('[aiStore] Error auto-creating streaming chapter file:', err)
+                  }
+                })()
+              }
+
+              // 2. Stream the accumulated chapter prose into the created file in real-time
+              const proseMatch = fullContent.match(
+                /<(?:manuscript_chapter|artifact(?:\s+type=["']chapter["'])?)[^>]*>([\s\S]*?)(?:<\/(?:manuscript_chapter|artifact)>|$)/i
+              )
+              if (proseMatch && streamingChapter.fileId) {
+                const currentProse = proseMatch[1].trim()
+                const doc = textToProseMirrorDoc(currentProse, streamingChapter.title)
+
+                window.dispatchEvent(
+                  new CustomEvent('editor:applyContent', {
+                    detail: { fileId: streamingChapter.fileId, content: doc }
+                  })
+                )
+                useStore.getState().setDocumentContent(streamingChapter.fileId, doc)
+              }
+            }
+
             window.dispatchEvent(
               new CustomEvent('ai-stream-token', {
                 detail: { sessionId, chunk: content }
@@ -929,6 +998,34 @@ export const useAIStore = create((set, get) => ({
       }
 
       if (!receivedDone) throw new Error('The response connection ended before completion')
+
+      // Finalize streaming chapter if one was created
+      if (streamingChapter?.fileId) {
+        try {
+          const proseMatch = fullContent.match(
+            /<(?:manuscript_chapter|artifact(?:\s+type=["']chapter["'])?)[^>]*>([\s\S]*?)(?:<\/(?:manuscript_chapter|artifact)>|$)/i
+          )
+          const finalProse = proseMatch ? proseMatch[1].trim() : ''
+          if (finalProse) {
+            const finalDoc = textToProseMirrorDoc(finalProse, streamingChapter.title)
+            await useStore.getState().updateItemContent(streamingChapter.fileId, finalDoc)
+            window.dispatchEvent(
+              new CustomEvent('editor:applyContent', {
+                detail: { fileId: streamingChapter.fileId, content: finalDoc }
+              })
+            )
+            useStore
+              .getState()
+              .addNotification(
+                'success',
+                `Created chapter: "${streamingChapter.title}" and streamed into manuscript!`
+              )
+          }
+        } catch (err) {
+          console.error('[aiStore] Error finalizing streaming chapter:', err)
+        }
+      }
+
       window.dispatchEvent(
         new CustomEvent('ai-stream-end', {
           detail: { sessionId, fullText: fullContent }

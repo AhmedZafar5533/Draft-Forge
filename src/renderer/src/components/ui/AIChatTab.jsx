@@ -29,6 +29,7 @@ import { useAIStore } from '../../store/aiStore'
 import Tooltip from '../ui/Tooltip'
 import { StreamingBubble } from './StreamingMessage'
 import BibleDiffModal from './BibleDiffModal'
+import ManuscriptDraftModal from '../modals/ManuscriptDraftModal'
 import { getOrderedManuscriptFiles, extractPlainText } from '../../utils/textUtils'
 const CHAT_MODE_MAP = {
   brainstormer: {
@@ -1818,6 +1819,9 @@ const AIChatTab = ({ isSidebarMode = false }) => {
         {pendingBibleDiff?.sessionId === activeChatId && (
           <BibleDiffModal sessionId={activeChatId} />
         )}
+
+        {/* ── Manuscript Draft Modal (Create Chapter / Apply Rewrite) ── */}
+        <ManuscriptDraftModal />
 
         {/* ── Consistency Checker Alert Prompt ── */}
         {showConsistencyPrompt && (

@@ -34,9 +34,13 @@ import {
   Archive,
   FileText,
   RotateCcw,
-  Pencil
+  Pencil,
+  Plus,
+  FilePlus
 } from 'lucide-react'
+import { useStore } from '../../store/store'
 import { useAIStore } from '../../store/aiStore'
+import { extractDraftDetails, parseMessageArtifacts } from '../../utils/textUtils'
 import BibleUpdateSummary from './BibleUpdateSummary'
 
 for (const [name, grammar] of Object.entries({ javascript, json, python, bash, markup }))
@@ -583,40 +587,197 @@ ClaudeProgressLadder.propTypes = {
   msg: PropTypes.object
 }
 
-/* ─── AssistantBubbleContent ──────────────────────────────────────────────── */
-const AssistantBubbleContent = memo(({ msg, isGenerating, allMessages = [] }) => {
-  const activeStatus = useAIStore((state) => state.activeStatus)
-  const { text, snapshot } = cleanMessageContent(msg.content)
-  const attachedFileName = getAttachedFileName(msg, allMessages)
-  const hasReasoning = Boolean(msg.reasoning || activeStatus === 'reasoning')
-  const hasContent = Boolean(text && text.trim().length > 0)
+/* ─── Chapter Artifact Card (Claude-style) ────────────────────────────────── */
+const ChapterArtifactCard = memo(
+  ({ artifact, isGenerating, onOpenInEditor, onCreateChapter, onApplyRewrite }) => {
+    const [isExpanded, setIsExpanded] = useState(false)
+    const [copied, setCopied] = useState(false)
 
-  const showLadder = isGenerating || hasReasoning || attachedFileName || msg.thoughtDuration
+    if (!artifact) return null
 
-  return (
-    <div className="flex flex-col gap-2">
-      {showLadder && (
-        <ClaudeProgressLadder
-          msg={msg}
-          isGenerating={isGenerating}
-          hasContent={hasContent}
-          attachedFileName={attachedFileName}
-          activeStatus={activeStatus}
-        />
-      )}
-      {hasContent && (
-        <div className={isGenerating ? 'streaming-markdown' : 'settled-markdown'}>
-          <SettledMarkdown content={text} />
+    const isStreaming = isGenerating && !artifact.isComplete
+
+    const handleCopy = (e) => {
+      e.stopPropagation()
+      navigator.clipboard.writeText(artifact.prose)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    }
+
+    return (
+      <div className="my-2.5 rounded-xl border border-purple-500/25 bg-purple-500/[0.04] dark:bg-purple-950/20 overflow-hidden shadow-sm transition-all hover:border-purple-500/40">
+        <div className="flex items-center justify-between px-3.5 py-2.5 bg-purple-500/[0.08] dark:bg-purple-900/20 border-b border-purple-500/20">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-7 h-7 rounded-lg bg-purple-500/20 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
+              <BookOpen size={14} strokeWidth={2} />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-xs text-[var(--text)] truncate block">
+                  {artifact.title || 'Chapter Draft'}
+                </span>
+                {isStreaming ? (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-medium text-purple-600 dark:text-purple-400 bg-purple-500/10 px-1.5 py-0.5 rounded-md">
+                    <span className="w-1.5 h-1.5 rounded-full bg-purple-500 animate-pulse" />
+                    Streaming into document…
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center text-[10px] font-medium text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded-md">
+                    Manuscript Chapter
+                  </span>
+                )}
+              </div>
+              <span className="text-[11px] text-[var(--muted)]">
+                {artifact.wordCount.toLocaleString()} words • Separate Artifact
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onOpenInEditor && (
+              <button
+                type="button"
+                onClick={onOpenInEditor}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--accent)] text-white text-[11px] font-medium hover:opacity-90 active:scale-95 transition-all shadow-sm cursor-pointer"
+                title="View document in editor"
+              >
+                <FileText size={11} strokeWidth={2} />
+                <span>Open in Editor</span>
+              </button>
+            )}
+
+            {!onOpenInEditor && onCreateChapter && (
+              <button
+                type="button"
+                onClick={onCreateChapter}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--accent)] text-white text-[11px] font-medium hover:opacity-90 active:scale-95 transition-all shadow-sm cursor-pointer"
+              >
+                <Plus size={11} strokeWidth={2.5} />
+                <span>Create Chapter</span>
+              </button>
+            )}
+
+            {onApplyRewrite && (
+              <button
+                type="button"
+                onClick={onApplyRewrite}
+                className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)] text-[11px] font-medium hover:bg-[var(--surface-3)] active:scale-95 transition-all cursor-pointer"
+                title="Apply rewrite to existing chapter"
+              >
+                <Pencil size={11} />
+                <span>Rewrite</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="p-1.5 rounded-lg text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-3)] transition-colors cursor-pointer"
+              title="Copy pure chapter prose"
+            >
+              {copied ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsExpanded(!isExpanded)}
+              className="p-1.5 rounded-lg text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-3)] transition-colors cursor-pointer"
+              title={isExpanded ? 'Collapse preview' : 'Expand preview'}
+            >
+              <ChevronDown
+                size={12}
+                className={`transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}`}
+              />
+            </button>
+          </div>
         </div>
-      )}
-      {snapshot && <StatusSnapshotCard snapshot={snapshot} />}
-    </div>
-  )
-})
+
+        {isExpanded && (
+          <div className="p-3.5 max-h-64 overflow-y-auto bg-[var(--surface-1)] text-xs text-[var(--text)] leading-relaxed border-t border-purple-500/15 animate-in fade-in duration-150 font-serif">
+            <SettledMarkdown content={artifact.prose} />
+          </div>
+        )}
+      </div>
+    )
+  }
+)
+ChapterArtifactCard.propTypes = {
+  artifact: PropTypes.object,
+  isGenerating: PropTypes.bool,
+  onOpenInEditor: PropTypes.func,
+  onCreateChapter: PropTypes.func,
+  onApplyRewrite: PropTypes.func
+}
+ChapterArtifactCard.displayName = 'ChapterArtifactCard'
+
+/* ─── AssistantBubbleContent ──────────────────────────────────────────────── */
+const AssistantBubbleContent = memo(
+  ({
+    msg,
+    isGenerating,
+    allMessages = [],
+    onOpenInEditor,
+    onCreateChapter,
+    onApplyRewrite
+  }) => {
+    const activeStatus = useAIStore((state) => state.activeStatus)
+    const { text, snapshot } = cleanMessageContent(msg.content)
+    const attachedFileName = getAttachedFileName(msg, allMessages)
+    const hasReasoning = Boolean(msg.reasoning || activeStatus === 'reasoning')
+    const hasContent = Boolean(text && text.trim().length > 0)
+
+    const showLadder = isGenerating || hasReasoning || attachedFileName || msg.thoughtDuration
+
+    // Separate model comments (preamble/postscript) from pure chapter prose
+    const { preamble, postscript, hasArtifact, artifact } = useMemo(
+      () => parseMessageArtifacts(text),
+      [text]
+    )
+
+    return (
+      <div className="flex flex-col gap-2">
+        {showLadder && (
+          <ClaudeProgressLadder
+            msg={msg}
+            isGenerating={isGenerating}
+            hasContent={hasContent}
+            attachedFileName={attachedFileName}
+            activeStatus={activeStatus}
+          />
+        )}
+        {hasContent && (
+          <>
+            {hasArtifact && artifact ? (
+              <div className={isGenerating ? 'streaming-markdown' : 'settled-markdown'}>
+                {preamble && <SettledMarkdown content={preamble} />}
+                <ChapterArtifactCard
+                  artifact={artifact}
+                  isGenerating={isGenerating}
+                  onOpenInEditor={onOpenInEditor}
+                  onCreateChapter={onCreateChapter}
+                  onApplyRewrite={onApplyRewrite}
+                />
+                {postscript && <SettledMarkdown content={postscript} />}
+              </div>
+            ) : (
+              <div className={isGenerating ? 'streaming-markdown' : 'settled-markdown'}>
+                <SettledMarkdown content={text} />
+              </div>
+            )}
+          </>
+        )}
+        {snapshot && <StatusSnapshotCard snapshot={snapshot} />}
+      </div>
+    )
+  }
+)
 AssistantBubbleContent.propTypes = {
   allMessages: PropTypes.array,
   isGenerating: PropTypes.bool,
-  msg: PropTypes.object
+  msg: PropTypes.object,
+  onOpenInEditor: PropTypes.func,
+  onCreateChapter: PropTypes.func,
+  onApplyRewrite: PropTypes.func
 }
 
 AssistantBubbleContent.displayName = 'AssistantBubbleContent'
@@ -823,6 +984,8 @@ export const StreamingBubble = memo(({ msg, isGenerating, allMessages = [], msgI
   const isUser = msg.role === 'user'
   const isBibleUpdate = msg.role === 'system' && msg.type === 'bible_update'
 
+  const openManuscriptDraftModal = useAIStore((state) => state.openManuscriptDraftModal)
+
   const handleRetry = useCallback(() => {
     if (isGenerating || !onSend) return
     const myIdx =
@@ -837,6 +1000,53 @@ export const StreamingBubble = memo(({ msg, isGenerating, allMessages = [], msgI
       }
     }
   }, [isGenerating, onSend, msgIndex, allMessages, msg])
+
+  const previousUserMessage = useMemo(() => {
+    if (isUser || isBibleUpdate) return ''
+    const myIdx =
+      typeof msgIndex === 'number'
+        ? msgIndex
+        : allMessages.findIndex((m) => m === msg || (m.id && m.id === msg.id))
+    const searchFrom = myIdx >= 0 ? myIdx - 1 : allMessages.length - 1
+    for (let i = searchFrom; i >= 0; i--) {
+      if (allMessages[i]?.role === 'user' && allMessages[i]?.content) {
+        return allMessages[i].content
+      }
+    }
+    return ''
+  }, [isUser, isBibleUpdate, msgIndex, allMessages, msg])
+
+  const draftDetails = useMemo(() => {
+    if (isUser || isBibleUpdate || !msg.content) return null
+    return extractDraftDetails(msg.content, previousUserMessage)
+  }, [isUser, isBibleUpdate, msg.content, previousUserMessage])
+
+  const handleOpenDraftModal = useCallback(
+    (action = 'create') => {
+      if (!openManuscriptDraftModal || !msg.content) return
+      openManuscriptDraftModal({
+        action,
+        title: draftDetails?.suggestedTitle || 'New Chapter Draft',
+        content: draftDetails?.cleanProse || cleanMessageContent(msg.content).text,
+        wordCount: draftDetails?.wordCount || 0
+      })
+    },
+    [openManuscriptDraftModal, msg.content, draftDetails]
+  )
+
+  const handleOpenInEditor = useCallback(() => {
+    const items = useStore.getState().items
+    const titleToFind = (draftDetails?.suggestedTitle || '').toLowerCase()
+    const foundFile = Object.values(items || {}).find(
+      (item) => item.type === 'file' && item.name?.toLowerCase() === titleToFind
+    )
+    if (foundFile) {
+      useStore.getState().openTab(foundFile.id)
+      useStore.getState().setActiveTab(foundFile.id)
+    } else {
+      handleOpenDraftModal('create')
+    }
+  }, [draftDetails, handleOpenDraftModal])
 
   // ── Bible update card ───────────────────────────────────────────────────
   if (isBibleUpdate) {
@@ -856,7 +1066,6 @@ export const StreamingBubble = memo(({ msg, isGenerating, allMessages = [], msgI
     return <UserMessageBubble msg={msg} isGenerating={isGenerating} onSend={onSend} />
   }
 
-  // Assistant: full-width, no container
   return (
     <div className="flex gap-3 msg-enter flex-row">
       <div className="shrink-0 w-6 h-6 rounded-md bg-purple-50/80 dark:bg-purple-950/30 border border-purple-200/40 dark:border-purple-800/40 flex items-center justify-center mt-0.5">
@@ -864,10 +1073,64 @@ export const StreamingBubble = memo(({ msg, isGenerating, allMessages = [], msgI
       </div>
 
       <div className="flex-1 min-w-0 flex flex-col gap-2">
-        <AssistantBubbleContent msg={msg} isGenerating={isGenerating} allMessages={allMessages} />
+        <AssistantBubbleContent
+          msg={msg}
+          isGenerating={isGenerating}
+          allMessages={allMessages}
+          onOpenInEditor={handleOpenInEditor}
+          onCreateChapter={() => handleOpenDraftModal('create')}
+          onApplyRewrite={() => handleOpenDraftModal('rewrite')}
+        />
+
+        {/* ── Manuscript Draft Action Card (only if not already displayed as inline artifact) ── */}
+        {!isGenerating && draftDetails?.isDraft && !draftDetails?.hasArtifact && (
+          <div className="flex items-center justify-between p-3 rounded-xl bg-purple-500/[0.07] border border-purple-500/20 text-xs">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-6 h-6 rounded-lg bg-purple-500/15 flex items-center justify-center text-purple-600 dark:text-purple-400 shrink-0">
+                <FileText size={13} strokeWidth={2} />
+              </div>
+              <div className="min-w-0">
+                <span className="font-semibold text-[var(--text)] truncate block">
+                  {draftDetails.suggestedTitle}
+                </span>
+                <span className="text-[10.5px] text-[var(--muted)]">
+                  {draftDetails.wordCount.toLocaleString()} words • Manuscript Draft
+                </span>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleOpenDraftModal('create')}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--accent)] text-white text-[11px] font-medium hover:opacity-90 active:scale-95 transition-all shadow-sm cursor-pointer"
+              >
+                <Plus size={11} strokeWidth={2.5} />
+                <span>Create Chapter</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenDraftModal('rewrite')}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)] text-[11px] font-medium hover:bg-[var(--surface-3)] active:scale-95 transition-all cursor-pointer"
+                title="Apply rewrite to existing chapter"
+              >
+                <Pencil size={11} />
+                <span>Apply Rewrite</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {!isGenerating && msg.content && (
           <div className="flex items-center gap-1.5 -ml-0.5">
             <CopyButton text={cleanMessageContent(msg.content).text} />
+            <button
+              type="button"
+              onClick={() => handleOpenDraftModal('create')}
+              className="p-1 rounded hover:bg-[var(--surface-3)] text-[var(--muted)] hover:text-[var(--text)] transition-all active:scale-90 flex items-center justify-center cursor-pointer"
+              title="Save to Manuscript (Create file or rewrite)"
+            >
+              <FilePlus size={11} />
+            </button>
             {onSend && (
               <button
                 type="button"
