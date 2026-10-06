@@ -180,6 +180,20 @@ export const createFileSystemSlice = (set, get) => ({
   // Add item with IPC persistence
   addItem: async (parentId, type, name, icon) => {
     try {
+      const items = get().items || {}
+      const parent = items[parentId]
+      const trimmedName = (name || '').trim()
+      if (parent && parent.children && trimmedName) {
+        const isDuplicate = parent.children.some((childId) => {
+          const child = items[childId]
+          return child && child.name && child.name.trim().toLowerCase() === trimmedName.toLowerCase()
+        })
+        if (isDuplicate) {
+          get().addNotification('error', `An item named "${trimmedName}" already exists in this folder.`)
+          return { success: false, error: `An item named "${trimmedName}" already exists in this folder.` }
+        }
+      }
+
       let result
 
       if (type === 'file') {
@@ -227,7 +241,7 @@ export const createFileSystemSlice = (set, get) => ({
         return result
       } else {
         console.error('Failed to create item:', result?.error)
-        get().addNotification('error', `Failed to create item: ${result?.error}`)
+        get().addNotification('error', result?.error || 'Failed to create item')
         return result
       }
     } catch (error) {
@@ -243,6 +257,36 @@ export const createFileSystemSlice = (set, get) => ({
 
   renameItem: async (id, newName) => {
     try {
+      const items = get().items || {}
+      const trimmedName = (newName || '').trim()
+      const currentItem = items[id]
+      if (currentItem && trimmedName) {
+        // Find parent
+        const parentId = Object.keys(items).find(
+          (key) => items[key]?.children && items[key].children.includes(id)
+        )
+        if (parentId && items[parentId]?.children) {
+          const isDuplicate = items[parentId].children.some((childId) => {
+            if (childId === id) return false
+            const sibling = items[childId]
+            return (
+              sibling && sibling.name && sibling.name.trim().toLowerCase() === trimmedName.toLowerCase()
+            )
+          })
+          if (isDuplicate) {
+            get().addNotification(
+              'error',
+              `An item named "${trimmedName}" already exists in this folder.`
+            )
+            set({ renamingId: null })
+            return {
+              success: false,
+              error: `An item named "${trimmedName}" already exists in this folder.`
+            }
+          }
+        }
+      }
+
       const result = await window.api.item.rename(id, newName)
 
       if (result?.success) {
@@ -254,6 +298,9 @@ export const createFileSystemSlice = (set, get) => ({
             renamingId: null
           }))
         }
+      } else if (result?.error) {
+        get().addNotification('error', result.error)
+        set({ renamingId: null })
       }
       return result
     } catch (error) {

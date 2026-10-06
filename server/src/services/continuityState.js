@@ -141,6 +141,11 @@ function deduplicateArray(arr) {
  * - SAFETY: A character is NEVER marked as dead unless the update explicitly contains
  *   status: "dead" or alive: false with a non-empty death_details field.
  */
+function normalizeInventory(value) {
+  return (value == null ? [] : Array.isArray(value) ? value.flat(Infinity) : [value]).filter(
+    (item) => item != null && item !== ''
+  )
+}
 function deepMergeEntity(existing, update) {
   if (!existing || typeof existing !== 'object') return update
   if (!update || typeof update !== 'object') return existing
@@ -216,10 +221,12 @@ function deepMergeEntity(existing, update) {
     )
   }
   if (Object.hasOwn(update, 'inventory_and_weapons'))
-    merged.inventory = update.inventory_and_weapons ? [update.inventory_and_weapons] : []
+    merged.inventory = merged.inventory_and_weapons = normalizeInventory(
+      update.inventory_and_weapons
+    )
   return merged
 }
-function mergeMasterFile(master, extractedData) {
+function mergeMasterFile(master, extractedData, { protectRules = false } = {}) {
   const target = {
     story_framework: {
       premise: extractedData.story_framework?.premise || master.story_framework?.premise || '',
@@ -277,7 +284,7 @@ function mergeMasterFile(master, extractedData) {
         target.characters[name] = deepMergeEntity(
           target.characters[name] || {
             name,
-            status: 'alive'
+            status: 'unknown'
           },
           data
         )
@@ -288,7 +295,7 @@ function mergeMasterFile(master, extractedData) {
         target.locations[name] = data
       }
     }
-    if (lore_rules) {
+    if (lore_rules && !protectRules) {
       for (const [name, data] of Object.entries(lore_rules)) {
         target.lore_rules[name] = data
       }
@@ -323,7 +330,7 @@ function mergeMasterFile(master, extractedData) {
         )
       }
     }
-    if (lore_rules) {
+    if (lore_rules && !protectRules) {
       for (const [name, data] of Object.entries(lore_rules))
         target.lore_rules[name] = deepMergeEntity(target.lore_rules[name] || {}, data)
     }
@@ -363,7 +370,7 @@ function mergeMasterFile(master, extractedData) {
   }
   return target
 }
-function updateEntityLedger(ledger, extractedData) {
+function updateEntityLedger(ledger, extractedData, { protectRules = false } = {}) {
   const target = {
     ...ledger
   }
@@ -395,7 +402,7 @@ function updateEntityLedger(ledger, extractedData) {
     }
     addEntities(characters, 'characters')
     addEntities(locations, 'locations')
-    addEntities(lore_rules, 'lore_rules')
+    if (!protectRules) addEntities(lore_rules, 'lore_rules')
     addEntities(key_items, 'key_items')
   }
 
@@ -427,6 +434,7 @@ module.exports = {
   segmentScenes,
   pullSlices,
   deepMergeEntity,
+  normalizeInventory,
   deduplicateArray,
   mergeMasterFile,
   updateEntityLedger

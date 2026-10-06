@@ -1,8 +1,40 @@
 import { createHash } from 'node:crypto'
+import fs from 'node:fs'
+import { resolveWithin } from './projectPaths.js'
 import { extractPlainText } from '../../renderer/src/utils/textUtils.js'
 
 export function chapterSourceHash(content) {
   return createHash('sha256').update(extractPlainText(content).trim()).digest('hex')
+}
+// This synchronous fence closes the gap between asynchronous canonical/canon
+// checks and publication. Include both DOCX and its editor cache: either can
+// become the canonical source depending on freshness.
+export function manuscriptStorageBasis(project, chapters) {
+  return createHash('sha256')
+    .update(
+      JSON.stringify(
+        chapters.map((file) => {
+          const paths = [
+            file.filePath,
+            ...(file.filePath?.endsWith('.docx') ? [file.filePath.slice(0, -5) + '.json'] : [])
+          ]
+          return [
+            file.id,
+            file.name,
+            paths.map((relative) => {
+              const location = resolveWithin(project, relative)
+              if (!fs.existsSync(location)) return [relative, null]
+              return [
+                relative,
+                fs.statSync(location).mtimeMs,
+                createHash('sha256').update(fs.readFileSync(location)).digest('hex')
+              ]
+            })
+          ]
+        })
+      )
+    )
+    .digest('hex')
 }
 
 export async function inspectStoryContext(summaries, chapters, readChapter) {

@@ -155,6 +155,25 @@ const api = {
   bible: { readBackup: () => ipcRenderer.invoke('bible:readBackup') },
 
   // AI Chat Persistence
+  memory: {
+    prepareIndex: (projectId, model) =>
+      ipcRenderer.invoke('memory:prepareIndex', { projectId, model }),
+    saveVectors: (projectId, model, entries) =>
+      ipcRenderer.invoke('memory:saveVectors', { projectId, model, entries }),
+    read: (projectId) => ipcRenderer.invoke('memory:read', { projectId }),
+    update: (projectId, entry) => ipcRenderer.invoke('memory:update', { projectId, entry }),
+    forget: (projectId, id) => ipcRenderer.invoke('memory:forget', { projectId, id }),
+    extract: (projectId, sessionId, turnIndex, entries) =>
+      ipcRenderer.invoke('memory:extract', { projectId, sessionId, turnIndex, entries }),
+    saveOutline: (projectId, outline) =>
+      ipcRenderer.invoke('memory:outline', { projectId, outline }),
+    approveOutline: (projectId, outline) =>
+      ipcRenderer.invoke('memory:outline', { projectId, outline, approve: true }),
+    saveStyle: (projectId, style) => ipcRenderer.invoke('memory:style', { projectId, style }),
+    writingContext: (projectId, chapterIndex, writing) =>
+      ipcRenderer.invoke('memory:writingContext', { projectId, chapterIndex, writing }),
+    tool: (projectId, tool, scope) => ipcRenderer.invoke('memory:tool', { projectId, tool, scope })
+  },
   chat: {
     saveSession: (session) => ipcRenderer.invoke('chat:saveSession', { session }),
     getSessions: (projectId) => ipcRenderer.invoke('chat:getSessions', { projectId }),
@@ -164,13 +183,27 @@ const api = {
     getSnapshots: (sessionId) => ipcRenderer.invoke('chat:getSnapshots', { sessionId })
   },
 
+  rules: {
+    read: (projectId) => ipcRenderer.invoke('rules:read', { projectId }),
+    index: (projectId, chapterIndex) =>
+      ipcRenderer.invoke('rules:index', { projectId, chapterIndex }),
+    cache: (projectId, chapterId, sourceHash, cache) =>
+      ipcRenderer.invoke('rules:cache', { projectId, chapterId, sourceHash, cache }),
+    decide: (projectId, expectedRevision, action) =>
+      ipcRenderer.invoke('rules:decide', { projectId, expectedRevision, action }),
+    propose: (projectId, expectedRevision, candidate) =>
+      ipcRenderer.invoke('rules:propose', { projectId, expectedRevision, candidate }),
+    stage: (projectId, evaluation, chapterId) =>
+      ipcRenderer.invoke('rules:stage', { projectId, evaluation, chapterId })
+  },
   // Consistency Management
   consistency: {
     beginAnalysis: (projectId, startIndex = 0, options = {}) =>
       ipcRenderer.invoke('consistency:beginAnalysis', {
         projectId,
         startIndex,
-        resume: options.resume === true
+        resume: options.resume === true,
+        setupCount: options.setupCount || 0
       }),
     finishAnalysis: (jobId, commit, options = {}) =>
       ipcRenderer.invoke('consistency:finishAnalysis', {

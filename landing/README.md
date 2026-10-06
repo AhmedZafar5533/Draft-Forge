@@ -1,19 +1,12 @@
 # Zen Writer landing page
 
-A standalone responsive product page with interactive workspace tabs, keyboard navigation, a light/dark editor preview, and expandable FAQs. Preview content is illustrative. Release information reflects the current project; add verified public download links when releases are available.
+Open `index.html` in a browser. No build step or dependencies are required.
 
-From the repository root:
+- `index.html`: page structure and content
+- `styles.css`: complete responsive design, with graphite, warm white, and lime colors
+- `script.js`: keyboard-accessible tabs, saved preview theme, single-open FAQ, and footer year
+- `assets/mark.svg`: bundled brand mark
 
-```bash
-npm run dev:landing
-```
+The workspace is an illustrative product preview. Its tabs and theme controls work; manuscript editing, the companion chat, and manuscript navigation are visual examples. Calls to action navigate within the page. Public download availability remains unchanged from the supplied page.
 
-Open the local URL printed by Vite. Build static hosting files with:
-
-```bash
-npm run build:landing
-```
-
-Publish the contents of `dist/landing` to a static host. This is separate from the Electron app and backend; it needs no credentials. Google Fonts is optional: local system and Georgia fallbacks work when it is unavailable.
-
-Page content lives in `index.html`, styling in `styles.css`, and preview interactions in `script.js`. The mark is a local SVG asset. The primary navigation leads to working page sections; no account collection or placeholder download actions are included.
+The layout adapts at 1150, 900, and 620 pixels. Fonts use the device's sans-serif family with Georgia for the manuscript. All assets are local; the page has no third-party requests or tracking. Theme persistence is optional and fails gracefully when browser storage is unavailable.

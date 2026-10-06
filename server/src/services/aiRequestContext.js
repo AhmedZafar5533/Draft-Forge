@@ -28,6 +28,8 @@ function reserveUsage(key, value) {
   usage.set(key, value)
 }
 
+const { recordUserUsage } = require('./aiUsageService')
+
 function withAIRequest(handler) {
   return async (req, res, next) => {
     const user = req.user.id
@@ -62,6 +64,11 @@ function withAIRequest(handler) {
       calls: 0,
       reserved: 0,
       tokens: 0,
+      promptTokens: 0,
+      completionTokens: 0,
+      outputTokens: 0,
+      cacheHitTokens: 0,
+      cacheMissTokens: 0,
       requestId: crypto.randomUUID(),
       reserve(tokens) {
         if ((usage.get(key) || 0) + tokens > limit)
@@ -83,6 +90,21 @@ function withAIRequest(handler) {
       const count = (active.get(user) || 1) - 1
       if (count > 0) active.set(user, count)
       else active.delete(user)
+
+      // Persist aggregated token usage to database linked strictly to this user
+      recordUserUsage({
+        userId: user,
+        promptTokens: state.promptTokens,
+        completionTokens: state.completionTokens,
+        outputTokens: state.outputTokens,
+        cacheHitTokens: state.cacheHitTokens,
+        cacheMissTokens: state.cacheMissTokens,
+        totalTokens: state.tokens,
+        calls: state.calls
+      }).catch((dbErr) => {
+        console.error('[AI Usage Ledger]', dbErr.message)
+      })
+
       // Keep failed/unknown usage reservations; never assume an interrupted provider call was free.
       const record = {
         requestId: state.requestId,
@@ -90,6 +112,11 @@ function withAIRequest(handler) {
         status: res.statusCode,
         calls: state.calls,
         tokens: state.tokens,
+        promptTokens: state.promptTokens,
+        completionTokens: state.completionTokens,
+        outputTokens: state.outputTokens,
+        cacheHitTokens: state.cacheHitTokens,
+        cacheMissTokens: state.cacheMissTokens,
         reservedTokens: state.reserved,
         durationMs: Date.now() - start,
         cancelled: state.signal.aborted,

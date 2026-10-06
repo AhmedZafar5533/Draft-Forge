@@ -1,3 +1,4 @@
+import { recoverRuleCommit, verifyRuleBackupSnapshot } from './storyRuleStore.js'
 import { exportProjectChats } from './projectAIMetadata.js'
 import { restoreProject } from './restoreProject.js'
 import { assertTrustedSender } from './ipcSecurity'
@@ -364,6 +365,7 @@ class SyncManager {
         'GET',
         `/api/bible?project_id=${encodeURIComponent(manifest.id)}`
       )
+      recoverRuleCommit(projectPath)
       const bibleFile = path.join(projectPath, '.ai', 'bible.json')
       fs.writeFileSync(
         bibleFile + '.tmp',
@@ -408,6 +410,7 @@ class SyncManager {
         }
       }
       // Sync manifest.json (always)
+      verifyRuleBackupSnapshot(projectPath, this.syncIndex)
       await this._syncFile(
         path.join(projectPath, 'manifest.json'),
         projectName,
@@ -441,7 +444,7 @@ class SyncManager {
     if (this.syncVersion !== R2SyncService.configurationVersion)
       throw new Error('Cloud account changed during backup')
     resolveWithin(this.currentProject.path, localPath)
-    if (!fs.existsSync(localPath) || /\.tmp(?:_|\.)|\.bak$/.test(relName)) return
+    if (!fs.existsSync(localPath) || /\.tmp(?:_|\.)|\.tmp$|\.bak$|\.corrupt$/.test(relName)) return
     let content = fs.readFileSync(localPath)
     const isManifest = relName === 'manifest.json'
     if (isManifest) {
@@ -559,6 +562,7 @@ class SyncManager {
       projectName,
       destPath,
       remoteFiles,
+      ownerId: this.userParams.userId,
       download: (remote, local) => R2SyncService.downloadToFile(remote, local, CryptoService),
       progress: sendProgress
     })

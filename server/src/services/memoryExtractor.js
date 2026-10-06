@@ -139,13 +139,15 @@ function formatMemoryForPrompt(memory) {
   // Decisions
   if (memory.decisions?.length) {
     lines.push('\nDECISIONS:')
-    for (const d of memory.decisions) {
+    for (const d of memory.decisions.slice(-20)) {
       const status =
-        d.status === 'locked'
-          ? '[LOCKED]'
-          : d.status === 'set_aside'
-            ? '[SET ASIDE]'
-            : '[EXPLORING]'
+        d.status === 'approved'
+          ? '[APPROVED PLAN — not manuscript canon]'
+          : d.status === 'locked'
+            ? '[LEGACY DECISION — verify approval from source]'
+            : d.status === 'set_aside'
+              ? '[SET ASIDE]'
+              : '[EXPLORING]'
       lines.push(`  ${status} ${d.what}`)
     }
   }

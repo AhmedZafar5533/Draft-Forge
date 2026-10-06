@@ -13,7 +13,7 @@ function options(messages, task, maxTokens, timeoutMs) {
   const state = context.getStore()
   if (state?.signal.aborted) throw new Error('AI task cancelled')
   if (state && ++state.calls > 50) fail('AI task call limit exceeded', 429)
-  const inputTokens = Math.ceil(messages.reduce((sum, m) => sum + String(m.content).length, 0) / 2)
+  const inputTokens = Math.ceil(JSON.stringify(messages).length / 2)
   if (inputTokens > 60000)
     fail('AI context is too large; split the manuscript into smaller sections', 413)
   state?.reserve(inputTokens + maxTokens)
@@ -27,7 +27,14 @@ function options(messages, task, maxTokens, timeoutMs) {
 }
 function track(usage) {
   const state = context.getStore()
-  if (state && usage) state.tokens += usage.total_tokens || 0
+  if (state && usage) {
+    state.tokens += usage.total_tokens || 0
+    state.promptTokens = (state.promptTokens || 0) + (usage.prompt_tokens || 0)
+    state.completionTokens = (state.completionTokens || 0) + (usage.completion_tokens || 0)
+    state.outputTokens = (state.outputTokens || 0) + (usage.completion_tokens || 0)
+    state.cacheHitTokens = (state.cacheHitTokens || 0) + (usage.prompt_cache_hit_tokens || 0)
+    state.cacheMissTokens = (state.cacheMissTokens || 0) + (usage.prompt_cache_miss_tokens || 0)
+  }
 }
 
 function structuredThinking(extraOptions, task) {
@@ -69,7 +76,9 @@ class AIService {
       try {
         const result = await this.client.chat.completions.create(
           {
-            model: /router|topic|memory/.test(task) ? process.env.AI_SMALL_MODEL || model : model,
+            model: /router|topic|memory|snapshot/.test(task)
+              ? process.env.AI_SMALL_MODEL || model
+              : model,
             ...structuredThinking(providerOptions, task),
             ...providerOptions,
             max_tokens: maxTokens,
@@ -125,10 +134,29 @@ class AIService {
       }
     }
   }
-  async getChatStream(messages, task = 'chat') {
+  async getChatStream(messages, task = 'chat', extraOptions = {}) {
     if (!process.env.DEEPSEEK_API_KEY) fail('AI provider is not configured', 503)
+    // DeepSeek requires reasoning_content during thinking-mode tool continuations.
+    // Keep it only within this request; conversation persistence remains prose-only.
+    if (
+      new URL(process.env.AI_BASE_URL || 'https://api.deepseek.com').hostname ===
+        'api.deepseek.com' &&
+      (extraOptions.tools || messages.some((message) => message.tool_calls))
+    )
+      messages = messages.map((message) =>
+        message.role === 'assistant'
+          ? { ...message, reasoning_content: message.reasoning_content || '' }
+          : message
+      )
     return this.client.chat.completions.create(
-      { model, max_tokens: 8192, messages, stream: true, stream_options: { include_usage: true } },
+      {
+        model,
+        max_tokens: 8192,
+        ...extraOptions,
+        messages,
+        stream: true,
+        stream_options: { include_usage: true }
+      },
       options(messages, task, 8192)
     )
   }

@@ -29,6 +29,7 @@ RULES:
   referenced in a future turn, it MUST be in this list. Missing details here = broken recall later.
 - options_presented: use EXACT verbatim wording from the assistant response. Do not paraphrase.
 - decisions_made: only include choices the user explicitly confirmed. Exclude explored-but-unchosen options.
+- Preserve the current task, author constraints, rejected or superseded choices and unresolved work. Clearly label plans and unaccepted chapter drafts as proposals, never events established in the manuscript. References to outlines and drafts should retain their title; originals remain searchable.
 - characters: be exhaustive. Include every named character mentioned, even briefly.
 - world: include every location, rule, or world-building detail established, even if mentioned briefly.
 - This JSON covers ONLY these turns. It is one chunk in a series.

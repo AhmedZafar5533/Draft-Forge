@@ -315,6 +315,8 @@ test('chat persistence handles quoted IDs, settings, duplicate timestamps and po
     pinnedContext: 'Use past tense',
     useStoryFacts: false,
     useNarrativeSummaries: true,
+    useCrossChatMemory: false,
+    chapterWorkflow: { outlineId: 'outline-1', version: 2 },
     sessionMemory: { decisions: [{ what: 'Choose Ada', status: 'locked' }] },
     messages: [{ id: 100, role: 'user', content: "Don't forget Ada", timestamp: 100 }],
     messageHistory: []
@@ -333,6 +335,19 @@ test('chat persistence handles quoted IDs, settings, duplicate timestamps and po
   assert.equal(loaded[session.id].pinnedContext, 'Use past tense')
   assert.equal(loaded[session.id].useStoryFacts, false)
   assert.equal(loaded[session.id].useNarrativeSummaries, true)
+  assert.equal(loaded[session.id].useCrossChatMemory, false)
+  assert.deepEqual(loaded[session.id].chapterWorkflow, session.chapterWorkflow)
+  database.saveAuthorPreference('owner-a', {
+    id: 'author:one',
+    text: 'Use restrained dialogue.',
+    global: true
+  })
+  assert.equal(database.getAuthorPreferences('owner-a').length, 1)
+  assert.equal(database.getAuthorPreferences('owner-b').length, 0)
+  database.forgetAuthorPreference('owner-b', 'author:one')
+  assert.equal(database.getAuthorPreferences('owner-a').length, 1)
+  database.forgetAuthorPreference('owner-a', 'author:one')
+  assert.equal(database.getAuthorPreferences('owner-a').length, 0)
   assert.equal(loaded[session.id].messages[0].content, "Don't forget Ada")
   assert.equal(database.getSnapshots(session.id)[0].snapshot.summary, 'Ada')
   assert.ok(fs.statSync(path.join(dir, 'data', 'projects.db')).size > 0)

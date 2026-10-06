@@ -3,6 +3,8 @@ const router = express.Router()
 const authController = require('../controllers/authController')
 const { requireClientSecret, requireAuth } = require('../middleware/authMiddleware')
 
+const { getUserUsageSummary } = require('../services/aiUsageService')
+
 router.get('/me', requireAuth, (req, res) =>
   res.json({
     user: {
@@ -16,6 +18,15 @@ router.get('/me', requireAuth, (req, res) =>
     }
   })
 )
+
+router.get('/usage', requireAuth, async (req, res) => {
+  try {
+    const summary = await getUserUsageSummary(req.user.id)
+    res.json(summary || {})
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to retrieve usage summary' })
+  }
+})
 
 // UI Renders
 router.get('/login', authController.renderLogin.bind(authController))

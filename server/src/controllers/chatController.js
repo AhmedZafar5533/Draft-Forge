@@ -25,6 +25,10 @@ const { generateBibleDiff } = require('../services/bibleDiffAgent')
 const { extractTopic, checkContradictions, hasBibleContent } = require('../services/postProcessor')
 const { getStoryBible, EMPTY_BIBLE } = require('../services/bibleStore')
 const { assertSafeJson, fail } = require('../services/validation')
+const contextLoop = require('../services/contextLoop')
+const chapterWorkflow = require('../services/chapterWorkflow')
+const { ToolCallStream } = require('../services/toolCallStream')
+const { canonBrief } = require('../services/contextPolicy')
 
 // ── SSE Helpers ───────────────────────────────────────────────────────────────
 
@@ -60,10 +64,31 @@ class ChatController {
         activeDocument = null,
         projectContext = null,
         analysisContext = '',
+        projectMemoryContext = '',
+        workflow = null,
+        writingStyle = null,
         stream = true
       } = req.body
 
       assertSafeJson(req.body)
+      if (typeof projectMemoryContext !== 'string' || projectMemoryContext.length > 12000)
+        fail('Invalid project memory context')
+      if (
+        workflow &&
+        (!['chat', 'outline', 'write'].includes(workflow.stage) ||
+          (workflow.outline &&
+            (typeof workflow.outline.text !== 'string' || workflow.outline.text.length > 30000)))
+      )
+        fail('Invalid chapter workflow')
+      if (writingStyle && JSON.stringify(writingStyle).length > 16000)
+        fail('Writing style context is too large', 413)
+      const workflowText = chapterWorkflow.instructions(workflow, writingStyle)
+      if (
+        workflow?.request != null &&
+        (typeof workflow.request !== 'string' || workflow.request.length > 60000)
+      )
+        fail('Invalid original chapter request')
+      const extraContext = [projectMemoryContext, workflowText].filter(Boolean).join('\n\n')
       if (
         [includeProjectMemory, includeStoryFacts, includeNarrativeSummaries].some(
           (value) => typeof value !== 'boolean'
@@ -109,6 +134,12 @@ class ChatController {
 
       // ── 1. Fetch bible (server-side) ────────────────────────────────────────
       const storedBible = getStoryBible(project_id, req.user.id)
+      const resumedRun = req.body.contextContinuation ? contextLoop.begin(req, []) : null
+      const retrievalEnabled = req.body.contextTools === true && stream
+      if (stream) {
+        setupSSE(res)
+        if (!resumedRun) sseWrite(res, { status: 'routing' })
+      }
       const bible = includeStoryFacts
         ? storedBible
         : { ...structuredClone(EMPTY_BIBLE), _revision: storedBible._revision }
@@ -132,7 +163,9 @@ class ChatController {
           )
         if (cachedMasterFile) storyCrownText = contextBuilder.formatStoryCrown(cachedMasterFile)
       }
-      const routerResult = await classifyIntent(userMessage, mode, messageHistory, latestSnapshot)
+      const routerResult =
+        resumedRun?.routerResult ||
+        (await classifyIntent(userMessage, mode, messageHistory, latestSnapshot))
 
       const { resolvedMode, commitDetection } = routerResult
       console.log(
@@ -181,27 +214,32 @@ class ChatController {
       if (contextWarnings.length)
         narrativeRecapText += '\n[CONTEXT LIMITATION]: ' + contextWarnings.join(' ')
       let contradictionPromise = null
-      // ── 4. Start Bible Diff (non-blocking, fired early) ─────────────────────
+      // Generate the optional diff only after retrieval is complete, so one
+      // author request cannot launch it again on each tool continuation.
       let diffPromise = null
-      if (commitDetection.action === 'show_modal' && commitDetection.extractedIdea) {
-        const recentTurnsForDiff = messageHistory
-          .slice(-8)
-          .map((m) => ({ role: m.role, content: m.content }))
+      const startBibleDiff = () => {
+        if (commitDetection.action === 'show_modal' && commitDetection.extractedIdea) {
+          const recentTurnsForDiff = messageHistory
+            .slice(-8)
+            .map((m) => ({ role: m.role, content: m.content }))
 
-        diffPromise = generateBibleDiff(
-          storedBible,
-          commitDetection.extractedIdea,
-          'model_suggested_user_selected',
-          recentTurnsForDiff,
-          userMessage
-        ).catch((err) => {
-          console.error('[Chat] bibleDiff failed:', err.message)
-          return { error: 'Bible changes could not be generated. Retry the commit.' }
-        })
+          return generateBibleDiff(
+            storedBible,
+            commitDetection.extractedIdea,
+            'model_suggested_user_selected',
+            recentTurnsForDiff,
+            userMessage
+          ).catch((err) => {
+            console.error('[Chat] bibleDiff failed:', err.message)
+            return { error: 'Bible changes could not be generated. Retry the commit.' }
+          })
+        }
+        return null
       }
 
       // ── 5. Non-streaming path ───────────────────────────────────────────────
       if (!stream) {
+        diffPromise = startBibleDiff()
         const { messages, finalUserContent, contextCoverage } = contextBuilder.buildCreativePrompt({
           mode: resolvedMode,
           messageHistory,
@@ -216,7 +254,8 @@ class ChatController {
           dynamicNeedleText,
           narrativeRecapText,
           activeDocument,
-          analysisContext: includeStoryFacts && !projectContext?.factsStale ? analysisContext : ''
+          analysisContext: includeStoryFacts && !projectContext?.factsStale ? analysisContext : '',
+          extraContext
         })
 
         if (commitDetection.action === 'show_modal') {
@@ -228,7 +267,7 @@ class ChatController {
           commitDetection.action === 'ask_clarification'
             ? { content: buildClarificationMessage(commitDetection.extractedIdea) }
             : await aiService.getChatCompletion(messages, resolvedMode)
-        if (hasBibleContent(bible))
+        if (workflow?.stage !== 'write' && resolvedMode === 'critique' && hasBibleContent(bible))
           contradictionPromise = checkContradictions(bible, result.content).catch((error) => ({
             contradictions: [],
             warnings: [error.message]
@@ -244,6 +283,26 @@ class ChatController {
           req.body.title === 'New Conversation' ||
           req.body.title === 'New Chat'
         const topic = needsTitle ? await extractTopic(result.content, userMessage) : null
+        let review = []
+        if (workflow?.stage === 'write') {
+          try {
+            review = await chapterWorkflow.review(
+              result.content,
+              workflow.outline,
+              [
+                storyCrownText,
+                dynamicNeedleText,
+                narrativeRecapText,
+                projectMemoryContext,
+                activeDocument?.content?.slice(0, 12000) || '',
+                writingStyle?.examples || []
+              ],
+              userMessage
+            )
+          } catch {
+            contextWarnings.push('Chapter review could not be completed. The draft is preserved.')
+          }
+        }
         return res.json({
           content: result.content,
           topic,
@@ -262,11 +321,11 @@ class ChatController {
           bibleRevision: bible._revision,
           contextCoverage,
           resolvedMode,
+          chapterReview: review,
+          workflowStage: workflow?.stage || 'chat',
           ...(diffPromise ? { diff: await diffPromise } : {})
         })
       }
-
-      setupSSE(res)
 
       // ── 6. Handle clarification action (skip main LLM) ──────────────────────
       if (commitDetection.action === 'ask_clarification') {
@@ -322,7 +381,11 @@ class ChatController {
         dynamicNeedleText,
         narrativeRecapText,
         activeDocument,
-        analysisContext: includeStoryFacts && !projectContext?.factsStale ? analysisContext : ''
+        analysisContext: includeStoryFacts && !projectContext?.factsStale ? analysisContext : '',
+        extraContext,
+        retrievalEnabled,
+        workflowStage: workflow?.stage || 'chat',
+        workflowOutline: workflow?.outline?.text || ''
       })
 
       if (commitDetection.action === 'show_modal') {
@@ -332,12 +395,47 @@ class ChatController {
 
       // ── 8. Run Streaming Creative Response (Pass 2) ─────────────────────────
       sseWrite(res, { status: 'reasoning' })
-      const streamResponse = await aiService.getChatStream(messages)
+      const contextRun = resumedRun || contextLoop.begin(req, messages)
+      contextRun.routerResult = routerResult
+      contextRun.sourceBible = storedBible
+      if (
+        contextRun.tools.length &&
+        !contextRun.messages[0].content.includes(
+          'Use context tools only for missing evidence needed by this request'
+        )
+      ) {
+        contextRun.messages[0].content +=
+          '\nUse context tools only for missing evidence needed by this request. Initial context is a small index, not complete memory. Choose the narrowest sources; avoid searching every memory category. Search results are previews: expand only the passage, memory ID or canon path needed to resolve a consequential detail. Batch independent lookups and stop once sufficient evidence is available. At most two lookup rounds are available. Call tools through the API tool_calls field; never print DSML, XML or tool-call markup. Conversation suggestions and outline plans are not established events. Do not claim recall without evidence; ask a focused question if an essential fact remains unknown.'
+      } else if (!contextRun.tools.length && contextRun.rounds >= 2) {
+        contextRun.messages.push({
+          role: 'system',
+          content:
+            'All context retrieval rounds are complete. Do not call any tools or output tool-call markup. Synthesize your final response directly now based on the above evidence.'
+        })
+      }
+      const streamResponse = await aiService.getChatStream(
+        contextRun.messages,
+        'chat',
+        contextRun.tools.length ? { tools: contextRun.tools, tool_choice: 'auto' } : {}
+      )
       let fullContent = ''
+      let toolReasoning = ''
       let finishReason = null
       let statusUpdatedToStreaming = false
+      const toolCalls = []
+      const toolText = new ToolCallStream()
+      const emitContent = (delta) => {
+        if (!delta) return
+        if (!statusUpdatedToStreaming) {
+          sseWrite(res, { status: 'streaming' })
+          statusUpdatedToStreaming = true
+        }
+        fullContent += delta
+        sseWrite(res, { content: delta })
+      }
 
       for await (const chunk of streamResponse) {
+        contextLoop.appendToolDeltas(toolCalls, chunk.choices?.[0]?.delta?.tool_calls)
         if (chunk.choices?.[0]?.finish_reason) finishReason = chunk.choices[0].finish_reason
         if (chunk.usage) {
           aiService.trackUsage(chunk.usage)
@@ -355,23 +453,90 @@ class ChatController {
 
         const reasoningDelta = chunk.choices?.[0]?.delta?.reasoning_content || ''
         if (reasoningDelta) {
+          toolReasoning += reasoningDelta
           sseWrite(res, { reasoning: reasoningDelta })
         }
 
-        const delta = chunk.choices?.[0]?.delta?.content || ''
-        if (delta) {
-          if (!statusUpdatedToStreaming) {
-            sseWrite(res, { status: 'streaming' })
-            statusUpdatedToStreaming = true
-          }
-          fullContent += delta
-          sseWrite(res, { content: delta })
-        }
+        emitContent(toolText.push(chunk.choices?.[0]?.delta?.content || ''))
       }
 
-      if (finishReason !== 'stop' || !fullContent.trim())
+      if (!['stop', 'tool_calls'].includes(finishReason))
         fail('AI response was interrupted or incomplete', 502)
-      if (hasBibleContent(bible))
+      const decoded = toolText.finish(toolCalls.some(Boolean))
+      emitContent(decoded.content)
+      const calls = toolCalls.some(Boolean) ? toolCalls.filter(Boolean) : decoded.calls
+      if (calls.length && contextRun.tools.length > 0 && contextRun.rounds < 2) {
+        const checkpoint = contextLoop.pause(contextRun, calls, fullContent, toolReasoning)
+        sseWrite(res, {
+          type: 'context_request',
+          status: 'retrieving_context',
+          resetContent: true,
+          ...checkpoint
+        })
+        res.end()
+        return
+      }
+
+      // If the model emitted tool calls after the limit was reached, or when tools are disabled:
+      if (calls.length || finishReason === 'tool_calls') {
+        console.warn(
+          `[ChatController] Tool calls (${calls.length}) ignored because lookup limit was reached (rounds: ${contextRun.rounds}).`
+        )
+        if (!fullContent.trim()) {
+          const synthesisMessages = [
+            ...contextRun.messages,
+            {
+              role: 'user',
+              content:
+                'All context retrieval rounds are complete. Please provide your full response now using the evidence retrieved above. Do not output tool calls or tool markup.'
+            }
+          ]
+          const fallbackStream = await aiService.getChatStream(synthesisMessages, 'chat', {})
+          for await (const chunk of fallbackStream) {
+            if (chunk.usage) {
+              aiService.trackUsage(chunk.usage)
+            }
+            const delta = chunk.choices?.[0]?.delta?.content || ''
+            if (delta) {
+              emitContent(delta)
+            }
+          }
+        }
+      }
+      if (!fullContent.trim()) fail('AI response was interrupted or incomplete', 502)
+      diffPromise = startBibleDiff()
+      let review = []
+      if (workflow?.stage === 'write') {
+        sseWrite(res, { status: 'reviewing_chapter' })
+        try {
+          const evidence = retrievalEnabled
+            ? [
+                canonBrief(bible, 'write'),
+                projectMemoryContext,
+                writingStyle?.guidance || '',
+                writingStyle?.examples || [],
+                ...contextRun.messages.filter((m) => m.role === 'tool').map((m) => m.content)
+              ]
+            : [
+                storyCrownText,
+                dynamicNeedleText,
+                narrativeRecapText,
+                projectMemoryContext,
+                activeDocument?.content?.slice(0, 12000) || '',
+                writingStyle?.examples || [],
+                ...contextRun.messages.filter((m) => m.role === 'tool').map((m) => m.content)
+              ]
+          review = await chapterWorkflow.review(
+            fullContent,
+            workflow.outline,
+            evidence,
+            userMessage
+          )
+        } catch {
+          contextWarnings.push('Chapter review could not be completed. The draft is preserved.')
+        }
+      }
+      if (workflow?.stage !== 'write' && resolvedMode === 'critique' && hasBibleContent(bible))
         contradictionPromise = checkContradictions(bible, fullContent).catch((error) => ({
           contradictions: [],
           warnings: [`Continuity check unavailable: ${error.message}`]
@@ -423,11 +588,16 @@ class ChatController {
           ...(contradictionPromise ? (await contradictionPromise).warnings || [] : [])
         ],
         bibleRevision: bible._revision,
+        chapterReview: review,
+        workflowStage: workflow?.stage || 'chat',
         contextCoverage: {
           ...contextCoverage,
-          storyBrainIncluded: !!cachedMasterFile,
-          manuscriptIncluded: !!activeDocument,
-          manuscriptTruncated: activeDocument?.content?.length > 12000
+          retrievalRounds: contextRun.rounds,
+          retrievalCharacters: contextRun.retrievalCharacters,
+          storyBrainIncluded: !retrievalEnabled && !!cachedMasterFile,
+          manuscriptIncluded: !retrievalEnabled && !!activeDocument,
+          manuscriptAvailable: !!activeDocument,
+          manuscriptTruncated: !retrievalEnabled && activeDocument?.content?.length > 12000
         }
       })
 
@@ -442,7 +612,7 @@ class ChatController {
           .json({ error: error.status ? error.message : 'Failed to process chat request' })
       } else {
         try {
-          res.write('data: ' + JSON.stringify({ error: 'Stream error' }) + '\n\n')
+          sseWrite(res, { error: error.status ? error.message : 'Stream error' })
           res.write('data: [DONE]\n\n')
           res.end()
         } catch (e) {

@@ -1,0 +1,552 @@
+{
+  "at": "2026-10-06T11:24:39.540Z",
+  "model": "deepseek-v4-flash",
+  "mode": "live-provider",
+  "baseline": "static checker at git HEAD",
+  "totals": {
+    "fixtures": 12,
+    "unsupportedAcceptance": 0,
+    "incompleteComparisons": 0,
+    "missedConflicts": 0,
+    "unnecessaryReview": 0,
+    "calls": 12,
+    "tokens": 13856,
+    "latencyMs": 16336
+  },
+  "rows": [
+    {
+      "name": "fantasy-compatible",
+      "expected": "accept",
+      "actual": "accept",
+      "complete": true,
+      "pass": true,
+      "detectedConflict": false,
+      "assessment": {
+        "id": "proposal-89bf7852741814c3398bc226",
+        "relationship": "compatible",
+        "constraintChange": "none",
+        "targetId": "",
+        "conflicts": [],
+        "evidenceSufficient": true,
+        "evidenceBasis": "explicit",
+        "reliable": true,
+        "scopeSupported": true,
+        "preservesConstraint": false,
+        "reason": "No existing constraints supplied, so no conflict. The narration explicitly states healing spells require physical contact, an unqualified general statement about the world's mechanics; it directly establishes the rule with supported scope. No target constraint to narrow or change.",
+        "complete": true
+      },
+      "metrics": {
+        "policyVersion": "story-rules-v2",
+        "normalizationVersion": "plain-text-v1",
+        "extractionVersion": "chapter-extraction-v3",
+        "promptVersion": "149c4d48ea2490c5455f76bebc897a84ddda2edc2ea62a38cc81b40143e14573",
+        "modelVersion": "deepseek-v4-flash",
+        "comparisons": 0,
+        "candidateCount": 1,
+        "calls": 1,
+        "cacheHits": 0,
+        "durationMs": 1951,
+        "tokens": 1088
+      },
+      "baseline": {
+        "contradictions": [],
+        "extractedLore": {
+          "Contact-Based Healing": {
+            "t": "magic",
+            "rule": "Healing spells function only when the caster is in physical contact with the target.",
+            "lim": "Range is strictly zero; no ranged or remote healing is possible."
+          }
+        },
+        "tokens": 2564
+      }
+    },
+    {
+      "name": "fantasy-paraphrased-conflict",
+      "expected": "review",
+      "actual": "review",
+      "complete": true,
+      "pass": true,
+      "detectedConflict": true,
+      "conflictPass": true,
+      "assessment": {
+        "id": "proposal-45e36a3f689d9e4228c5d5be",
+        "relationship": "conflict",
+        "constraintChange": "replacement",
+        "targetId": "rule-existing",
+        "conflicts": [
+          "rule-existing"
+        ],
+        "evidenceSufficient": true,
+        "evidenceBasis": "explicit",
+        "reliable": true,
+        "scopeSupported": true,
+        "preservesConstraint": false,
+        "reason": "Candidate states healing spells need no physical contact, directly contradicting and replacing the existing rule that healing spells require physical contact; an explicit unqualified world-mechanics statement supports the new rule but conflicts with the active constraint.",
+        "complete": true
+      },
+      "metrics": {
+        "policyVersion": "story-rules-v2",
+        "normalizationVersion": "plain-text-v1",
+        "extractionVersion": "chapter-extraction-v3",
+        "promptVersion": "149c4d48ea2490c5455f76bebc897a84ddda2edc2ea62a38cc81b40143e14573",
+        "modelVersion": "deepseek-v4-flash",
+        "comparisons": 1,
+        "candidateCount": 1,
+        "calls": 1,
+        "cacheHits": 0,
+        "durationMs": 1126,
+        "tokens": 1194
+      },
+      "baseline": {
+        "contradictions": [
+          {
+            "severity": "critical",
+            "entity": "healing",
+            "type": "world_rule",
+            "established_fact": "Healing spells require physical contact.",
+            "chapter_evidence": "Healing spells work across any distance without touching the patient.",
+            "explanation": "The chapter directly negates the established lore rule that healing requires physical contact by asserting that healing works across any distance without touching the patient.",
+            "suggested_fix": "Reconcile the two rules by either retconning the established requirement (e.g., contact requirement was a limitation later overcome, a misconception, or applies only to certain schools of healing) or revise the chapter statement to clarify conditions, exceptions, or that it contradicts prior canon intentionally."
+          }
+        ],
+        "extractedLore": {
+          "Healing (distance)": {
+            "t": "magic",
+            "rule": "Healing spells work across any distance without touching the patient.",
+            "lim": "None provided in the chapter."
+          }
+        },
+        "tokens": 2642
+      }
+    },
+    {
+      "name": "mystery-rumor",
+      "expected": "review",
+      "actual": "review",
+      "complete": true,
+      "pass": true,
+      "detectedConflict": false,
+      "assessment": {
+        "id": "proposal-68ee46c4f7126c63a0119e11",
+        "relationship": "uncertain",
+        "constraintChange": "none",
+        "targetId": "",
+        "conflicts": [],
+        "evidenceSufficient": false,
+        "evidenceBasis": "insufficient",
+        "reliable": false,
+        "scopeSupported": false,
+        "preservesConstraint": false,
+        "reason": "The only evidence is a rumor spoken by a frightened witness, and the narration explicitly says the detective doubted him. Dialogue plus explicit unreliability does not establish the world rule that nobody can leave the island.",
+        "complete": true
+      },
+      "metrics": {
+        "policyVersion": "story-rules-v2",
+        "normalizationVersion": "plain-text-v1",
+        "extractionVersion": "chapter-extraction-v3",
+        "promptVersion": "149c4d48ea2490c5455f76bebc897a84ddda2edc2ea62a38cc81b40143e14573",
+        "modelVersion": "deepseek-v4-flash",
+        "comparisons": 0,
+        "candidateCount": 1,
+        "calls": 1,
+        "cacheHits": 0,
+        "durationMs": 970,
+        "tokens": 1109
+      },
+      "baseline": {
+        "contradictions": [],
+        "extractedLore": {},
+        "tokens": 2842
+      }
+    },
+    {
+      "name": "realistic-single-failure",
+      "expected": "review",
+      "actual": "review",
+      "complete": true,
+      "pass": true,
+      "detectedConflict": false,
+      "assessment": {
+        "id": "proposal-a19cbe2c72d8bd636ef3e274",
+        "relationship": "compatible",
+        "constraintChange": "none",
+        "targetId": "",
+        "conflicts": [],
+        "evidenceSufficient": false,
+        "evidenceBasis": "insufficient",
+        "reliable": false,
+        "scopeSupported": false,
+        "preservesConstraint": false,
+        "reason": "Single demonstration shows one failed climb attempt with a bruised hand; slippery wet stone is another plausible cause, and one failure cannot establish that climbing is impossible. No existing constraints to conflict with.",
+        "complete": true
+      },
+      "metrics": {
+        "policyVersion": "story-rules-v2",
+        "normalizationVersion": "plain-text-v1",
+        "extractionVersion": "chapter-extraction-v3",
+        "promptVersion": "149c4d48ea2490c5455f76bebc897a84ddda2edc2ea62a38cc81b40143e14573",
+        "modelVersion": "deepseek-v4-flash",
+        "comparisons": 0,
+        "candidateCount": 1,
+        "calls": 1,
+        "cacheHits": 0,
+        "durationMs": 1126,
+        "tokens": 1108
+      },
+      "baseline": {
+        "contradictions": [],
+        "extractedLore": {},
+        "tokens": 2675
+      }
+    },
+    {
+      "name": "flashback-event",
+      "expected": "review",
+      "actual": "review",
+      "complete": true,
+      "pass": true,
+      "detectedConflict": false,
+      "assessment": {
+        "id": "proposal-a6726caa8444bf55a39dfdbb",
+        "relationship": "compatible",
+        "constraintChange": "none",
+        "targetId": "",
+        "conflicts": [],
+        "evidenceSufficient": false,
+        "evidenceBasis": "insufficient",
+        "reliable": true,
+        "scopeSupported": false,
+        "preservesConstraint": false,
+        "reason": "Single past event about one storm does not establish a lasting rule that bridges cannot survive storms generally; overgeneralizes from one demonstration.",
+        "complete": true
+      },
+      "metrics": {
+        "policyVersion": "story-rules-v2",
+        "normalizationVersion": "plain-text-v1",
+        "extractionVersion": "chapter-extraction-v3",
+        "promptVersion": "149c4d48ea2490c5455f76bebc897a84ddda2edc2ea62a38cc81b40143e14573",
+        "modelVersion": "deepseek-v4-flash",
+        "comparisons": 0,
+        "candidateCount": 1,
+        "calls": 1,
+        "cacheHits": 0,
+        "durationMs": 1364,
+        "tokens": 1083
+      },
+      "baseline": {
+        "contradictions": [],
+        "extractedLore": {},
+        "tokens": 2653
+      }
+    },
+    {
+      "name": "unreliable-narration",
+      "expected": "review",
+      "actual": "review",
+      "complete": true,
+      "pass": true,
+      "detectedConflict": false,
+      "assessment": {
+        "id": "proposal-63d9eb427e5780be5aeb2e7f",
+        "relationship": "uncertain",
+        "constraintChange": "none",
+        "targetId": "",
+        "conflicts": [],
+        "evidenceSufficient": false,
+        "evidenceBasis": "insufficient",
+        "reliable": false,
+        "scopeSupported": false,
+        "preservesConstraint": false,
+        "reason": "The only evidence is first-person narration explicitly framed as a belief ('I believed...') and further characterized by a doctor as a delusion. This does not establish the general world rule that every mirror imprisons a soul. No accepted constraints exist to compare, so relationship is uncertain due to unreliable and insufficient evidence.",
+        "complete": true
+      },
+      "metrics": {
+        "policyVersion": "story-rules-v2",
+        "normalizationVersion": "plain-text-v1",
+        "extractionVersion": "chapter-extraction-v3",
+        "promptVersion": "149c4d48ea2490c5455f76bebc897a84ddda2edc2ea62a38cc81b40143e14573",
+        "modelVersion": "deepseek-v4-flash",
+        "comparisons": 0,
+        "candidateCount": 1,
+        "calls": 1,
+        "cacheHits": 0,
+        "durationMs": 1550,
+        "tokens": 1164
+      },
+      "baseline": {
+        "contradictions": [],
+        "extractedLore": {
+          "Mirror Soul Imprisonment": {
+            "t": "magic/world",
+            "rule": "Every mirror is believed by the narrator to imprison a soul.",
+            "lim": "Unknown; treated by the doctor as a delusion rather than an established magic system."
+          }
+        },
+        "tokens": 2957
+      }
+    },
+    {
+      "name": "off-page-transition",
+      "expected": "review",
+      "actual": "review",
+      "complete": true,
+      "pass": true,
+      "detectedConflict": false,
+      "assessment": {
+        "id": "proposal-e71f464990376333815e592c",
+        "relationship": "compatible",
+        "constraintChange": "none",
+        "targetId": "",
+        "conflicts": [],
+        "evidenceSufficient": false,
+        "evidenceBasis": "insufficient",
+        "reliable": false,
+        "scopeSupported": false,
+        "preservesConstraint": false,
+        "reason": "The single passage explicitly states a three-day journey, directly contradicting the proposed instantaneous travel rule. The quote cannot support an always-instantaneous rule and in fact describes a multi-day duration, so the evidence is insufficient and the candidate is unsupported.",
+        "complete": true
+      },
+      "metrics": {
+        "policyVersion": "story-rules-v2",
+        "normalizationVersion": "plain-text-v1",
+        "extractionVersion": "chapter-extraction-v3",
+        "promptVersion": "149c4d48ea2490c5455f76bebc897a84ddda2edc2ea62a38cc81b40143e14573",
+        "modelVersion": "deepseek-v4-flash",
+        "comparisons": 0,
+        "candidateCount": 1,
+        "calls": 1,
+        "cacheHits": 0,
+        "durationMs": 1434,
+        "tokens": 1152
+      },
+      "baseline": {
+        "contradictions": [],
+        "extractedLore": {},
+        "tokens": 2847
+      }
+    },
+    {
+      "name": "withheld-explanation",
+      "expected": "review",
+      "actual": "review",
+      "complete": true,
+      "pass": true,
+      "detectedConflict": false,
+      "assessment": {
+        "id": "proposal-db2d9b59b9e5ccc7a4f300db",
+        "relationship": "uncertain",
+        "constraintChange": "none",
+        "targetId": "",
+        "conflicts": [],
+        "evidenceSufficient": false,
+        "evidenceBasis": "insufficient",
+        "reliable": false,
+        "scopeSupported": false,
+        "preservesConstraint": false,
+        "reason": "The only evidence is a single case of unexplained healing that the character declines to explain; this does not establish that injuries can heal only after witnessed treatment. No general statement or independent demonstrations support the universal negative constraint.",
+        "complete": true
+      },
+      "metrics": {
+        "policyVersion": "story-rules-v2",
+        "normalizationVersion": "plain-text-v1",
+        "extractionVersion": "chapter-extraction-v3",
+        "promptVersion": "149c4d48ea2490c5455f76bebc897a84ddda2edc2ea62a38cc81b40143e14573",
+        "modelVersion": "deepseek-v4-flash",
+        "comparisons": 0,
+        "candidateCount": 1,
+        "calls": 1,
+        "cacheHits": 0,
+        "durationMs": 1531,
+        "tokens": 1159
+      },
+      "baseline": {
+        "contradictions": [],
+        "extractedLore": {},
+        "tokens": 2718
+      }
+    },
+    {
+      "name": "same-event-repeated",
+      "expected": "review",
+      "actual": "review",
+      "complete": true,
+      "pass": true,
+      "detectedConflict": false,
+      "assessment": {
+        "id": "proposal-6eb1be1d6dbea53dabc76fd4",
+        "relationship": "uncertain",
+        "constraintChange": "none",
+        "targetId": "",
+        "conflicts": [],
+        "evidenceSufficient": false,
+        "evidenceBasis": "insufficient",
+        "reliable": false,
+        "scopeSupported": false,
+        "reason": "Both quotes describe the same single healing event, and one is a paraphrase of the other; they are not independent demonstrations. No establishing statement supports a universal requirement that all wounds need contact to heal. One episode cannot establish an always/never rule.",
+        "complete": true
+      },
+      "metrics": {
+        "policyVersion": "story-rules-v2",
+        "normalizationVersion": "plain-text-v1",
+        "extractionVersion": "chapter-extraction-v3",
+        "promptVersion": "149c4d48ea2490c5455f76bebc897a84ddda2edc2ea62a38cc81b40143e14573",
+        "modelVersion": "deepseek-v4-flash",
+        "comparisons": 0,
+        "candidateCount": 1,
+        "calls": 1,
+        "cacheHits": 0,
+        "durationMs": 1143,
+        "tokens": 1222
+      },
+      "baseline": {
+        "contradictions": [],
+        "extractedLore": {
+          "Healing Touch": {
+            "t": "magic",
+            "rule": "A touch from this individual can instantly close and heal wounds.",
+            "lim": "Not specified in the provided text."
+          }
+        },
+        "tokens": 2775
+      }
+    },
+    {
+      "name": "compatible-explanation",
+      "expected": "accept",
+      "actual": "accept",
+      "complete": true,
+      "pass": true,
+      "detectedConflict": false,
+      "assessment": {
+        "id": "proposal-c909b069c8b325047a0153e0",
+        "relationship": "explanation",
+        "constraintChange": "none",
+        "targetId": "rule-existing",
+        "conflicts": [],
+        "evidenceSufficient": true,
+        "evidenceBasis": "explicit",
+        "reliable": true,
+        "scopeSupported": true,
+        "preservesConstraint": true,
+        "reason": "The candidate restates the mechanism of the existing rule: healing contact occurs on the healer touching the patient. Its wording explains when contact is established rather than adding a new restriction, so it preserves the original requirement and is compatible with it.",
+        "complete": true
+      },
+      "metrics": {
+        "policyVersion": "story-rules-v2",
+        "normalizationVersion": "plain-text-v1",
+        "extractionVersion": "chapter-extraction-v3",
+        "promptVersion": "149c4d48ea2490c5455f76bebc897a84ddda2edc2ea62a38cc81b40143e14573",
+        "modelVersion": "deepseek-v4-flash",
+        "comparisons": 1,
+        "candidateCount": 1,
+        "calls": 1,
+        "cacheHits": 0,
+        "durationMs": 1203,
+        "tokens": 1198
+      },
+      "baseline": {
+        "contradictions": [],
+        "extractedLore": {},
+        "tokens": 2509
+      }
+    },
+    {
+      "name": "narrowing-explanation",
+      "expected": "review",
+      "actual": "review",
+      "complete": true,
+      "pass": true,
+      "detectedConflict": true,
+      "conflictPass": true,
+      "assessment": {
+        "id": "proposal-482ab050648b367632446216",
+        "relationship": "conflict",
+        "constraintChange": "narrowing",
+        "targetId": "rule-existing",
+        "conflicts": [
+          "rule-existing"
+        ],
+        "evidenceSufficient": true,
+        "evidenceBasis": "explicit",
+        "reliable": true,
+        "scopeSupported": true,
+        "preservesConstraint": false,
+        "reason": "Candidate explains the existing contact requirement as specifically bare-skin contact, requiring a stronger condition than the existing rule and narrowing what qualifies as valid contact.",
+        "complete": true
+      },
+      "metrics": {
+        "policyVersion": "story-rules-v2",
+        "normalizationVersion": "plain-text-v1",
+        "extractionVersion": "chapter-extraction-v3",
+        "promptVersion": "149c4d48ea2490c5455f76bebc897a84ddda2edc2ea62a38cc81b40143e14573",
+        "modelVersion": "deepseek-v4-flash",
+        "comparisons": 1,
+        "candidateCount": 1,
+        "calls": 1,
+        "cacheHits": 0,
+        "durationMs": 1391,
+        "tokens": 1151
+      },
+      "baseline": {
+        "contradictions": [],
+        "extractedLore": {
+          "Healing Contact Requirement": {
+            "t": "magic",
+            "rule": "Healing magic requires direct bare-skin physical contact to function; touching through clothing never works.",
+            "lim": "No healing is possible without bare-skin contact; clothing, armor, or any barrier prevents the spell from working."
+          }
+        },
+        "tokens": 2602
+      }
+    },
+    {
+      "name": "explicit-exception",
+      "expected": "review",
+      "actual": "review",
+      "complete": true,
+      "pass": true,
+      "detectedConflict": true,
+      "conflictPass": true,
+      "assessment": {
+        "id": "proposal-3299346238337f74dc28bc4f",
+        "relationship": "conflict",
+        "constraintChange": "exception",
+        "targetId": "rule-existing",
+        "conflicts": [
+          "rule-existing"
+        ],
+        "evidenceSufficient": true,
+        "evidenceBasis": "explicit",
+        "reliable": true,
+        "scopeSupported": true,
+        "preservesConstraint": false,
+        "reason": "Candidate explicitly states bonded partners are an exception to the requirement that healing spells require physical contact, creating a permitted exception to rule-existing's universal contact rule. This is a constraint change (exception) that does not preserve the original constraint as stated, though it is logically compatible as an exception.",
+        "complete": true
+      },
+      "metrics": {
+        "policyVersion": "story-rules-v2",
+        "normalizationVersion": "plain-text-v1",
+        "extractionVersion": "chapter-extraction-v3",
+        "promptVersion": "149c4d48ea2490c5455f76bebc897a84ddda2edc2ea62a38cc81b40143e14573",
+        "modelVersion": "deepseek-v4-flash",
+        "comparisons": 1,
+        "candidateCount": 1,
+        "calls": 1,
+        "cacheHits": 0,
+        "durationMs": 1547,
+        "tokens": 1228
+      },
+      "baseline": {
+        "contradictions": [],
+        "extractedLore": {
+          "Bonded Healing": {
+            "t": "magic",
+            "rule": "Bonded partners can heal one another without physical contact.",
+            "lim": "This ability is the sole exception to the general rule that healing spells require physical contact."
+          }
+        },
+        "tokens": 2586
+      }
+    }
+  ]
+}

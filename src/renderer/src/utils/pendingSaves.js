@@ -2,7 +2,14 @@ const pending = new Set()
 const queues = new Map()
 
 export function persistDocument(id, write) {
-  const task = (queues.get(id) || Promise.resolve()).catch(() => {}).then(write)
+  const task = (queues.get(id) || Promise.resolve())
+    .catch(() => {})
+    .then(write)
+    .then((result) => {
+      if (result?.success !== false && typeof window !== 'undefined')
+        window.dispatchEvent(new CustomEvent('writing:saved', { detail: { id } }))
+      return result
+    })
   queues.set(id, task)
   pending.add(task)
   task

@@ -197,6 +197,10 @@ function initSchema(db) {
     /* Optional operation; failure leaves the current state unchanged. */
   }
 
+  try {
+    db.run('ALTER TABLE contradictions ADD COLUMN details_json TEXT')
+  } catch { /* Already migrated. */ }
+
   // Indices
   db.run(`CREATE INDEX IF NOT EXISTS idx_entity_type ON entities(type);`)
   db.run(`CREATE INDEX IF NOT EXISTS idx_alias_entity ON entity_aliases(entity_id);`)
@@ -522,7 +526,8 @@ function seedFromMasterFile(projectId, db) {
             c.chapter_evidence || '',
             c.explanation || '',
             c.suggested_fix || '',
-            c.timestamp || now
+            c.timestamp || now,
+            JSON.stringify(c)
           ]
         )
       })
@@ -953,7 +958,10 @@ function getStateFromDb(db) {
   const contStmt = db.prepare('SELECT * FROM contradictions ORDER BY id ASC;')
   while (contStmt.step()) {
     const c = contStmt.getAsObject()
+    let details = {}
+    try { details = JSON.parse(c.details_json || '{}') } catch { /* Legacy finding. */ }
     contradictionsLog.push({
+      ...details,
       id: c.id,
       chapter: c.chapter_name,
       severity: c.severity,
@@ -1288,8 +1296,8 @@ export async function commitState(
       db.run('DELETE FROM contradictions;')
       contradictionsLog.forEach((c) => {
         db.run(
-          `INSERT INTO contradictions (chapter_name, severity, category, entity, established_fact, chapter_evidence, explanation, suggested_fix, resolved_status, timestamp)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO contradictions (chapter_name, severity, category, entity, established_fact, chapter_evidence, explanation, suggested_fix, resolved_status, timestamp, details_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             c.chapter || '',
             c.severity || 'warning',
@@ -1300,7 +1308,8 @@ export async function commitState(
             c.explanation || '',
             c.suggested_fix || '',
             c.resolved_status || 'unresolved',
-            c.timestamp || now
+            c.timestamp || now,
+            JSON.stringify(c)
           ]
         )
       })

@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { resolveWithin } from './projectPaths.js'
+import { readRules } from './storyRuleStore.js'
 
 function safeRelative(value) {
   if (
@@ -19,6 +20,7 @@ export async function restoreProject({
   destPath,
   remoteFiles,
   download,
+  ownerId = null,
   progress = () => {}
 }) {
   if (
@@ -89,6 +91,19 @@ export async function restoreProject({
     } else {
       // Existing backups retain compatibility with their original file layout.
       for (const relPath of remoteFiles.keys()) if (relPath !== 'manifest.json') await copy(relPath)
+    }
+    if (fs.existsSync(path.join(stage, '.rule-analysis-commit.json')))
+      throw new Error('Backup contains an incomplete rule analysis commit')
+    if (fs.existsSync(path.join(stage, '.ai/story-rules.json'))) {
+      if (!manifest.id) throw new Error('Rule backup has no project identity')
+      readRules(stage, manifest.id)
+    }
+    for (const name of ['bible.json', 'chat-sessions.json']) {
+      const metadata = path.join(stage, '.ai', name)
+      if (!fs.existsSync(metadata)) continue
+      const stored = JSON.parse(fs.readFileSync(metadata, 'utf8'))
+      if (stored.projectId !== manifest.id || (ownerId && stored.ownerId !== ownerId))
+        throw new Error('AI backup belongs to another owner or project')
     }
     manifest.projectPath = projectDir
     fs.writeFileSync(file, JSON.stringify(manifest, null, 2))

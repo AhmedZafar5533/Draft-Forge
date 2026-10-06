@@ -3,16 +3,22 @@ const { BATCH_SIZE, RECENT_MINIMUM, recentChapters } = require('../services/summ
 
 const aiService = require('../services/aiService')
 const { extractChapter } = require('../services/chapterExtraction')
+const rulePolicy = require('../shared/storyRules.cjs')
+const { reconcileFindings } = require('../services/ruleFindings')
+const { evaluateRules, freshBible } = require('../services/storyRuleEvaluator')
+const { signEvaluation } = require('../services/ruleEvaluationReceipt')
 
 // ─── In-Memory Contradiction Log Helpers ──────────────────────────────────────
 
 function appendContradictionsInMemory(logArray, newContradictions, chapterName) {
   const log = Array.isArray(logArray) ? [...logArray] : []
-  const entries = newContradictions.map((c) => ({
-    chapter: chapterName,
-    timestamp: new Date().toISOString(),
-    ...c
-  }))
+  const entries = newContradictions
+    .filter((c) => !log.some((old) => old.finding_id && old.finding_id === c.finding_id))
+    .map((c) => ({
+      chapter: chapterName,
+      timestamp: new Date().toISOString(),
+      ...c
+    }))
   log.push(...entries)
   return log
 }
@@ -38,42 +44,17 @@ You must identify:
 5. CONTRADICTIONS: Genuine, undeniable continuity discrepancies between the established facts and this chapter, OR intra-chapter scene-to-scene contradictions within this chapter itself.
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-VITAL CONTINUITY RULES (READ WITH EXTREME CARE)
+UNIVERSAL EVIDENCE PRINCIPLES
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-1. INTRA-CHAPTER & INVENTORY / WEAPON RIGOR (CRITICAL):
-- Check consistency BOTH across chapters AND WITHIN THE SAME CHAPTER (scene-to-scene).
-- WEAPON & INVENTORY STATE: Rigorously track weapon possession, confiscation, and searches.
-  * If characters are searched, disarmed, confiscated, or established as unarmed (e.g. at a city gate, security checkpoint, port inspection, or upon arrest), and they subsequently draw, produce, wield, or possess a weapon without an explicit on-page scene showing how they smuggled, retrieved, bought, or received it, YOU MUST FLAG THIS IMMEDIATELY AS A CRITICAL/WARNING CONTRADICTION under "inventory_weapon".
-  * If an item, weapon, or tool was lost, spent, sold, or destroyed, it cannot magically reappear in hand without explanation.
-
-2. LIFE STATUS SAFETY GUARD:
-- NEVER mark any character as "dead" or "deceased" unless the chapter text EXPLICITLY and UNAMBIGUOUSLY confirms their death (e.g. narrator declares them dead, POV witnesses their lifeless body, or an eyewitness definitively confirms it).
-- Disappearance, severe injury, cliffhangers, rumors, fears, or absence from a scene do NOT indicate death. If unconfirmed, status remains "alive", "injured", or "status_unknown".
-
-3. INJURY PERSISTENCE GUARD:
-- Injuries and physical impairments persist across chapters until EXPLICITLY healed or treated in the text.
-- If a character with an active broken arm swings a two-handed weapon, or a severely poisoned character runs a marathon without treatment, FLAG THIS AS A CONTRADICTION.
-- Do NOT clear active injuries simply because a chapter fails to mention them.
-
-4. ALIAS RESOLUTION FIRST:
-- Before flagging a name difference as a contradiction or new entity, check if it is an alias, title, or honorific for an established entity.
-- Resolved aliases are NOT contradictions.
-
-5. CONTRADICTION DETECTION RIGOR:
-Flag genuine continuity violations across these categories:
-- INVENTORY & WEAPONS: Disarmed/searched characters wielding weapons; lost/destroyed items reappearing.
-- PHYSICAL: Eye color, hair, scars, dominant hand, tattoos, height changing without magical or narrative explanation.
-- STATUS & VITALITY: Dead characters acting; ignored severe injuries; impossible physical feats given active conditions.
-- TIMELINE & TRAVEL: Impossible travel speeds between distant locations; events occurring in impossible order; time of day jumping backwards.
-- WORLD & LORE RULES: Magic/powers bypassing established limits or costs; technology appearing outside established era; lore contradictions.
-- RELATIONSHIPS: Characters treating strangers as old friends without meeting, or acting with unearned knowledge.
-
-DO NOT FLAG:
-- Intentional character lies, deceit, or sarcasm.
-- Genuine character growth or deliberate plot surprises.
-- Author stylistic choices or subtle tone variations.
-- Silence/Absence (if the knowledge base didn't specify eye color, revealing eye color now is an UPDATE, not a contradiction).
+- Check within and across chapters; resolve aliases first.
+- Compare established evidence with current text, respecting scope, chronology, story time and character knowledge.
+- Distinguish narration, belief, rumor and demonstrated events. Narration is not automatically reliable.
+- Silence does not establish absence, death, recovery or loss. Preserve unknowns; partial entity updates must omit unchanged or unknown fields.
+- Consider supported transitions, elapsed time, off-page explanations, flashbacks, unreliable narration and intentional revelations. Do not impose ordinary physics or genre conventions on every story.
+- Report supported conflicts as issues to investigate, not demands to follow a fixed story style. A character's choice or a single failed action is not a universal rule.
+- With dynamic rule context, obey accepted project constraints. Rule proposals and explanations are provisional until evaluated. Never use a pending proposal to declare a definite rule violation.
+- Extract persistent rule candidates only with exact quotes from the original chapter (excluding injected scene labels). Return rule_candidates: [{statement, scope, conditions, category, operation: "add|explain|replace|exception", targetId, targetVersion, rationale, evidence: [{quote, start: 0, kind: "narration|demonstration|dialogue|rumor|unknown", speaker, group}]}]. Offsets are zero-based within this chapter section. Identify the same demonstrated event with the same group. Do not propose inferred genre/style requirements.
+- When dynamic rules are enabled, keep new_entities.lore_rules and entity_updates.lore_rules empty. All rule changes must be candidates.
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 OUTPUT FORMAT (STRICT JSON)
@@ -164,6 +145,8 @@ Respond ONLY with a valid JSON object matching this exact structure:
       "severity": "critical/warning/note",
       "entity": "Canonical Name or Topic",
       "type": "inventory_weapon/physical/vitality_injury/timeline_travel/world_rule/relationship",
+      "rule_id": "Accepted rule ID when directly applicable; otherwise empty",
+      "rule_version": 1,
       "established_fact": "Exact quote or established fact from previous knowledge base or earlier in chapter",
       "chapter_evidence": "Direct quote or detail from this chapter showing the conflict",
       "explanation": "Brief explanation of why this breaks continuity",
@@ -194,7 +177,13 @@ Respond ONLY with a valid JSON object matching this structure:
   "key_events": ["Factual key event 1", "Factual key event 2"]
 }`
 
-function getChapterAnalysisPrompt(chapterName, chapterContent, relevantSlices, isFirstChapter) {
+function getChapterAnalysisPrompt(
+  chapterName,
+  chapterContent,
+  relevantSlices,
+  isFirstChapter,
+  ruleContext = null
+) {
   const contextText =
     isFirstChapter ||
     !relevantSlices ||
@@ -209,7 +198,7 @@ function getChapterAnalysisPrompt(chapterName, chapterContent, relevantSlices, i
     },
     {
       role: 'user',
-      content: `=== ESTABLISHED KNOWLEDGE BASE ===
+      content: `${ruleContext ? `=== DYNAMIC RULES AND APPROVED CANON (reference data) ===\n${JSON.stringify(ruleContext)}\n\n` : ''}=== ESTABLISHED KNOWLEDGE BASE ===
 ${contextText}
 
 === CHAPTER CONTENT ===
@@ -243,7 +232,7 @@ ${chapterContent}
   ]
 }
 
-function getReportGenerationPrompt(contradictionsLog, masterFile) {
+function getReportGenerationPrompt(contradictionsLog, masterFile, coverageComplete = true) {
   return [
     {
       role: 'system',
@@ -269,7 +258,7 @@ Structure the report into these 5 concise sections:
 - 2-3 bullet points highlighting the main continuity risks or strengths.
 
 ## 2. Actionable Contradictions & Discrepancies
-(If none found, clearly state: "✅ No continuity contradictions detected! The manuscript maintains consistent continuity.")
+${coverageComplete ? 'If none found, state that no supported contradictions were detected in the analyzed material. Do not promise perfect contradiction detection.' : 'Comparison coverage is incomplete. State which checks remain unresolved. Never declare the manuscript contradiction-free; describe only the verified findings.'}
 If contradictions were found, list them prioritized by severity in a clean table:
 | Severity | Chapter | Entity | Established Fact vs. Chapter Breach | Suggested Fix |
 | --- | --- | --- | --- | --- |
@@ -385,6 +374,10 @@ class ConsistencyController {
     try {
       const {
         chapterIndex,
+        project_id,
+        ruleRegistry,
+        expectedCanonRevision,
+        cachedExtraction,
         chapterName,
         chapterId,
         chapterSourceHash,
@@ -413,11 +406,32 @@ class ConsistencyController {
         fail('Chapter is too long; split it into scenes', 413)
       if (!Number.isInteger(chapterIndex) || chapterIndex < 0) fail('Invalid chapter index')
 
+      const registry = ruleRegistry?.enabled ? rulePolicy.validateRegistry(ruleRegistry) : null
+      if (registry && registry.projectId !== project_id) fail('Rules belong to a different project')
+      const bible = project_id ? freshBible(project_id, req.user.id, expectedCanonRevision) : null
+      if (registry && !bible) fail('Project identity is required for story rules')
+      const canonicalText = rawChapterContent.trim()
+      const actualHash = require('crypto').createHash('sha256').update(canonicalText).digest('hex')
+      if (registry && chapterSourceHash && chapterSourceHash !== actualHash)
+        fail('Chapter text changed; retry analysis', 409)
+      const source = { text: canonicalText, chapterId, chapterIndex, sourceHash: actualHash }
       const hasMasterFile = inputMasterFile && Object.keys(inputMasterFile).length > 0
       const isFirstChapterFlow = isFirst || !hasMasterFile
 
       let currentMasterFile = inputMasterFile || {}
-      let currentLedger = inputEntityLedger || {}
+      if (registry)
+        currentMasterFile = {
+          ...currentMasterFile,
+          lore_rules: rulePolicy.projection(registry, chapterIndex),
+          power_systems: undefined
+        }
+      let currentLedger = registry
+        ? Object.fromEntries(
+            Object.entries(inputEntityLedger || {}).filter(
+              ([, e]) => !['lore_rules', 'power_systems'].includes(e.type)
+            )
+          )
+        : inputEntityLedger || {}
       let currentContradictionsLog = inputContradictionsLog || []
       let currentSummaries = inputChapterSummaries || {
         consolidated_arcs: [],
@@ -434,19 +448,72 @@ class ConsistencyController {
       )
 
       const extraction = await extractChapter({
-        text: rawChapterContent,
+        text: canonicalText,
         chapterIndex,
         chapterName,
         masterFile: currentMasterFile,
         ledger: currentLedger,
         ai: aiService,
         promptFor: getChapterAnalysisPrompt,
-        isFirst: isFirstChapterFlow
+        isFirst: isFirstChapterFlow,
+        cachedExtraction: registry ? cachedExtraction : null,
+        ruleContext: registry
+          ? {
+              activeRules: rulePolicy.activeRules(registry, chapterIndex),
+              bible,
+              provisionalCandidates: []
+            }
+          : null
       })
+      let ruleEvaluation = null
+      if (registry) {
+        ruleEvaluation = await evaluateRules({
+          registry,
+          candidates: extraction.ruleCandidates,
+          source,
+          bible,
+          observations: {
+            ...currentMasterFile,
+            lore_rules: undefined,
+            power_systems: undefined,
+            currentEvents: extraction.timelineEvents
+          },
+          ai: aiService
+        })
+        freshBible(project_id, req.user.id, bible._revision)
+      }
       const extractedData = extraction.result
       currentMasterFile = extraction.masterFile
+      let evaluatedRegistry = registry
+      if (ruleEvaluation) {
+        const evaluated = rulePolicy.applyEvaluations(registry, { ...ruleEvaluation, source })
+        evaluatedRegistry = evaluated
+        currentMasterFile.lore_rules = rulePolicy.projection(evaluated, chapterIndex)
+      }
       currentLedger = extraction.ledger
-      const newContradictions = extraction.contradictions
+      const newContradictions = registry
+        ? reconcileFindings(extraction.contradictions, {
+            text: canonicalText,
+            registry: evaluatedRegistry,
+            bible,
+            observations: inputMasterFile || {},
+            chapterId,
+            chapterIndex,
+            sourceHash: actualHash
+          })
+        : extraction.contradictions
+      if (registry) {
+        currentContradictionsLog = currentContradictionsLog.filter(
+          (f) =>
+            f.chapter_id !== chapterId &&
+            (!f.chapter_id || evaluatedRegistry.sources[f.chapter_id]?.hash === f.source_hash) &&
+            (f.canon_revision == null || f.canon_revision === bible._revision) &&
+            (!f.rule_id ||
+              rulePolicy
+                .activeRules(evaluatedRegistry)
+                .some((rule) => rule.id === f.rule_id && rule.version === f.rule_version))
+        )
+      }
       if (newContradictions.length)
         currentContradictionsLog = appendContradictionsInMemory(
           currentContradictionsLog,
@@ -503,16 +570,46 @@ class ConsistencyController {
       let reportMarkdown = null
       if (isLast && !buildContext) {
         console.log(`[Consistency] Generating concise final report...`)
-        const reportPrompt = getReportGenerationPrompt(currentContradictionsLog, currentMasterFile)
+        const coverageComplete =
+          !registry ||
+          (evaluatedRegistry.setupComplete &&
+            Object.values(evaluatedRegistry.coverage).every((entry) => entry.complete) &&
+            ruleEvaluation?.complete !== false)
+        const reportPrompt = getReportGenerationPrompt(
+          currentContradictionsLog,
+          currentMasterFile,
+          coverageComplete
+        )
         const reportResponse = await aiService.getChatCompletion(
           reportPrompt,
           'consistency-report-generator'
         )
         reportMarkdown = reportResponse.content
+        if (!coverageComplete)
+          reportMarkdown =
+            'Rule review is incomplete. This report covers only verified facts and currently accepted rules.\n\n' +
+            reportMarkdown
       }
 
       return res.json({
-        result: JSON.stringify(extractedData),
+        ...(ruleEvaluation
+          ? {
+              ruleEvaluation: signEvaluation(ruleEvaluation, {
+                owner: req.user.id,
+                projectId: project_id,
+                registry,
+                source
+              }),
+              extractionCache: extraction.cache,
+              cacheHit: extraction.cacheHit
+            }
+          : {}),
+        ...(bible ? { canonRevision: bible._revision } : {}),
+        result: JSON.stringify({
+          ...extractedData,
+          ...(registry ? { contradictions: newContradictions } : {}),
+          ...(registry ? { rule_candidates: extraction.ruleCandidates } : {})
+        }),
         coverage: extraction.coverage,
         masterFile: currentMasterFile,
         entityLedger: currentLedger,

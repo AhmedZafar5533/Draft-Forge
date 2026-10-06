@@ -420,6 +420,34 @@ export const saveProject = (projectPath, manifest) => {
   }
 }
 
+/**
+ * Check if a parent folder already contains a sibling with the specified name
+ */
+export const hasSiblingWithName = (manifest, parentId, name, excludeItemId = null) => {
+  if (!manifest?.tree || !manifest.tree[parentId] || !name) return false
+  const parent = manifest.tree[parentId]
+  const children = parent.children || []
+  const normalizedTarget = name.trim().toLowerCase()
+  return children.some((childId) => {
+    if (excludeItemId && childId === excludeItemId) return false
+    const child = manifest.tree[childId]
+    return child && child.name && child.name.trim().toLowerCase() === normalizedTarget
+  })
+}
+
+/**
+ * Find parent ID for a given item ID in the manifest tree
+ */
+export const getParentId = (manifest, itemId) => {
+  if (!manifest?.tree || !itemId) return null
+  for (const [key, item] of Object.entries(manifest.tree)) {
+    if (item.children && item.children.includes(itemId)) {
+      return key
+    }
+  }
+  return null
+}
+
 // ============================================
 // FILE OPERATIONS
 // ============================================
@@ -429,6 +457,12 @@ export const saveProject = (projectPath, manifest) => {
  */
 export const createFile = async (projectPath, manifest, parentId, name) => {
   try {
+    if (hasSiblingWithName(manifest, parentId, name)) {
+      return {
+        success: false,
+        error: `An item named "${name.trim()}" already exists in this folder.`
+      }
+    }
     const fileId = `file-${generateId()}`
     const sanitizedName = sanitizeFileName(name)
     const filesDir = join(projectPath, 'Documents')
@@ -501,6 +535,12 @@ export const createFile = async (projectPath, manifest, parentId, name) => {
  */
 export const createNote = (projectPath, manifest, parentId, name, priority = 'low') => {
   try {
+    if (hasSiblingWithName(manifest, parentId, name)) {
+      return {
+        success: false,
+        error: `An item named "${name.trim()}" already exists in this folder.`
+      }
+    }
     const noteId = `note-${generateId()}`
     const sanitizedName = sanitizeFileName(name)
     const notesDir = join(projectPath, 'Notes')
@@ -566,6 +606,12 @@ export const createNote = (projectPath, manifest, parentId, name, priority = 'lo
  */
 export const createFolder = (projectPath, manifest, parentId, name, icon = 'folder') => {
   try {
+    if (hasSiblingWithName(manifest, parentId, name)) {
+      return {
+        success: false,
+        error: `An item named "${name.trim()}" already exists in this folder.`
+      }
+    }
     const folderId = `folder-${generateId()}`
 
     // Update manifest
@@ -1139,7 +1185,13 @@ export const renameItem = (projectPath, manifest, itemId, newName) => {
         error: 'Item not found'
       }
     }
-    item.name // ONLY update metadata name. Never touch disk files.
+    const parentId = getParentId(manifest, itemId)
+    if (parentId && hasSiblingWithName(manifest, parentId, newName, itemId)) {
+      return {
+        success: false,
+        error: `An item named "${newName.trim()}" already exists in this folder.`
+      }
+    }
     item.name = newName
 
     // Save manifest
@@ -1169,6 +1221,13 @@ export const moveItem = (projectPath, manifest, itemId, newParentId, newIndex) =
       return {
         success: false,
         error: 'Item or parent not found'
+      }
+    }
+
+    if (hasSiblingWithName(manifest, newParentId, item.name, itemId)) {
+      return {
+        success: false,
+        error: `An item named "${item.name?.trim()}" already exists in this folder.`
       }
     }
 

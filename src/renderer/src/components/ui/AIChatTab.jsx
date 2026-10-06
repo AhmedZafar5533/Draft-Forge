@@ -1,5 +1,9 @@
+import { runReviewedStoryAnalysis } from '../../utils/storyAnalysis'
+import StoryRulesPanel from './StoryRulesPanel'
 import { useProjectStore } from '../../store/projectStore'
 import { memoryPreferences } from '../../utils/storyContext'
+import ProjectMemoryPanel from './ProjectMemoryPanel'
+import ChapterOutlineCard from './ChapterOutlineCard'
 import PropTypes from 'prop-types'
 import { aiRequest } from '../../utils/aiRequest'
 import { flushPendingSaves } from '../../utils/pendingSaves'
@@ -556,11 +560,35 @@ const AIChatTab = ({ isSidebarMode = false }) => {
   const [showScrollBtn, setShowScrollBtn] = useState(false)
   const [hasText, setHasText] = useState(false)
   const [showPinPopover, setShowPinPopover] = useState(false)
+  const [showMemoryPanel, setShowMemoryPanel] = useState(false)
+  const storyRefreshStatus = useAIStore((state) => state.storyRefreshStatus)
+  useEffect(() => {
+    const onSaved = (event) => {
+      const state = useAIStore.getState()
+      const session = state.chatSessions[state.activeChatId]
+      const preferences = memoryPreferences(session)
+      if (
+        (preferences.useStoryFacts || preferences.useNarrativeSummaries) &&
+        getOrderedManuscriptFiles(useStore.getState().items).some(
+          (file) => file.id === event.detail.id
+        )
+      )
+        state.scheduleStoryRefresh(projectPath)
+    }
+    window.addEventListener('writing:saved', onSaved)
+    return () => {
+      window.removeEventListener('writing:saved', onSaved)
+      if (useProjectStore.getState().currentProject?.path !== projectPath)
+        useAIStore.getState().cancelStoryRefresh()
+    }
+  }, [projectPath])
   const [pinnedText, setPinnedText] = useState('')
   const [showConsistencyPrompt, setShowConsistencyPrompt] = useState(false)
   const [showChapterSelector, setShowChapterSelector] = useState(false)
   const [analysisKind, setAnalysisKind] = useState('consistency')
   const [isAnalyzing, setIsAnalyzing] = useState(false)
+  const [ruleReview, setRuleReview] = useState(null)
+  const ruleReviewRef = useRef(null)
   const [selectedChapterIds, setSelectedChapterIds] = useState(new Set())
   const [activeTurnIndex, setActiveTurnIndex] = useState(0)
   const inputRef = useRef('')
@@ -866,205 +894,56 @@ const AIChatTab = ({ isSidebarMode = false }) => {
       addChatMessage(initialCheckMessage, chatIdToUse)
       setShowChapterSelector(false)
       setSelectedChapterIds(new Set())
-      const runSequentialExtraction = async () => {
+      const run = async () => {
         let currentChapters = [...initialCheckMessage.chapters]
-        let hasError = false
-        let finalReport = null
-        let job = null
         try {
           await flushPendingSaves()
-          job = await window.api.consistency.beginAnalysis(
-            projectId,
-            projectFiles.findIndex((file) => file.id === selectedFiles[0].id),
-            { resume: buildContext }
-          )
-          currentChapters = projectFiles.slice(job.startIndex).map((file) => ({
-            id: file.id,
-            name: file.name,
-            status: 'pending',
-            result: ''
-          }))
-          useAIStore.getState().updateChatMessageCustom(
-            messageId,
-            {
-              chapters: currentChapters,
-              resumeOffset: job.resumed ? job.startIndex : 0,
-              totalChapters: buildContext ? projectFiles.length : currentChapters.length
+          const finished = await runReviewedStoryAnalysis({
+            projectPath: projectId, files: projectFiles, api: window.api,
+            request: (url, options) => aiRequest(url, { ...options, token: useStore.getState().token }),
+            signal: controller.signal, buildContext,
+            reviewInitialRules: ({ registry }) => new Promise((resolve, reject) => {
+              const finish = (error) => {
+                controller.signal.removeEventListener('abort', cancelled)
+                ruleReviewRef.current = null
+                setRuleReview(null)
+                if (error) reject(error)
+                else resolve()
+              }
+              const cancelled = () => finish(new Error('Analysis stopped'))
+              ruleReviewRef.current = finish
+              controller.signal.addEventListener('abort', cancelled, { once: true })
+              if (controller.signal.aborted) cancelled()
+              else setRuleReview({ projectPath: projectId, projectId: registry.projectId })
+            }),
+            startIndex: projectFiles.findIndex(file => file.id === selectedFiles[0].id),
+            onBegin: (job) => {
+              currentChapters = projectFiles.slice(job.startIndex).map(file => ({ id: file.id, name: file.name, status: 'pending', result: '' }))
+              useAIStore.getState().updateChatMessageCustom(messageId, {
+                chapters: currentChapters, resumeOffset: job.resumed ? job.startIndex : 0,
+                totalChapters: buildContext ? projectFiles.length : currentChapters.length
+              }, chatIdToUse)
             },
-            chatIdToUse
-          )
-          for (let i = 0; i < currentChapters.length; i++) {
-            const ch = currentChapters[i]
-            currentChapters = currentChapters.map((c, idx) =>
-              idx === i
-                ? {
-                    ...c,
-                    status: 'processing',
-                    startedAt: Date.now()
-                  }
-                : c
-            )
-            useAIStore.getState().updateChatMessageCustom(
-              messageId,
-              {
-                chapters: currentChapters
-              },
-              chatIdToUse
-            )
-            let resultText = ''
-            let isSuccess = false
-            try {
-              if (!window.api?.consistency) {
-                throw new Error(
-                  'Local consistency storage API is not loaded. Please restart the desktop application to load the updated native modules.'
-                )
-              }
-              const fileData = await window.api.file.read(ch.id)
-              const plainText = extractPlainText(fileData.content)
-              if (controller.signal.aborted) throw new Error('Analysis stopped')
-              if (!fileData.success) throw new Error(fileData.error || 'Could not read chapter')
-              const localState = await window.api.consistency.readState(job.path)
-              const localSummaries = window.api.consistency.readSummaries
-                ? await window.api.consistency.readSummaries(job.path)
-                : null
-              const token = useStore.getState().token
-              const headers = {
-                'Content-Type': 'application/json',
-                'X-Client-Secret': import.meta.env.VITE_APP_SECRET || ''
-              }
-              if (token) {
-                headers['Authorization'] = `Bearer ${token}`
-              }
-              const response = await aiRequest('/consistency/extract', {
-                token,
-                signal: controller.signal,
-                method: 'POST',
-                headers,
-                body: JSON.stringify({
-                  chapterIndex: projectFiles.findIndex((file) => file.id === ch.id),
-                  chapterName: ch.name,
-                  chapterId: ch.id,
-                  chapterSourceHash: fileData.sourceHash,
-                  buildContext,
-                  chapterContent: plainText,
-                  isFirst: projectFiles.findIndex((file) => file.id === ch.id) === 0,
-                  isLast: i === currentChapters.length - 1,
-                  masterFile: localState.masterFile,
-                  entityLedger: localState.entityLedger,
-                  contradictionsLog: localState.contradictionsLog,
-                  chapterSummaries: localSummaries
-                })
-              })
-              if (response.ok) {
-                const data = await response.json()
-                resultText = data.result
-                await window.api.consistency.writeState(job.path, {
-                  masterFile: data.masterFile,
-                  entityLedger: data.entityLedger,
-                  contradictionsLog: data.contradictionsLog,
-                  chapterInfo: {
-                    chapterIndex: projectFiles.findIndex((file) => file.id === ch.id),
-                    chapterName: ch.name,
-                    chapterId: ch.id
-                  }
-                })
-                if (data.chapterSummaries && window.api.consistency.writeSummaries) {
-                  await window.api.consistency.writeSummaries(job.path, data.chapterSummaries)
-                }
-                const filename = `ch_${String(projectFiles.findIndex((file) => file.id === ch.id) + 1).padStart(2, '0')}_extraction.json`
-                await window.api.consistency.writeExtraction(job.path, filename, resultText)
-                if (data.report) {
-                  finalReport = data.report
-                  await window.api.consistency.writeReport(job.path, finalReport)
-                }
-                isSuccess = true
-              } else if (response.status === 401) {
-                if (window.api?.auth?.logout) {
-                  window.api.auth.logout()
-                }
-                resultText = 'Authentication failed. Please sign in to use the Consistency Checker.'
-                hasError = true
-              } else {
-                const failure = await response.json().catch(() => ({}))
-                resultText = `Failed to extract consistency data: ${failure.error || `Server returned ${response.status}`}`
-                hasError = true
-              }
-            } catch (err) {
-              console.error('[Consistency] Error extracting ' + ch.name, err)
-              resultText = 'Failed to extract consistency data: ' + err.message
-              hasError = true
+            onChapter: (chapter) => {
+              currentChapters = currentChapters.map(old => old.id === chapter.id ? { ...old, ...chapter } : old)
+              useAIStore.getState().updateChatMessageCustom(messageId, { chapters: currentChapters }, chatIdToUse)
             }
-            currentChapters = currentChapters.map((c, idx) =>
-              idx === i
-                ? {
-                    ...c,
-                    status: isSuccess ? 'done' : 'error',
-                    result: resultText
-                  }
-                : c
-            )
-            useAIStore.getState().updateChatMessageCustom(
-              messageId,
-              {
-                chapters: currentChapters
-              },
-              chatIdToUse
-            )
-            if (!isSuccess) break
-          }
-          const wasCancelled = controller.signal.aborted
-          const finished = await window.api.consistency.finishAnalysis(
-            job.id,
-            !hasError && !wasCancelled,
-            { keepProgress: buildContext }
-          )
-          job = null
-          const finalSummary = wasCancelled
-            ? `${buildContext ? 'Story context build' : 'Consistency check'} stopped. The previous analysis has been preserved.`
-            : hasError
-              ? `Consistency Check finished with some errors for chapters: ${selectedFiles.map((f) => f.name).join(', ')}. Expand the red steps above to view the errors.`
-              : buildContext
-                ? `Story context built for ${projectFiles.length} chapters. Extracted facts and summaries are available; approved canon has not been changed.`
-                : `Consistency Check finished successfully for ${currentChapters.length} chapters, including dependent chapters after the selection. Expand each step to review the results.`
-          addChatMessage(
-            {
-              id: Date.now(),
-              role: 'system',
-              content:
-                finalSummary +
-                (finished.resumeAvailable
-                  ? ` ${finished.completedChapters} completed chapters were saved privately. Build story context again to resume.`
-                  : ''),
-              timestamp: Date.now()
-            },
-            chatIdToUse
-          )
-          if (finalReport && !hasError && !wasCancelled) {
-            addChatMessage(
-              {
-                id: Date.now() + 10,
-                role: 'assistant',
-                content: finalReport,
-                type: 'analysis_report',
-                timestamp: Date.now() + 10
-              },
-              chatIdToUse
-            )
-          }
+          })
+          const rules = await window.api.rules?.read(projectId)
+          const pending = rules?.proposals.filter(p => ['pending', 'unevaluated'].includes(p.status)).length || 0
+          addChatMessage({ id: Date.now(), role: 'system', timestamp: Date.now(),
+            content: `${buildContext ? 'Story context built' : 'Consistency check completed'} for ${currentChapters.length} chapters.${pending ? ` ${pending} story rules need review in Story Bible → Story Rules.` : ''}` }, chatIdToUse)
+          if (finished.report) addChatMessage({ id: Date.now() + 10, role: 'assistant',
+            content: finished.report, type: 'analysis_report', timestamp: Date.now() + 10 }, chatIdToUse)
         } catch (error) {
-          useStore.getState().addNotification('error', error.message)
+          useStore.getState().addNotification(controller.signal.aborted ? 'info' : 'error',
+            controller.signal.aborted ? 'Analysis stopped. Completed chapter progress is available when you resume.' : error.message)
         } finally {
-          if (job)
-            await window.api.consistency
-              .finishAnalysis(job.id, false, { keepProgress: buildContext })
-              .catch(() => {})
           analysisControllerRef.current = null
           setIsAnalyzing(false)
         }
       }
-      runSequentialExtraction().catch((error) =>
-        useStore.getState().addNotification('error', error.message)
-      )
+      run().catch(error => useStore.getState().addNotification('error', error.message))
     },
     [
       activeChatId,
@@ -1142,6 +1021,31 @@ const AIChatTab = ({ isSidebarMode = false }) => {
   }, [activeChatId, initNewChatSession, projectFiles, selectedChapterIds, addChatMessage])
   return (
     <>
+      {showMemoryPanel && projectPath && (
+        <ProjectMemoryPanel
+          projectPath={projectPath}
+          onClose={() => setShowMemoryPanel(false)}
+          onResume={async (outline) => {
+            try {
+              const id = activeChatId === 'new' ? initNewChatSession() : activeSession.id
+              await useAIStore.getState().resumeChapterOutline(id, outline)
+              addChatMessage(
+                {
+                  id: crypto.randomUUID(),
+                  role: 'system',
+                  content: outline.text,
+                  outlineId: outline.id,
+                  outlineVersion: outline.version,
+                  timestamp: Date.now()
+                },
+                id
+              )
+            } catch (error) {
+              useStore.getState().addNotification('error', error.message)
+            }
+          }}
+        />
+      )}
       <style>{`
         .chat-root {
           --surface-1: var(--color-notion-bg, #ffffff);
@@ -1335,6 +1239,20 @@ const AIChatTab = ({ isSidebarMode = false }) => {
           )}
 
           {/* Welcome Banner */}
+          {storyRefreshStatus && (
+            <div
+              role="status"
+              className="px-5 py-2 text-xs text-[var(--muted)] flex justify-between"
+            >
+              <span>
+                Refreshing story context: {storyRefreshStatus.chapter}
+                {storyRefreshStatus.total
+                  ? ` (${storyRefreshStatus.current}/${storyRefreshStatus.total})`
+                  : ''}
+              </span>
+              <button onClick={() => useAIStore.getState().cancelStoryRefresh()}>Stop</button>
+            </div>
+          )}
           <div
             className={`transition-all duration-500 ease-out overflow-hidden flex flex-col items-center justify-center shrink-0 ${isWelcome ? 'min-h-[40vh] opacity-100 py-8 px-4' : 'h-0 opacity-0 pointer-events-none p-0'}`}
           >
@@ -1390,6 +1308,31 @@ const AIChatTab = ({ isSidebarMode = false }) => {
                           msgIndex={idx}
                           onSend={handleSend}
                         />
+                        {msg.outlineId && !msg.isStreaming && (
+                          <ChapterOutlineCard
+                            projectPath={projectPath}
+                            sessionId={activeSession.id}
+                            outlineId={msg.outlineId}
+                            onSend={handleSend}
+                            disabled={isGenerating}
+                          />
+                        )}
+                        {msg.chapterReview?.length > 0 && (
+                          <details className="mt-2 rounded-lg border border-[var(--border)] p-3 text-sm">
+                            <summary>
+                              Chapter review · {msg.chapterReview.length} suggested fixes
+                            </summary>
+                            {msg.chapterReview.map((finding, index) => (
+                              <div key={index} className="mt-3 space-y-1">
+                                <p>{finding.explanation}</p>
+                                <blockquote className="text-[var(--muted)]">
+                                  {finding.passage}
+                                </blockquote>
+                                <p>{finding.suggestedFix}</p>
+                              </div>
+                            ))}
+                          </details>
+                        )}
                       </div>
                     )
                   })}
@@ -1512,6 +1455,27 @@ const AIChatTab = ({ isSidebarMode = false }) => {
                     </Tooltip>
 
                     <div className="w-px h-4 bg-[var(--border)] mx-1" />
+
+                    <label
+                      className="text-[11px] flex items-center gap-1"
+                      title="Use project decisions and search previous chats. Turning this off also excludes this chat from future recall."
+                    >
+                      <input
+                        type="checkbox"
+                        checked={activeSession.useCrossChatMemory !== false}
+                        onChange={(event) =>
+                          changeContextPreference('useCrossChatMemory', event.target.checked)
+                        }
+                      />
+                      Cross-chat memory
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setShowMemoryPanel(true)}
+                      className="text-[11px] rounded px-2 py-1 hover:bg-[var(--surface-3)]"
+                    >
+                      Manage memory
+                    </button>
 
                     {[
                       [
@@ -1824,6 +1788,31 @@ const AIChatTab = ({ isSidebarMode = false }) => {
         <ManuscriptDraftModal />
 
         {/* ── Consistency Checker Alert Prompt ── */}
+        {ruleReview && (
+          <div className="fixed inset-0 z-[210] flex items-center justify-center p-6 bg-black/30 backdrop-blur-[6px]">
+            <div role="dialog" aria-modal="true" aria-label="Review initial story rules"
+              className="w-full max-w-3xl max-h-[85vh] overflow-y-auto rounded-2xl bg-[var(--surface-1)] border border-[var(--border-strong)] p-6 shadow-2xl space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="font-semibold">Review the foundation before checking consistency</h2>
+                <button onClick={() => analysisControllerRef.current?.abort()}
+                  className="rounded border border-[var(--border)] px-3 py-1.5 text-xs">
+                  Cancel check
+                </button>
+              </div>
+              <p className="text-sm text-[var(--muted)]">
+                Discover rules from the opening chapters, then approve, edit, reject or defer them.
+                Your check continues after you finish review. You can finish with no accepted rules.
+              </p>
+              <StoryRulesPanel projectPath={ruleReview.projectPath} projectId={ruleReview.projectId}
+                bible={useAIStore.getState().bibleProjectId === ruleReview.projectId ? useAIStore.getState().storyBible : null}
+                onEditBible={() => {
+                  analysisControllerRef.current?.abort()
+                  useStore.getState().openTab('ai-story-bible')
+                }}
+                onReviewComplete={() => ruleReviewRef.current?.()} />
+            </div>
+          </div>
+        )}
         {showConsistencyPrompt && (
           <div className="fixed inset-0 z-[200] flex items-center justify-center p-6 bg-black/30 backdrop-blur-[6px] animate-in fade-in duration-150">
             <div className="w-full max-w-sm bg-[var(--surface-1)] border border-[var(--border-strong)] rounded-2xl p-6 shadow-2xl space-y-4 animate-in zoom-in-95 duration-200">

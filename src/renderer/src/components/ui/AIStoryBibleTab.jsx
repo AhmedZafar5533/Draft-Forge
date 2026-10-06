@@ -1,3 +1,4 @@
+import StoryRulesPanel from './StoryRulesPanel'
 import PropTypes from 'prop-types'
 import { aiRequest } from '../../utils/aiRequest'
 import { useState, useEffect, useCallback } from 'react'
@@ -38,6 +39,25 @@ export default function AIStoryBibleTab() {
 
   // Tabs: 'metadata', 'characters', 'world', 'plot', 'changelog'
   const [activeSection, setActiveSection] = useState('metadata')
+  const [ruleStatus, setRuleStatus] = useState(null)
+  useEffect(() => {
+    if (!projectPath || !window.api?.rules?.index) return
+    let cancelled = false
+    const load = async () => {
+      try {
+        const status = await window.api.rules.index(projectPath)
+        if (!cancelled) setRuleStatus({ projectId, ...status })
+      } catch {
+        if (!cancelled) setRuleStatus(null)
+      }
+    }
+    load()
+    window.addEventListener('story-rules-updated', load)
+    return () => {
+      cancelled = true
+      window.removeEventListener('story-rules-updated', load)
+    }
+  }, [projectId, projectPath])
 
   // Local state copy of the bible for editing
   const [editedBible, setEditedBible] = useState(() =>
@@ -126,9 +146,13 @@ export default function AIStoryBibleTab() {
   }
   if (!editedBible) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center p-8 bg-[var(--color-notion-bg)] text-[var(--color-notion-text-dim)] text-center">
+      <div className="flex-1 overflow-y-auto p-8 bg-[var(--color-notion-bg)] text-[var(--color-notion-text)]">
         <Book size={48} className="text-stone-300 dark:text-stone-700 mb-3" />
-        <span className="text-sm font-medium">No Story Bible found for this project.</span>
+        <p className="text-sm font-medium">No approved Story Bible entries yet.</p>
+        <p className="mt-2 text-sm text-[var(--color-notion-text-dim)]">
+          Manuscript rules and their review are available below. Initialize the Bible to add author
+          canon.
+        </p>
         <button
           onClick={() => {
             // Initialize empty story bible structure
@@ -167,6 +191,14 @@ export default function AIStoryBibleTab() {
         >
           Initialize Story Bible
         </button>
+        <div className="mt-8 max-w-3xl">
+          <StoryRulesPanel
+            projectPath={projectPath}
+            projectId={projectId}
+            bible={null}
+            onEditBible={() => setActiveSection('world')}
+          />
+        </div>
       </div>
     )
   }
@@ -234,6 +266,21 @@ export default function AIStoryBibleTab() {
               World & Setting
             </button>
             <button
+              onClick={() => setActiveSection('rules')}
+              className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold text-left ${activeSection === 'rules' ? 'text-indigo-600 bg-indigo-50 dark:bg-indigo-950/20' : 'text-stone-500'}`}
+            >
+              <Check size={14} />
+              <span>
+                Story Rules
+                {ruleStatus?.projectId === projectId && (
+                  <span className="block mt-0.5 text-[10px] font-normal">
+                    {ruleStatus.count} accepted
+                    {ruleStatus.pendingCount ? ` · ${ruleStatus.pendingCount} to review` : ''}
+                  </span>
+                )}
+              </span>
+            </button>
+            <button
               onClick={() => setActiveSection('plot')}
               className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold text-left transition-all duration-150 ${activeSection === 'plot' ? 'bg-indigo-50 dark:bg-indigo-950/20 text-indigo-600 dark:text-indigo-400 font-bold' : 'text-stone-500 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800/40'}`}
             >
@@ -287,6 +334,14 @@ export default function AIStoryBibleTab() {
               updateField={updateField}
               handleAddTag={handleAddTag}
               handleRemoveTag={handleRemoveTag}
+            />
+          )}
+          {activeSection === 'rules' && (
+            <StoryRulesPanel
+              projectPath={projectPath}
+              projectId={projectId}
+              bible={storyBible}
+              onEditBible={() => setActiveSection('world')}
             />
           )}
           {activeSection === 'plot' && (

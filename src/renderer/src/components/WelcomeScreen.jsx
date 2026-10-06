@@ -112,13 +112,21 @@ ActionCard.propTypes = {
 /* ─── Recent Project Row ───────────────────────────────────────── */
 const ProjectRow = ({ project, onClick, onRemove, formatDate }) => {
   return (
-    <button
+    <div
+      role="button"
+      tabIndex={0}
       onClick={() => onClick(project.path)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          onClick(project.path)
+        }
+      }}
       className="
         w-full flex items-center gap-3.5
         px-4 py-3
         transition-all duration-150 ease-out
-        group/row
+        group/row cursor-pointer select-none
       "
       style={{
         color: 'var(--color-notion-text)'
@@ -204,7 +212,7 @@ const ProjectRow = ({ project, onClick, onRemove, formatDate }) => {
           "
         />
       </div>
-    </button>
+    </div>
   )
 }
 ProjectRow.propTypes = {

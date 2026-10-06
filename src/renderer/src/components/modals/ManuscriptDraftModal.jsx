@@ -102,6 +102,12 @@ export default function ManuscriptDraftModal() {
       const newFileId = res.id
       const doc = textToProseMirrorDoc(content, title.trim())
       await updateItemContent(newFileId, doc)
+      useAIStore.getState().refreshAcceptedStyle(pendingManuscriptDraft.sessionId, newFileId)
+      useAIStore
+        .getState()
+        .scheduleStoryRefresh(
+          useAIStore.getState().chatSessions[pendingManuscriptDraft.sessionId]?.project_id
+        )
 
       // Smoothly minimize AI chat if on full tab
       const store = useStore.getState()
@@ -143,6 +149,12 @@ export default function ManuscriptDraftModal() {
       // 2. Convert and write new content
       const doc = textToProseMirrorDoc(content, currentItem?.name || title)
       await updateItemContent(targetFileId, doc)
+      useAIStore.getState().refreshAcceptedStyle(pendingManuscriptDraft.sessionId, targetFileId)
+      useAIStore
+        .getState()
+        .scheduleStoryRefresh(
+          useAIStore.getState().chatSessions[pendingManuscriptDraft.sessionId]?.project_id
+        )
 
       // 3. Dispatch live update event for open editor
       window.dispatchEvent(
@@ -289,7 +301,8 @@ export default function ManuscriptDraftModal() {
               <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl flex items-start gap-2.5 text-xs text-amber-700 dark:text-amber-300">
                 <ShieldCheck size={16} className="shrink-0 mt-0.5 text-amber-500" />
                 <span>
-                  <strong>Safety snapshot enabled:</strong> A version backup of &quot;{targetDocName}&quot; will be created before updating so you can revert anytime.
+                  <strong>Safety snapshot enabled:</strong> A version backup of &quot;
+                  {targetDocName}&quot; will be created before updating so you can revert anytime.
                 </span>
               </div>
             </>

@@ -20,7 +20,8 @@ import {
   CloudOff,
   RefreshCw,
   AlertCircle,
-  Database
+  Database,
+  X
 } from 'lucide-react'
 import {
   DndContext,
@@ -84,6 +85,130 @@ const NOTE_PRIORITY_COLORS = {
 
 const getNotePriorityColors = (priority) =>
   NOTE_PRIORITY_COLORS[priority] || NOTE_PRIORITY_COLORS.low
+
+/* ─── Name Conflict Modal (Drag & Drop) ────────────────────────── */
+const NameConflictModal = ({ conflict, onConfirm, onCancel }) => {
+  const [name, setName] = useState(conflict?.suggestedName || '')
+  const [error, setError] = useState('')
+
+  if (!conflict) return null
+
+  const targetName = conflict.targetItem?.name || 'Destination'
+  const itemName = conflict.draggedItem?.name || 'Item'
+
+  const handleSubmit = (e) => {
+    e.preventDefault()
+    const trimmed = name.trim()
+    if (!trimmed) {
+      setError('Name cannot be empty')
+      return
+    }
+
+    // Check if new name still collides with children of target folder
+    const targetChildren = conflict.targetItem?.children || []
+    const collides = targetChildren.some((childId) => {
+      if (childId === conflict.draggedItem?.id) return false
+      const child = conflict.items?.[childId]
+      return child && child.name && child.name.trim().toLowerCase() === trimmed.toLowerCase()
+    })
+
+    if (collides) {
+      setError(`An item named "${trimmed}" already exists in this folder.`)
+      return
+    }
+
+    onConfirm(trimmed)
+  }
+
+  return (
+    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+      <div
+        className="w-full max-w-md rounded-2xl shadow-2xl border overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+        style={{
+          background: 'var(--modal-bg, var(--surface-1, #1e1e1e))',
+          borderColor: 'var(--modal-border, rgba(255,255,255,0.1))',
+          color: 'var(--modal-text, #e2e8f0)'
+        }}
+      >
+        {/* Header */}
+        <div
+          className="flex items-center justify-between px-6 py-4 border-b"
+          style={{
+            background: 'var(--modal-surface, var(--surface-2, #252525))',
+            borderColor: 'var(--modal-border, rgba(255,255,255,0.1))'
+          }}
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle size={18} className="text-amber-500" />
+            <h3 className="text-base font-semibold" style={{ color: 'var(--modal-text, #fff)' }}>
+              Name Conflict
+            </h3>
+          </div>
+          <button
+            onClick={onCancel}
+            className="p-1 rounded-full text-stone-400 hover:text-stone-200 hover:bg-stone-700/40 transition-colors"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        {/* Content & Form */}
+        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          <p className="text-xs text-stone-400 leading-relaxed">
+            An item named <span className="font-semibold text-stone-200">"{itemName}"</span> already exists in <span className="font-semibold text-stone-200">"{targetName}"</span>. Please enter a new name to complete the move:
+          </p>
+
+          <div className="space-y-1.5">
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value)
+                if (error) setError('')
+              }}
+              className={`w-full px-3.5 py-2 rounded-xl text-sm border focus:outline-none focus:ring-2 ${
+                error
+                  ? 'border-rose-500 focus:ring-rose-500/40'
+                  : 'border-stone-700 focus:ring-blue-500/40'
+              }`}
+              style={{
+                background: 'var(--modal-surface, var(--surface-2, #252525))',
+                color: 'var(--modal-text, #fff)'
+              }}
+              autoFocus
+            />
+            {error && (
+              <p className="text-xs text-rose-500 font-medium">
+                {error}
+              </p>
+            )}
+          </div>
+
+          <div className="flex items-center justify-end gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={onCancel}
+              className="px-4 py-2 rounded-xl text-xs font-medium text-stone-400 hover:text-stone-200 hover:bg-stone-800 transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-xl text-xs font-medium bg-blue-600 hover:bg-blue-500 text-white shadow-md shadow-blue-600/20 transition-all"
+            >
+              Rename & Move
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  )
+}
+NameConflictModal.propTypes = {
+  conflict: PropTypes.object,
+  onConfirm: PropTypes.func,
+  onCancel: PropTypes.func
+}
 
 /* ─── Inline Creation Input ────────────────────────────────────── */
 const CreationInput = ({ type, onSubmit, onCancel, initialValue = '' }) => {
@@ -989,6 +1114,7 @@ const Binder = () => {
 
   const [contextMenu, setContextMenu] = useState(null)
   const [activeDragId, setActiveDragId] = useState(null)
+  const [conflictState, setConflictState] = useState(null)
 
   const sidebarRef = useRef(null)
   const isCompactView = windowWidth < 900
@@ -1139,6 +1265,41 @@ const Binder = () => {
     if (targetItem.type === 'file' && draggedItem.type !== 'note') return
     if (targetItem.type === 'note') return
     if (draggedItem.type === 'note' && targetItem.type !== 'file') return
+
+    // Check if dragged item name collides with an existing child in the target folder
+    const targetChildren = targetItem.children || []
+    const draggedName = (draggedItem.name || '').trim().toLowerCase()
+    const hasCollision = targetChildren.some((childId) => {
+      if (childId === active.id) return false
+      const child = items[childId]
+      return child && child.name && child.name.trim().toLowerCase() === draggedName
+    })
+
+    if (hasCollision) {
+      // Find a non-colliding suggested name
+      let counter = 1
+      let suggestedName = `${draggedItem.name} (${counter})`
+      while (
+        targetChildren.some((childId) => {
+          if (childId === active.id) return false
+          const child = items[childId]
+          return child && child.name && child.name.trim().toLowerCase() === suggestedName.toLowerCase()
+        })
+      ) {
+        counter++
+        suggestedName = `${draggedItem.name} (${counter})`
+      }
+
+      setConflictState({
+        draggedItem,
+        targetId,
+        targetItem,
+        items,
+        suggestedName
+      })
+      return
+    }
+
     moveItem(active.id, targetId)
     if (['folder', 'file', 'project-root'].includes(targetItem.type)) {
       const state = useStore.getState()
@@ -1146,6 +1307,26 @@ const Binder = () => {
         state.setFolderExpanded(targetId, true)
       }
     }
+  }
+
+  const handleConflictResolve = async (newName) => {
+    if (!conflictState) return
+    const { draggedItem, targetId } = conflictState
+    setConflictState(null)
+
+    // Rename first, then move
+    const renameRes = await renameItem(draggedItem.id, newName)
+    if (renameRes && !renameRes.success) return
+
+    await moveItem(draggedItem.id, targetId)
+    const state = useStore.getState()
+    if (!state.expandedFolders[targetId]) {
+      state.setFolderExpanded(targetId, true)
+    }
+  }
+
+  const handleConflictCancel = () => {
+    setConflictState(null)
   }
 
   const startResizing = useCallback((e) => {
@@ -1433,6 +1614,13 @@ const Binder = () => {
       <DragOverlay dropAnimation={null}>
         {activeDragId ? <DragPreview id={activeDragId} /> : null}
       </DragOverlay>
+
+      {/* ── Drag & Drop Name Conflict Modal ── */}
+      <NameConflictModal
+        conflict={conflictState}
+        onConfirm={handleConflictResolve}
+        onCancel={handleConflictCancel}
+      />
     </DndContext>
   )
 }

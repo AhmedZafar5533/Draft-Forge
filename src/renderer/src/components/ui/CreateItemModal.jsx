@@ -15,25 +15,52 @@ const ICONS = [
 const CreateItemModal = () => {
   const [name, setName] = useState('')
   const [selectedIcon, setSelectedIcon] = useState('folder')
+  const [error, setError] = useState('')
 
-  const { addItem, isCreateModalOpen, closeCreateModal, createModalParentId } = useStore()
+  const { addItem, isCreateModalOpen, closeCreateModal, createModalParentId, items } = useStore()
 
   if (!isCreateModalOpen) return null
 
-  const handleSubmit = (e) => {
-    e.preventDefault()
-    if (!name.trim()) return
+  const handleNameChange = (e) => {
+    setName(e.target.value)
+    if (error) setError('')
+  }
 
-    // ALways create folder from modal
-    addItem(createModalParentId, 'folder', name, selectedIcon)
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+    const trimmed = name.trim()
+    if (!trimmed) return
+
+    // Check sibling duplicate
+    const parent = items?.[createModalParentId]
+    if (parent && parent.children) {
+      const isDuplicate = parent.children.some((childId) => {
+        const child = items[childId]
+        return child && child.name && child.name.trim().toLowerCase() === trimmed.toLowerCase()
+      })
+      if (isDuplicate) {
+        setError(`A folder or file named "${trimmed}" already exists in this location.`)
+        return
+      }
+    }
+
+    // Always create folder from modal
+    const result = await addItem(createModalParentId, 'folder', trimmed, selectedIcon)
+    if (result && !result.success) {
+      setError(result.error || 'Failed to create folder')
+      return
+    }
 
     // Reset and close
     setName('')
+    setError('')
     setSelectedIcon('folder')
     closeCreateModal()
   }
 
   const handleClose = () => {
+    setError('')
+    setName('')
     closeCreateModal()
   }
 
@@ -86,16 +113,25 @@ const CreateItemModal = () => {
             <input
               type="text"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={handleNameChange}
               placeholder="e.g., Characters"
-              className="w-full px-4 py-2.5 rounded-xl border focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+              className={`w-full px-4 py-2.5 rounded-xl border focus:outline-none focus:ring-2 ${
+                error
+                  ? 'border-rose-500 focus:ring-rose-500/50'
+                  : 'focus:ring-blue-500/50'
+              }`}
               style={{
                 background: 'var(--modal-surface)',
-                borderColor: 'var(--modal-border)',
+                borderColor: error ? undefined : 'var(--modal-border)',
                 color: 'var(--modal-text)'
               }}
               autoFocus
             />
+            {error && (
+              <p className="text-xs text-rose-500 dark:text-rose-400 mt-1 font-medium">
+                {error}
+              </p>
+            )}
           </div>
 
           {/* Icon Selection (Always Visible) */}

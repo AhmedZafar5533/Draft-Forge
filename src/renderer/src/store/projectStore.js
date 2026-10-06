@@ -68,7 +68,13 @@ export const useProjectStore = create(
           }
 
           // Create project
-          await flushPendingSaves()
+          if (get().isProjectLoaded) {
+            try {
+              await flushPendingSaves()
+            } catch (err) {
+              console.warn('[projectStore] Pre-create flush warning:', err)
+            }
+          }
           const result = await window.api.project.create(folderPath, name)
 
           if (result.success) {
@@ -112,7 +118,13 @@ export const useProjectStore = create(
         try {
           set({ isLoading: true, error: null })
 
-          await flushPendingSaves()
+          if (get().isProjectLoaded) {
+            try {
+              await flushPendingSaves()
+            } catch (err) {
+              console.warn('[projectStore] Pre-open flush warning:', err)
+            }
+          }
           const result = await window.api.project.open(path)
 
           if (result.success) {
@@ -181,7 +193,13 @@ export const useProjectStore = create(
       closeProject: async () => {
         try {
           if (isElectron()) {
-            await flushPendingSaves()
+            if (get().isProjectLoaded) {
+              try {
+                await flushPendingSaves()
+              } catch (err) {
+                console.warn('[projectStore] Pre-close flush warning:', err)
+              }
+            }
             await window.api.project.close()
           }
           useStore.getState().clearItems()

@@ -1,7 +1,15 @@
+import rulePolicy from '../shared/storyRules.cjs'
+import * as storyRules from './services/storyRuleStore.js'
+import R2SyncService from './services/R2SyncService.js'
 import { createHash } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { beginAnalysisJob, finishAnalysisJob } from './services/analysisJobs.js'
-import { inspectStoryContext, chapterSourceHash } from './services/storyContextStatus.js'
-import { getOrderedManuscriptFiles } from '../renderer/src/utils/textUtils.js'
+import {
+  inspectStoryContext,
+  chapterSourceHash,
+  manuscriptStorageBasis
+} from './services/storyContextStatus.js'
+import { extractPlainText, getOrderedManuscriptFiles } from '../renderer/src/utils/textUtils.js'
 import { assertTrustedSender } from './services/ipcSecurity.js'
 import { pruneAnalysisBackups } from './services/analysisRetention.js'
 import { resolveWithin } from './services/projectPaths.js'
@@ -27,7 +35,10 @@ import {
   saveSnapshot,
   getSnapshots,
   runRawQuery,
-  saveDatabaseSync
+  saveDatabaseSync,
+  getAuthorPreferences,
+  saveAuthorPreference,
+  forgetAuthorPreference
 } from './services/database.js'
 import * as fileManager from './services/fileManager.js'
 import { startWatcher, stopWatcher } from './services/watcherService.js'
@@ -48,6 +59,13 @@ import {
 import { processChapterMentions } from './services/characterExtractor.js'
 import StoryBrainManager from './services/StoryBrainManager.js'
 import { importProjectChats } from './services/projectAIMetadata.js'
+import * as projectMemory from './services/projectMemory.js'
+import {
+  executeContextTool,
+  writingStyleContext,
+  searchDocuments
+} from './services/projectContextTools.js'
+import { prepareIndex, saveVectors } from './services/semanticIndex.js'
 
 // Store current project path in memory
 let currentProjectPath = null
@@ -62,6 +80,65 @@ function assertProject(projectId) {
       ))
   )
     throw new Error('Project is no longer active')
+}
+async function currentRuleSources(project) {
+  assertProject(project)
+  const manifestId = currentManifest.id
+  const files = getOrderedManuscriptFiles(currentManifest.tree || {})
+  const sources = []
+  for (let offset = 0; offset < files.length; offset += 4) {
+    sources.push(
+      ...(await Promise.all(
+        files.slice(offset, offset + 4).map(async (file, relativeIndex) => {
+          const data = await fileManager.readFile(project, file)
+          if (!data.success) throw new Error(data.error || 'Cannot read chapter')
+          return {
+            id: file.id,
+            hash: chapterSourceHash(data.content),
+            index: offset + relativeIndex
+          }
+        })
+      ))
+    )
+  }
+  assertProject(project)
+  if (currentManifest.id !== manifestId) throw new Error('Project changed')
+  return sources
+}
+async function currentCanon(project) {
+  assertProject(project)
+  const id = currentManifest.id
+  const result = await R2SyncService._apiRequest(
+    'GET',
+    `/api/bible?project_id=${encodeURIComponent(id)}`
+  )
+  assertProject(project)
+  if (currentManifest.id !== id) throw new Error('Project changed')
+  return result.bible
+}
+async function currentRuleRegistry(project) {
+  assertProject(project)
+  let registry = storyRules.readRules(project, currentManifest.id)
+  if (!registry.enabled) return registry
+  registry = storyRules.refreshRuleSources(
+    project,
+    await currentRuleSources(project),
+    currentManifest.id
+  )
+  let bible
+  try {
+    bible = await currentCanon(project)
+  } catch (error) {
+    assertProject(project)
+    return { ...registry, canonRevision: null, canonUnavailable: true, canonError: error.message }
+  }
+  if (registry.canonRevision !== bible._revision)
+    registry = storyRules.saveRules(
+      project,
+      { ...registry, canonRevision: bible._revision, coverage: {} },
+      registry.revision
+    )
+  return registry
 }
 let isQuitting = false
 const emergencyFlushAll = () => {
@@ -436,6 +513,7 @@ function registerIPCHandlers() {
     const result = fileManager.openProject(path)
     if (result.success) {
       if (currentProjectPath) StoryBrainManager.close(currentProjectPath)
+      storyRules.recoverRuleCommit(path)
       currentProjectPath = path
       currentManifest = result.manifest
       try {
@@ -638,7 +716,13 @@ function registerIPCHandlers() {
       }
     }
     const result = await fileManager.readFile(currentProjectPath, item)
-    return result.success ? { ...result, sourceHash: chapterSourceHash(result.content) } : result
+    return result.success
+      ? {
+          ...result,
+          plainText: extractPlainText(result.content).trim(),
+          sourceHash: chapterSourceHash(result.content)
+        }
+      : result
   })
 
   // Write file content
@@ -958,13 +1042,121 @@ function registerIPCHandlers() {
     return backup.bible
   })
   safeHandle('chat:saveSession', async (event, { session }) => {
+    if (!session) return false
+    if (!currentProjectPath || (session.project_id && session.project_id !== currentProjectPath)) {
+      console.warn('[Main] chat:saveSession: Project is no longer active, skipping save')
+      return false
+    }
+    if (session.useCrossChatMemory === false)
+      projectMemory.excludeSessionMemory(session.project_id, session.id)
     return saveChatSession(session)
   })
   safeHandle('chat:getSessions', async (event, { projectId } = {}) => {
     return getChatSessions(projectId)
   })
   safeHandle('chat:deleteSession', async (event, { sessionId }) => {
+    assertProject(currentProjectPath)
+    if (!getChatSessions(currentProjectPath)[sessionId])
+      throw new Error('Conversation does not belong to the active project')
+    projectMemory.removeSessionMemory(currentProjectPath, sessionId)
     return deleteChatSession(sessionId)
+  })
+  safeHandle('memory:read', async (_event, { projectId }) => {
+    assertProject(projectId)
+    return {
+      ...projectMemory.readProjectMemory(projectId),
+      authorPreferences: getAuthorPreferences(SyncManager.userParams?.userId)
+    }
+  })
+  safeHandle('memory:update', async (_event, { projectId, entry }) => {
+    assertProject(projectId)
+    if (entry.global) {
+      if (
+        !['preference', 'style'].includes(entry.kind) ||
+        typeof entry.text !== 'string' ||
+        !entry.text.trim() ||
+        entry.text.length > 4000
+      )
+        throw new Error('Only writing preferences can apply across books')
+      return saveAuthorPreference(SyncManager.userParams?.userId, {
+        id: entry.id || 'author:' + randomUUID(),
+        kind: entry.kind,
+        text: entry.text.trim(),
+        status: 'approved',
+        global: true,
+        source: { type: 'author' },
+        updatedAt: Date.now()
+      })
+    }
+    return projectMemory.updateMemoryEntry(projectId, entry)
+  })
+  safeHandle('memory:forget', async (_event, { projectId, id }) => {
+    assertProject(projectId)
+    if (id.startsWith('author:')) return forgetAuthorPreference(SyncManager.userParams?.userId, id)
+    projectMemory.forgetMemory(projectId, id)
+  })
+  safeHandle('memory:extract', async (_event, { projectId, sessionId, turnIndex, entries }) => {
+    assertProject(projectId)
+    const session = getChatSessions(projectId)[sessionId]
+    if (!session || session.useCrossChatMemory === false) return []
+    return projectMemory.applyExtractedMemory(projectId, entries, session, turnIndex)
+  })
+  safeHandle('memory:outline', async (_event, { projectId, outline, approve }) => {
+    assertProject(projectId)
+    return approve
+      ? projectMemory.approveOutline(projectId, outline.id, outline.version)
+      : projectMemory.saveOutline(projectId, outline)
+  })
+  safeHandle('memory:style', async (_event, { projectId, style }) => {
+    assertProject(projectId)
+    return projectMemory.saveStyle(projectId, style)
+  })
+  safeHandle('memory:writingContext', async (_event, { projectId, chapterIndex, writing }) => {
+    assertProject(projectId)
+    return writingStyleContext({
+      project: projectId,
+      tree: currentManifest.tree,
+      readFile: (file) => fileManager.readFile(projectId, file),
+      chapterIndex,
+      writing
+    })
+  })
+  safeHandle('memory:tool', async (_event, { projectId, tool, scope }) => {
+    assertProject(projectId)
+    if (tool.name === 'search_story_rules') {
+      const bible = await currentCanon(projectId)
+      const registry = storyRules.readRules(projectId, currentManifest.id)
+      if (registry.enabled && registry.canonRevision !== bible._revision)
+        storyRules.saveRules(
+          projectId,
+          { ...registry, canonRevision: bible._revision, coverage: {} },
+          registry.revision
+        )
+    }
+    return executeContextTool({
+      project: projectId,
+      tree: currentManifest.tree,
+      sessions: getChatSessions(projectId),
+      readFile: (file) => fileManager.readFile(projectId, file),
+      brain: StoryBrainManager,
+      tool,
+      scope,
+      authorPreferences: getAuthorPreferences(SyncManager.userParams?.userId)
+    })
+  })
+  safeHandle('memory:prepareIndex', async (_event, { projectId, model }) => {
+    assertProject(projectId)
+    const records = await searchDocuments({
+      project: projectId,
+      tree: currentManifest.tree,
+      sessions: getChatSessions(projectId),
+      readFile: (file) => fileManager.readFile(projectId, file)
+    })
+    return prepareIndex(projectId, records, model)
+  })
+  safeHandle('memory:saveVectors', async (_event, { projectId, model, entries }) => {
+    assertProject(projectId)
+    saveVectors(projectId, model, entries)
   })
   safeHandle(
     'chat:saveSnapshot',
@@ -975,11 +1167,163 @@ function registerIPCHandlers() {
   safeHandle('chat:getSnapshots', async (event, { sessionId }) => {
     return getSnapshots(sessionId)
   })
+  safeHandle('rules:read', async (_event, { projectId }) => {
+    assertProject(projectId)
+    const staged = [...analysisJobs.values()].some((job) => job.stage === projectId)
+    if (staged) return storyRules.readRules(projectId, currentManifest.id)
+    return currentRuleRegistry(projectId)
+  })
+  safeHandle('rules:index', async (_event, { projectId, chapterIndex }) => {
+    if (projectId !== currentProjectPath) throw new Error('Use the active project')
+    const registry = await currentRuleRegistry(projectId)
+    const rules = registry.enabled
+      ? rulePolicy.activeRules(registry, Number.isInteger(chapterIndex) ? chapterIndex : Infinity)
+      : []
+    return {
+      enabled: registry.enabled,
+      count: rules.length,
+      pendingCount: registry.enabled
+        ? registry.proposals.filter(proposal => ['pending', 'unevaluated', 'invalid'].includes(proposal.status)).length
+        : 0,
+      revision: registry.revision,
+      setupComplete: registry.setupComplete,
+      canonRevision: registry.canonRevision,
+      previews: rules.slice(0, 8).map((rule) => ({
+        id: rule.id,
+        category: rule.category,
+        preview: rule.statement.slice(0, 100)
+      })),
+      note: 'Partial index of accepted constraints. Retrieve complete statements and conditions with search_story_rules before drafting or checking continuity.'
+    }
+  })
+  safeHandle('rules:decide', async (_event, { projectId, expectedRevision, action }) => {
+    if (projectId !== currentProjectPath)
+      throw new Error('Rule decisions require the active project')
+    assertProject(projectId)
+    if (action.type === 'settings' && action.enabled === true) {
+      const before = storyRules.readRules(projectId, currentManifest.id)
+      if (before.revision !== expectedRevision)
+        throw new Error('Rules changed. Reload before saving.')
+      const state = await StoryBrainManager.getState(projectId)
+      assertProject(projectId)
+      const migrated = storyRules.migrateLegacyRules(
+        projectId,
+        state.masterFile,
+        currentManifest.id
+      )
+      expectedRevision = migrated.revision
+    }
+    if (action.type === 'recover') {
+      return storyRules.restoreRuleSnapshot(projectId, currentManifest.id)
+    }
+    if (action.type === 'approve') {
+      const bible = await currentCanon(projectId)
+      const registry = storyRules.refreshRuleSources(
+        projectId,
+        await currentRuleSources(projectId),
+        currentManifest.id
+      )
+      if (registry.revision !== expectedRevision)
+        throw new Error(
+          'Rules or manuscript sources changed. Reload and re-evaluate before approving.'
+        )
+      const proposal = registry.proposals.find((p) => p.id === action.proposalId)
+      if (proposal?.evaluatedCanonRevision !== bible._revision)
+        throw new Error(
+          'Canon changed or this proposal has not been compared. Re-evaluate before approving.'
+        )
+      if (proposal.evidence.some((e) => registry.sources[e.chapterId]?.hash !== e.sourceHash))
+        throw new Error('A supporting passage changed. Re-evaluate this proposal before approving.')
+    }
+    return storyRules.decideRule(projectId, expectedRevision, action)
+  })
+  safeHandle('rules:propose', async (_event, { projectId, expectedRevision, candidate }) => {
+    assertProject(projectId)
+    if (projectId !== currentProjectPath) throw new Error('Use the active project')
+    const current = storyRules.readRules(projectId, currentManifest.id)
+    if (current.revision !== expectedRevision)
+      throw new Error('Rules changed. Reload before saving.')
+    const bible = await currentCanon(projectId)
+    const state = await StoryBrainManager.getState(projectId)
+    assertProject(projectId)
+    const response = await R2SyncService._apiRequest('POST', '/api/rules/evaluate', {
+      project_id: currentManifest.id,
+      expectedCanonRevision: bible._revision,
+      registry: { ...current, history: [], operations: [], coverage: {}, canonRules: [] },
+      candidates: [candidate],
+      observations: [{ ...state.masterFile, lore_rules: undefined, power_systems: undefined }]
+    })
+    assertProject(projectId)
+    const next = rulePolicy.applyEvaluations(current, { ...response.evaluation, source: null })
+    return storyRules.saveRules(projectId, next, expectedRevision)
+  })
+  safeHandle('rules:cache', async (_event, { projectId, chapterId, sourceHash, cache }) => {
+    const job = [...analysisJobs.values()].find((job) => job.stage === projectId)
+    if (!job || job.project !== currentProjectPath) throw new Error('Unknown analysis stage')
+    const file = getOrderedManuscriptFiles(currentManifest.tree).find(
+      (file) => file.id === chapterId
+    )
+    if (!file) throw new Error('Unknown manuscript chapter')
+    const result = await fileManager.readFile(job.project, file)
+    if (!result.success || chapterSourceHash(result.content) !== sourceHash)
+      throw new Error('Chapter changed during analysis')
+    assertProject(projectId)
+    if (cache) storyRules.saveExtractionCache(job.project, chapterId, sourceHash, cache)
+    return storyRules.readExtractionCache(job.project, chapterId, sourceHash)
+  })
+  safeHandle('rules:stage', async (_event, { projectId, evaluation, chapterId }) => {
+    const job = [...analysisJobs.values()].find((job) => job.stage === projectId)
+    if (!job || job.project !== currentProjectPath) throw new Error('Unknown analysis stage')
+    const chapters = getOrderedManuscriptFiles(currentManifest.tree || {})
+    const index = chapters.findIndex((file) => file.id === chapterId)
+    if (index < 0) throw new Error('Chapter no longer exists')
+    const data = await fileManager.readFile(job.project, chapters[index])
+    if (!data.success) throw new Error(data.error || 'Cannot read chapter')
+    assertProject(projectId)
+    if (job.canonRevision !== (await currentCanon(job.project))._revision)
+      throw new Error('Canon changed during analysis')
+    const source = {
+      chapterId,
+      chapterIndex: index,
+      text: extractPlainText(data.content).trim(),
+      sourceHash: chapterSourceHash(data.content)
+    }
+    if (evaluation.sourceHash !== source.sourceHash)
+      throw new Error('Chapter changed during rule evaluation')
+    const registry = storyRules.readRules(projectId, currentManifest.id)
+    const response = await R2SyncService._apiRequest('POST', '/api/rules/verify', {
+      project_id: currentManifest.id,
+      expectedCanonRevision: job.canonRevision,
+      registry: { ...registry, history: [], operations: [], coverage: {}, canonRules: [] },
+      evaluation,
+      source
+    })
+    assertProject(projectId)
+    if (response.evaluation.sourceHash !== source.sourceHash)
+      throw new Error('Chapter changed during rule evaluation')
+    return storyRules.stageRuleEvaluation(projectId, response.evaluation, source)
+  })
   safeHandle(
     'consistency:beginAnalysis',
-    async (event, { projectId, startIndex = 0, resume = false }) => {
+    async (event, { projectId, startIndex = 0, resume = false, setupCount = 0 }) => {
       assertProject(projectId)
       if (typeof resume !== 'boolean') throw new Error('Invalid resume option')
+      if (!Number.isInteger(setupCount) || setupCount < 0 || setupCount > 20)
+        throw new Error('Invalid opening chapter range')
+      let ruleRegistry = storyRules.refreshRuleSources(
+        projectId,
+        await currentRuleSources(projectId),
+        currentManifest.id
+      )
+      const bible = await currentCanon(projectId)
+      if (ruleRegistry.enabled && ruleRegistry.canonRevision !== bible._revision) {
+        ruleRegistry = storyRules.saveRules(
+          projectId,
+          { ...ruleRegistry, canonRevision: bible._revision, coverage: {} },
+          ruleRegistry.revision
+        )
+      }
+      if (!ruleRegistry.enabled) ruleRegistry = null
       let replayFrom = startIndex
       let resumeKey = null
       if (projectId === currentProjectPath) {
@@ -990,6 +1334,11 @@ function registerIPCHandlers() {
         )
         if (inspected.coverage.firstInvalidIndex !== null)
           replayFrom = Math.min(startIndex, inspected.coverage.firstInvalidIndex)
+        if (ruleRegistry) {
+          const coverage = storyRules.ruleCoverage(ruleRegistry, chapters, bible._revision)
+          if (coverage.firstInvalidIndex !== null)
+            replayFrom = Math.min(replayFrom, coverage.firstInvalidIndex)
+        }
       }
       if (resume) {
         if (projectId !== currentProjectPath)
@@ -1001,10 +1350,17 @@ function registerIPCHandlers() {
           sources.push([file.id, file.name, chapterSourceHash(result.content)])
         }
         resumeKey = createHash('sha256')
-          .update(JSON.stringify(['extraction-sections-v1', currentManifest.id, sources]))
+          .update(JSON.stringify([rulePolicy.EXTRACTION_VERSION, currentManifest.id, sources]))
           .digest('hex')
       }
-      return beginAnalysisJob(analysisJobs, StoryBrainManager, projectId, replayFrom, { resumeKey })
+      const job = await beginAnalysisJob(
+        analysisJobs,
+        StoryBrainManager,
+        projectId,
+        setupCount ? 0 : replayFrom,
+        { resumeKey, ruleRegistry, setupCount, canonRevision: bible._revision }
+      )
+      return { ...job, manifestId: currentManifest.id }
     }
   )
   safeHandle(
@@ -1012,12 +1368,66 @@ function registerIPCHandlers() {
     async (event, { jobId, commit, keepProgress = false }) => {
       if (typeof commit !== 'boolean' || typeof keepProgress !== 'boolean')
         throw new Error('Invalid analysis commit option')
+      let publicationBasis = null
+      if (commit) {
+        const job = analysisJobs.get(jobId)
+        if (!job) throw new Error('Unknown analysis job')
+        assertProject(job.project)
+        publicationBasis = manuscriptStorageBasis(
+          job.project,
+          getOrderedManuscriptFiles(currentManifest.tree).slice(0, job.setupCount || undefined)
+        )
+        const checked = await inspectStoryContext(
+          await StoryBrainManager.getChapterSummaries(job.stage),
+          getOrderedManuscriptFiles(currentManifest.tree).slice(0, job.setupCount || undefined),
+          (file) => fileManager.readFile(job.project, file)
+        )
+        const bible = await currentCanon(job.project)
+        if (bible._revision !== job.canonRevision)
+          throw new Error('Canon changed during analysis. Retry with the current Story Bible.')
+        if (!checked.coverage.complete)
+          throw new Error(
+            'Manuscript changed during context refresh. The previous context is preserved; retry to refresh current chapters.'
+          )
+      }
+      const finishing = analysisJobs.get(jobId)
+      const verifyPublication = (project) => {
+        assertProject(project)
+        if (
+          publicationBasis &&
+          publicationBasis !==
+            manuscriptStorageBasis(
+              project,
+              getOrderedManuscriptFiles(currentManifest.tree).slice(
+                0,
+                finishing?.setupCount || undefined
+              )
+            )
+        )
+          throw new Error(
+            'Manuscript changed before publication. The previous analysis is preserved; retry.'
+          )
+      }
+      if (commit && finishing?.setupCount) {
+        verifyPublication(finishing.project)
+        const registry = storyRules.readRules(finishing.stage)
+        storyRules.saveRules(finishing.project, registry, finishing.ruleRevision)
+        await finishAnalysisJob(
+          analysisJobs,
+          StoryBrainManager,
+          jobId,
+          false,
+          assertProject,
+          pruneAnalysisBackups
+        )
+        return { success: true, rules: true }
+      }
       return finishAnalysisJob(
         analysisJobs,
         StoryBrainManager,
         jobId,
         commit,
-        assertProject,
+        verifyPublication,
         pruneAnalysisBackups,
         { keepProgress }
       )
@@ -1031,10 +1441,38 @@ function registerIPCHandlers() {
   })
   safeHandle('consistency:readState', async (event, { projectId, chapterIndex }) => {
     assertProject(projectId)
-    return await StoryBrainManager.getState(projectId, chapterIndex)
+    const state = await StoryBrainManager.getState(projectId, chapterIndex)
+    const registry =
+      projectId === currentProjectPath
+        ? await currentRuleRegistry(projectId)
+        : storyRules.readRules(projectId, currentManifest.id)
+    if (registry.enabled) {
+      state.masterFile.lore_rules = rulePolicy.projection(registry, chapterIndex ?? Infinity)
+      delete state.masterFile.power_systems
+      state.entityLedger = Object.fromEntries(
+        Object.entries(state.entityLedger).filter(([, e]) => e.type !== 'lore_rules')
+      )
+      state.contradictionsLog = storyRules.currentRuleFindings(
+        registry,
+        state.contradictionsLog,
+        chapterIndex ?? Infinity
+      )
+    }
+    return state
   })
   safeHandle('consistency:writeState', async (event, { projectId, state }) => {
     assertProject(projectId)
+    const registry = storyRules.readRules(projectId, currentManifest.id)
+    if (registry.enabled) {
+      state.masterFile.lore_rules = rulePolicy.projection(
+        registry,
+        state.chapterInfo?.chapterIndex ?? Infinity
+      )
+      delete state.masterFile.power_systems
+      state.entityLedger = Object.fromEntries(
+        Object.entries(state.entityLedger || {}).filter(([, e]) => e.type !== 'lore_rules')
+      )
+    }
     return await StoryBrainManager.commitState(projectId, state)
   })
   safeHandle('consistency:queryHistory', async (event, { projectId, entityId }) => {
@@ -1043,7 +1481,10 @@ function registerIPCHandlers() {
   })
   safeHandle('consistency:queryNeedle', async (event, { projectId, entityNames }) => {
     assertProject(projectId)
-    return await StoryBrainManager.queryDynamicNeedle(projectId, entityNames)
+    const result = await StoryBrainManager.queryDynamicNeedle(projectId, entityNames)
+    if (storyRules.readRules(projectId).enabled)
+      result.entities = result.entities.filter((e) => e.type !== 'lore_rules')
+    return result
   })
   safeHandle('consistency:writeExtraction', async (event, { projectId, filename, content }) => {
     assertProject(projectId)
@@ -1082,7 +1523,29 @@ function registerIPCHandlers() {
     const summaries = await StoryBrainManager.getChapterSummaries(projectId)
     if (projectId !== currentProjectPath) return summaries
     const chapters = getOrderedManuscriptFiles(currentManifest?.tree || {})
-    return inspectStoryContext(summaries, chapters, (file) => fileManager.readFile(projectId, file))
+    const inspected = await inspectStoryContext(summaries, chapters, (file) =>
+      fileManager.readFile(projectId, file)
+    )
+    const registry = storyRules.readRules(projectId, currentManifest.id)
+    let current = registry
+    if (registry.enabled) {
+      current = storyRules.refreshRuleSources(
+        projectId,
+        await currentRuleSources(projectId),
+        currentManifest.id
+      )
+      const bible = await currentCanon(projectId)
+      if (current.canonRevision !== bible._revision)
+        current = storyRules.saveRules(
+          projectId,
+          { ...current, canonRevision: bible._revision, coverage: {} },
+          current.revision
+        )
+    }
+    return {
+      ...inspected,
+      ruleCoverage: storyRules.ruleCoverage(current, chapters, current.canonRevision)
+    }
   })
   safeHandle('consistency:writeSummaries', async (event, { projectId, summaries }) => {
     assertProject(projectId)

@@ -1,3 +1,9 @@
+import {
+  readRules,
+  seedStageRules,
+  commitRuleAnalysis,
+  recoverRuleCommit
+} from './storyRuleStore.js'
 import { randomUUID } from 'node:crypto'
 import { writeAtomicFile } from '../../shared/atomicFile.js'
 import fs from 'node:fs'
@@ -8,15 +14,23 @@ export async function beginAnalysisJob(
   brain,
   project,
   startIndex = 0,
-  { resumeKey = null } = {}
+  { resumeKey = null, ruleRegistry = null, setupCount = 0, canonRevision = null } = {}
 ) {
   if (!Number.isInteger(startIndex) || startIndex < 0)
     throw new Error('Invalid analysis start chapter')
   if ([...jobs.values()].some((job) => job.project === project))
     throw new Error('An analysis is already running for this project')
+  recoverRuleCommit(project)
   const stage = fs.mkdtempSync(path.join(project, '.analysis-'))
   const id = path.basename(stage)
-  jobs.set(id, { project, stage, resumeKey })
+  jobs.set(id, {
+    project,
+    stage,
+    resumeKey,
+    ruleRevision: ruleRegistry?.revision,
+    setupCount,
+    canonRevision
+  })
   try {
     const progress = path.join(project, '.context-build-progress')
     let resumed = false
@@ -32,6 +46,14 @@ export async function beginAnalysisJob(
           fs.cpSync(path.join(progress, '.consistency'), path.join(stage, '.consistency'), {
             recursive: true
           })
+          if (
+            ruleRegistry &&
+            metadata.ruleRevision === ruleRegistry.revision &&
+            metadata.canonRevision === canonRevision &&
+            fs.existsSync(path.join(progress, '.ai/story-rules.json'))
+          ) {
+            seedStageRules(stage, readRules(progress))
+          } else if (ruleRegistry) throw new Error('Saved rule basis changed')
           startIndex = metadata.nextIndex
           resumed = true
         }
@@ -45,7 +67,28 @@ export async function beginAnalysisJob(
         recursive: true
       })
     const replayFrom = await brain.rewind(stage, startIndex)
-    return { id, path: stage, startIndex: replayFrom, resumed }
+    if (ruleRegistry && !resumed)
+      seedStageRules(
+        stage,
+        setupCount
+          ? {
+              ...ruleRegistry,
+              openingSources: Object.entries(ruleRegistry.sources)
+                .filter(([, source]) => source.index < setupCount)
+                .map(([chapterId, source]) => ({ chapterId, ...source })),
+              openingCount: setupCount
+            }
+          : ruleRegistry
+      )
+    return {
+      id,
+      path: stage,
+      startIndex: replayFrom,
+      resumed,
+      manifestId: ruleRegistry?.projectId,
+      setupCount,
+      canonRevision
+    }
   } catch (error) {
     jobs.delete(id)
     brain.close(stage)
@@ -80,14 +123,23 @@ export async function finishAnalysisJob(
     if (commit) {
       verifyProject(job.project)
       brain.close(job.project)
-      const current = path.join(job.project, '.consistency')
-      const previous = path.join(job.project, `.consistency-backup-${Date.now()}`)
-      if (fs.existsSync(current)) fs.renameSync(current, previous)
-      try {
-        fs.renameSync(path.join(job.stage, '.consistency'), current)
-      } catch (error) {
-        if (fs.existsSync(previous)) fs.renameSync(previous, current)
-        throw error
+      if (job.ruleRevision != null) {
+        try {
+          commitRuleAnalysis(job.project, job.stage, job.ruleRevision)
+        } catch (error) {
+          recoverRuleCommit(job.project)
+          throw error
+        }
+      } else {
+        const current = path.join(job.project, '.consistency')
+        const previous = path.join(job.project, `.consistency-backup-${Date.now()}`)
+        if (fs.existsSync(current)) fs.renameSync(current, previous)
+        try {
+          fs.renameSync(path.join(job.stage, '.consistency'), current)
+        } catch (error) {
+          if (fs.existsSync(previous)) fs.renameSync(previous, current)
+          throw error
+        }
       }
       try {
         pruneBackups(job.project, { dryRun: false })
@@ -99,7 +151,13 @@ export async function finishAnalysisJob(
     if (nextIndex > 0) {
       writeAtomicFile(
         path.join(job.stage, 'resume.json'),
-        JSON.stringify({ version: 1, key: job.resumeKey, nextIndex })
+        JSON.stringify({
+          version: 1,
+          key: job.resumeKey,
+          nextIndex,
+          ruleRevision: job.ruleRevision,
+          canonRevision: job.canonRevision
+        })
       )
       const previous = path.join(job.project, '.analysis-progress-backup-' + randomUUID())
       const hadProgress = fs.existsSync(progress)

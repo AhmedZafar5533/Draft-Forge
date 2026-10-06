@@ -114,6 +114,9 @@ export const initDatabase = async () => {
     db.run(`CREATE INDEX IF NOT EXISTS idx_mention_doc ON character_mentions(doc_id)`)
 
     // AI Chat tables
+    db.run(
+      `CREATE TABLE IF NOT EXISTS author_preferences (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, entry TEXT NOT NULL)`
+    )
     db.run(`
       CREATE TABLE IF NOT EXISTS chat_sessions (
         id TEXT PRIMARY KEY,
@@ -447,7 +450,9 @@ export const saveChatSession = (session) => {
       useNarrativeSummaries: session.useNarrativeSummaries ?? session.isMemoryEnabled !== false,
       attachActiveDocument: session.attachActiveDocument !== false,
       resolvedMode: session.resolvedMode || null,
-      project_uuid: session.project_uuid || null
+      project_uuid: session.project_uuid || null,
+      useCrossChatMemory: session.useCrossChatMemory !== false,
+      chapterWorkflow: session.chapterWorkflow || null
     })
     db.run('BEGIN')
     db.run(
@@ -500,6 +505,25 @@ export const saveChatSession = (session) => {
     console.error('[Database] saveChatSession error:', err)
     return false
   }
+}
+export function getAuthorPreferences(ownerId) {
+  if (!db || !ownerId) return []
+  const result = db.exec('SELECT entry FROM author_preferences WHERE owner_id = ?', [ownerId])
+  return (result[0]?.values || []).map(([entry]) => JSON.parse(entry))
+}
+export function saveAuthorPreference(ownerId, entry) {
+  if (!db || !ownerId) throw new Error('Sign in to save preferences across books')
+  db.run(
+    'INSERT INTO author_preferences (id, owner_id, entry) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET entry=excluded.entry WHERE owner_id=excluded.owner_id',
+    [entry.id, ownerId, JSON.stringify(entry)]
+  )
+  saveDatabaseSync()
+  return entry
+}
+export function forgetAuthorPreference(ownerId, id) {
+  if (!db || !ownerId) return
+  db.run('DELETE FROM author_preferences WHERE owner_id = ? AND id = ?', [ownerId, id])
+  saveDatabaseSync()
 }
 export const getChatSessions = (projectId) => {
   if (!db) {

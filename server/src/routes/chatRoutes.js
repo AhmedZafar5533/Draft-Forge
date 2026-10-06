@@ -8,10 +8,16 @@ const summarizeController = require('../controllers/summarizeController')
 const critiqueController = require('../controllers/critiqueController')
 const snapshotController = require('../controllers/snapshotController')
 const consistencyController = require('../controllers/consistencyController')
+const projectMemoryController = require('../controllers/projectMemoryController')
+const embeddingController = require('../controllers/embeddingController')
 
 // ── Chat ───────────────────────────────────────────────────────────────────────
 router.post('/chat', withAIRequest(chatController.handleChat.bind(chatController)))
 router.post('/snapshot', withAIRequest(snapshotController.handleSnapshot.bind(snapshotController)))
+router.post('/memory/extract', withAIRequest(projectMemoryController.extract))
+router.post('/memory/style', withAIRequest(projectMemoryController.style))
+router.get('/memory/embedding-config', embeddingController.config)
+router.post('/memory/embeddings', withAIRequest(embeddingController.embed))
 
 // ── Consistency Checker ───────────────────────────────────────────────────────
 router.post(
@@ -22,6 +28,12 @@ router.post(
   '/consistency/consolidate',
   withAIRequest(consistencyController.handleConsolidate.bind(consistencyController))
 )
+
+router.post(
+  '/rules/evaluate',
+  withAIRequest(require('../controllers/storyRulesController').evaluate)
+)
+router.post('/rules/verify', require('../controllers/storyRulesController').verify)
 
 // ── Bible ──────────────────────────────────────────────────────────────────────
 router.post('/bible/patch', biblePatchController.handlePatch.bind(biblePatchController))
