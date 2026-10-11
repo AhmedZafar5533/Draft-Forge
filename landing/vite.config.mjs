@@ -13,7 +13,8 @@ export default defineConfig({
         main: resolve(__dirname, 'index.html'),
         terms: resolve(__dirname, 'terms.html'),
         privacy: resolve(__dirname, 'privacy.html'),
-        pricing: resolve(__dirname, 'pricing.html')
+        pricing: resolve(__dirname, 'pricing.html'),
+        support: resolve(__dirname, 'support.html')
       }
     }
   },

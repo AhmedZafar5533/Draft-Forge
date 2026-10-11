@@ -18,6 +18,11 @@ html, body {
   width:100%;
   max-width:100%;
   overflow-x:hidden}
+html.modal-open,
+body.modal-open {
+  overflow:hidden!important;
+  height:100%!important;
+  overscroll-behavior:contain}
 body {
   font-family:var(--sans);
   font-size:16px;
@@ -2306,6 +2311,420 @@ h2 {
   color: #a2b39c;
 }
 
+.view-benefits-btn {
+  margin-top: 22px;
+  padding: 11px 16px;
+  background: #e4ebd9;
+  border: 1px solid #cad5be;
+  border-radius: 10px;
+  color: #233221;
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease, color 0.18s ease;
+  font-family: inherit;
+  letter-spacing: 0.2px;
+}
+
+.view-benefits-btn:hover {
+  background: #d8e2cb;
+  border-color: #b0c29f;
+  color: #152213;
+  transform: translateY(-1px);
+}
+
+.pricing-card-featured .view-benefits-btn {
+  background: rgba(212, 245, 132, 0.1);
+  border: 1px solid rgba(212, 245, 132, 0.28);
+  color: var(--lime);
+}
+
+.pricing-card-featured .view-benefits-btn:hover {
+  background: rgba(212, 245, 132, 0.2);
+  border-color: var(--lime);
+  color: #e5ffaa;
+}
+
+/* ─── Benefits Overlay Modal ─────────────────────────────────────────────── */
+.benefits-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background: rgba(10, 15, 12, 0.78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.24s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.24s ease;
+  overscroll-behavior: contain;
+}
+
+.benefits-modal-backdrop.is-open {
+  opacity: 1;
+  visibility: visible;
+}
+
+.benefits-modal-dialog {
+  position: relative;
+  width: 100%;
+  max-width: 590px;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  border-radius: 22px;
+  padding: 38px 32px 34px;
+  box-shadow: 0 28px 75px rgba(0, 0, 0, 0.45);
+  transform: translateY(22px) scale(0.97);
+  transition: transform 0.26s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.26s ease;
+  opacity: 0;
+  outline: none;
+}
+
+.benefits-modal-backdrop.is-open .benefits-modal-dialog {
+  transform: translateY(0) scale(1);
+  opacity: 1;
+}
+
+/* Modal Themes */
+.benefits-modal-dialog.theme-starter {
+  background: #f8faf5;
+  border: 1px solid #d8dfd2;
+  color: #1a231d;
+}
+
+.benefits-modal-dialog.theme-featured {
+  background: #141c17;
+  border: 1.5px solid rgba(212, 245, 132, 0.45);
+  color: #f7f9f4;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.7), 0 0 45px rgba(212, 245, 132, 0.12);
+}
+
+.benefits-modal-dialog.theme-studio {
+  background: #161e19;
+  border: 1.5px solid #36483b;
+  color: #f7f9f4;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.7), 0 0 40px rgba(120, 160, 130, 0.08);
+}
+
+/* Badges & Headers */
+.modal-badge-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.modal-featured-pill {
+  display: inline-flex;
+  align-items: center;
+  background: var(--lime);
+  color: #142013;
+  font-size: 10.5px;
+  font-weight: 750;
+  letter-spacing: 1px;
+  padding: 4px 12px;
+  border-radius: 20px;
+  box-shadow: 0 4px 14px rgba(212, 245, 132, 0.3);
+}
+
+.benefits-modal-dialog.theme-starter .plan-badge {
+  color: #3b4e36;
+  background: #e3ebd9;
+  border: 1px solid #c9d5be;
+}
+
+.benefits-modal-dialog.theme-featured .plan-badge {
+  color: #d4f584;
+  background: rgba(212, 245, 132, 0.14);
+  border: 1px solid rgba(212, 245, 132, 0.28);
+}
+
+.benefits-modal-dialog.theme-studio .plan-badge {
+  color: #d2e4cb;
+  background: rgba(160, 200, 170, 0.14);
+  border: 1px solid rgba(160, 200, 170, 0.28);
+}
+
+.benefits-modal-dialog.theme-starter .plan-name {
+  color: #1a231d;
+}
+
+.benefits-modal-dialog.theme-featured .plan-name {
+  color: #ffffff;
+}
+
+.benefits-modal-dialog.theme-studio .plan-name {
+  color: #ffffff;
+}
+
+.benefits-modal-dialog.theme-starter .plan-tagline {
+  color: #556252;
+}
+
+.benefits-modal-dialog.theme-featured .plan-tagline {
+  color: #c2d2bd;
+}
+
+.benefits-modal-dialog.theme-studio .plan-tagline {
+  color: #bfcec0;
+}
+
+/* Pricing Row */
+.modal-pricing-row {
+  margin-bottom: 22px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid #dbe2d4;
+}
+
+.benefits-modal-dialog.theme-starter .price-currency,
+.benefits-modal-dialog.theme-starter .plan-amount {
+  color: #1a231d;
+}
+
+.benefits-modal-dialog.theme-featured .price-currency,
+.benefits-modal-dialog.theme-featured .plan-amount {
+  color: #ffffff;
+}
+
+.benefits-modal-dialog.theme-studio .price-currency,
+.benefits-modal-dialog.theme-studio .plan-amount {
+  color: #ffffff;
+}
+
+.benefits-modal-dialog.theme-starter .price-frequency {
+  color: #616e5e;
+}
+
+.benefits-modal-dialog.theme-featured .price-frequency {
+  color: #abbbaa;
+}
+
+.benefits-modal-dialog.theme-studio .price-frequency {
+  color: #a8b8a6;
+}
+
+.benefits-modal-dialog.theme-starter .plan-billing-note {
+  color: #536250;
+}
+
+.benefits-modal-dialog.theme-featured .plan-billing-note {
+  color: #d4f584;
+}
+
+.benefits-modal-dialog.theme-studio .plan-billing-note {
+  color: #b5cbb1;
+}
+
+.benefits-modal-dialog.theme-featured .modal-pricing-row,
+.benefits-modal-dialog.theme-studio .modal-pricing-row {
+  border-bottom-color: rgba(255, 255, 255, 0.12);
+}
+
+/* Actions */
+.modal-action {
+  margin-bottom: 26px;
+}
+
+.modal-action .button {
+  width: 100%;
+  padding: 14px 18px;
+  font-size: 14px;
+  justify-content: center;
+}
+
+.benefits-modal-dialog.theme-starter .action-subtext {
+  color: #697864;
+}
+
+.benefits-modal-dialog.theme-featured .action-subtext {
+  color: #92a48f;
+}
+
+.benefits-modal-dialog.theme-studio .action-subtext {
+  color: #90a18e;
+}
+
+.benefits-modal-dialog.theme-featured .button {
+  background: var(--lime);
+  color: #142013;
+  font-weight: 700;
+  border: none;
+}
+
+.benefits-modal-dialog.theme-featured .button:hover {
+  background: #e3ffa2;
+  box-shadow: 0 6px 18px rgba(212, 245, 132, 0.35);
+}
+
+.benefits-modal-dialog.theme-studio .button-studio {
+  background: #233327;
+  color: #f7faf3;
+  border: 1.5px solid #435b49;
+  font-weight: 650;
+}
+
+.benefits-modal-dialog.theme-studio .button-studio:hover {
+  background: #2f4334;
+  border-color: var(--lime);
+  color: #ffffff;
+}
+
+/* Features List & Items */
+.modal-features-block .features-label {
+  font-size: 11.5px;
+  font-weight: 750;
+  letter-spacing: 1.2px;
+  margin-bottom: 16px;
+  text-transform: uppercase;
+}
+
+.benefits-modal-dialog.theme-starter .modal-features-block .features-label {
+  color: #3b4d36;
+}
+
+.benefits-modal-dialog.theme-featured .modal-features-block .features-label {
+  color: var(--lime);
+}
+
+.benefits-modal-dialog.theme-studio .modal-features-block .features-label {
+  color: #c4dbc0;
+}
+
+.modal-features-block .features-list {
+  gap: 15px;
+}
+
+.modal-features-block .feature-item {
+  align-items: flex-start;
+  gap: 13px;
+}
+
+.benefits-modal-dialog.theme-starter .feature-check {
+  background: #e2ecd9;
+  color: #34511d;
+  border: 1px solid #cad6bf;
+}
+
+.benefits-modal-dialog.theme-featured .feature-check {
+  background: rgba(212, 245, 132, 0.16);
+  color: var(--lime);
+  border: 1px solid rgba(212, 245, 132, 0.32);
+}
+
+.benefits-modal-dialog.theme-studio .feature-check {
+  background: rgba(180, 225, 170, 0.16);
+  color: #c8e8bf;
+  border: 1px solid rgba(180, 225, 170, 0.3);
+}
+
+.modal-features-block .feature-title {
+  font-size: 13.5px;
+  line-height: 1.4;
+  font-weight: 650;
+}
+
+.benefits-modal-dialog.theme-starter .feature-title {
+  color: #1a231d;
+}
+
+.benefits-modal-dialog.theme-featured .feature-title {
+  color: #ffffff;
+}
+
+.benefits-modal-dialog.theme-studio .feature-title {
+  color: #ffffff;
+}
+
+.modal-features-block .feature-desc {
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.benefits-modal-dialog.theme-starter .feature-desc {
+  color: #556351;
+}
+
+.benefits-modal-dialog.theme-featured .feature-desc {
+  color: #b0c0ac;
+}
+
+.benefits-modal-dialog.theme-studio .feature-desc {
+  color: #abc0a7;
+}
+
+/* Close Button */
+.benefits-modal-close {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  background: rgba(255, 255, 255, 0.9);
+  color: #1e2820;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s, transform 0.15s, border-color 0.15s;
+  z-index: 10;
+}
+
+.benefits-modal-close:hover {
+  background: #ffffff;
+  transform: scale(1.06);
+  border-color: rgba(0, 0, 0, 0.25);
+}
+
+.benefits-modal-dialog.theme-featured .benefits-modal-close,
+.benefits-modal-dialog.theme-studio .benefits-modal-close {
+  background: rgba(30, 42, 34, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #e5ede2;
+}
+
+.benefits-modal-dialog.theme-featured .benefits-modal-close:hover,
+.benefits-modal-dialog.theme-studio .benefits-modal-close:hover {
+  background: #283a2d;
+  color: #ffffff;
+  border-color: var(--lime);
+}
+
+.modal-card-content {
+  display: flex;
+  flex-direction: column;
+}
+
+.modal-card-content .card-header {
+  margin-bottom: 20px;
+  padding-right: 32px;
+}
+
+.modal-card-content .plan-name {
+  font-family: var(--serif);
+  font-size: 30px;
+  margin: 0 0 8px;
+}
+
+@media(max-width: 600px) {
+  .benefits-modal-dialog {
+    padding: 30px 20px 24px;
+    border-radius: 18px;
+  }
+}
+
 /* Comparison Matrix */
 .comparison-section {
   padding-block: 40px 80px;
@@ -2515,6 +2934,355 @@ h2 {
     animation-iteration-count:1!important;
     transition-duration:0.01ms!important;
     scroll-behavior:auto!important}
+}
+
+/* ─── Support Page ────────────────────────────────────────────────────────── */
+.support-hero {
+  background: #171c1a;
+  color: #f8f9f5;
+  padding: 68px max(56px, calc((100% - 1280px) / 2)) 56px;
+  border-bottom: 1px solid #ffffff15;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.support-eyebrow {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.8px;
+  color: var(--lime);
+  margin-bottom: 14px;
+}
+
+.support-hero h1 {
+  font-family: var(--serif);
+  font-size: clamp(36px, 4.5vw, 56px);
+  font-weight: 400;
+  letter-spacing: -1.6px;
+  line-height: 1.15;
+  margin: 0 0 16px;
+  color: #f8f9f5;
+}
+
+.support-hero-desc {
+  font-size: 16px;
+  line-height: 1.65;
+  color: #c2cebd;
+  max-width: 680px;
+  margin: 0 0 28px;
+}
+
+.support-status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+
+.support-status-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: #d6e2cf;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 6px 14px;
+  border-radius: 20px;
+}
+
+.support-status-item .status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--lime);
+  box-shadow: 0 0 8px rgba(212, 245, 132, 0.6);
+  display: inline-block;
+}
+
+.support-main {
+  flex: 1;
+  padding: 60px max(56px, calc((100% - 1280px) / 2)) 90px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.support-channels-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 24px;
+  margin-bottom: 56px;
+}
+
+.support-channel-card {
+  background: #ffffff;
+  border: 1px solid #dce2d6;
+  border-radius: 16px;
+  padding: 28px 24px;
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.03);
+}
+
+.support-channel-card:hover {
+  transform: translateY(-2px);
+  border-color: #b7c7b0;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.07);
+}
+
+.support-channel-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: #eef3e8;
+  color: #3b5028;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  margin-bottom: 18px;
+}
+
+.support-channel-card h3 {
+  font-family: var(--serif);
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.4px;
+  margin: 0 0 8px;
+  color: var(--ink);
+}
+
+.support-channel-card p {
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--muted);
+  margin: 0 0 20px;
+  flex: 1;
+}
+
+.support-channel-link {
+  font-size: 13px;
+  font-weight: 650;
+  color: #364e20;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: gap 0.15s ease, color 0.15s ease;
+}
+
+.support-channel-link:hover {
+  gap: 9px;
+  color: #172410;
+}
+
+.support-contact-layout {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr;
+  gap: 36px;
+  margin-bottom: 64px;
+}
+
+.support-contact-card {
+  background: #171c1a;
+  color: #f7f9f3;
+  border-radius: 18px;
+  padding: 38px 34px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.18);
+}
+
+.support-contact-card h2 {
+  font-family: var(--serif);
+  font-size: 28px;
+  font-weight: 400;
+  letter-spacing: -0.6px;
+  margin: 0 0 12px;
+  color: #f7f9f3;
+}
+
+.support-contact-card p {
+  font-size: 14px;
+  line-height: 1.7;
+  color: #b8c6b4;
+  margin: 0 0 28px;
+}
+
+.support-badges-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: auto;
+  padding-top: 24px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.support-badge-item {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.support-badge-icon {
+  color: var(--lime);
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.support-badge-item strong {
+  display: block;
+  font-size: 13px;
+  color: #ffffff;
+  margin-bottom: 2px;
+}
+
+.support-badge-item span {
+  font-size: 12px;
+  color: #9cb098;
+  line-height: 1.5;
+}
+
+.support-form-container {
+  background: #ffffff;
+  border: 1px solid #dce2d6;
+  border-radius: 18px;
+  padding: 38px 34px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.04);
+}
+
+.support-form-container h2 {
+  font-family: var(--serif);
+  font-size: 26px;
+  font-weight: 400;
+  letter-spacing: -0.5px;
+  margin: 0 0 8px;
+  color: var(--ink);
+}
+
+.support-form-subtext {
+  font-size: 13.5px;
+  color: var(--muted);
+  margin-bottom: 24px;
+}
+
+.support-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.form-group-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.form-group label {
+  font-size: 12px;
+  font-weight: 650;
+  color: #384637;
+  letter-spacing: 0.3px;
+}
+
+.form-input,
+.form-select,
+.form-textarea {
+  width: 100%;
+  padding: 11px 14px;
+  border: 1px solid #cad5bf;
+  border-radius: 8px;
+  background: #fafbf9;
+  font-family: inherit;
+  font-size: 13.5px;
+  color: var(--ink);
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+  box-sizing: border-box;
+}
+
+.form-input:focus,
+.form-select:focus,
+.form-textarea:focus {
+  outline: none;
+  border-color: #4b6a2c;
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(212, 245, 132, 0.4);
+}
+
+.form-textarea {
+  resize: vertical;
+  min-height: 120px;
+}
+
+.support-submit-btn {
+  padding: 13px 22px;
+  background: #233221;
+  color: #f7f9f3;
+  border: 1px solid #1c271a;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: 650;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: background 0.18s ease, transform 0.15s ease;
+}
+
+.support-submit-btn:hover {
+  background: #344831;
+  transform: translateY(-1px);
+}
+
+.support-alert {
+  padding: 14px 18px;
+  border-radius: 10px;
+  background: #eef5e6;
+  border: 1px solid #c8dcb7;
+  color: #273e16;
+  font-size: 13.5px;
+  display: none;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.support-alert.is-visible {
+  display: flex;
+}
+
+@media(max-width: 960px) {
+  .support-channels-grid {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+  .support-contact-layout {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+}
+
+@media(max-width: 600px) {
+  .form-group-row {
+    grid-template-columns: 1fr;
+  }
+  .support-hero,
+  .support-main {
+    padding-inline: 20px;
+  }
+  .support-contact-card,
+  .support-form-container {
+    padding: 26px 20px;
+  }
 }
 
 

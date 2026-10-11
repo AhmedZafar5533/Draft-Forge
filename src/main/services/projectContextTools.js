@@ -170,6 +170,203 @@ export async function executeContextTool({
     }
   }
   if (tool.name === 'search_manuscript') {
+    // ── Tier 1: Search Master File & Chapter Summaries First ──
+    const tier1Records = []
+    if (brain && args.tier !== 'raw' && args.raw !== true) {
+      try {
+        let summaries = null
+        let state = null
+        if (typeof brain.getChapterSummaries === 'function') {
+          summaries = await brain.getChapterSummaries(project)
+        }
+        if (typeof brain.getState === 'function') {
+          state = await brain.getState(project, Number.isFinite(maxChapter) ? maxChapter : null)
+        }
+
+        // 1. Chapter Summaries
+        if (Array.isArray(summaries?.all_chapters)) {
+          for (const ch of summaries.all_chapters) {
+            if (Number.isInteger(ch.chapter_index) && ch.chapter_index <= maxChapter) {
+              const file = files[ch.chapter_index]
+              const keyEvents = Array.isArray(ch.key_events)
+                ? ch.key_events
+                    .map((e) => (typeof e === 'string' ? e : e.event || e.summary || JSON.stringify(e)))
+                    .filter(Boolean)
+                    .join('; ')
+                : ''
+              const textParts = [
+                ch.title,
+                ch.summary,
+                keyEvents ? `Key events: ${keyEvents}` : ''
+              ].filter(Boolean)
+              if (textParts.length > 0) {
+                tier1Records.push({
+                  id: `summary:chapter:${ch.chapter_index}`,
+                  fileId: file?.id || ch.chapter_id,
+                  title: ch.title || ch.chapter_name || `Chapter ${ch.chapter_index + 1}`,
+                  chapter: ch.chapter_index + 1,
+                  sourceRevision: ch.source_hash || '',
+                  source: 'chapter_summary',
+                  text: textParts.join('\n')
+                })
+              }
+            }
+          }
+        }
+
+        // 2. Consolidated Arcs
+        if (Array.isArray(summaries?.consolidated_arcs)) {
+          for (const arc of summaries.consolidated_arcs) {
+            if (!arc.start_chapter || arc.start_chapter - 1 <= maxChapter) {
+              tier1Records.push({
+                id: `summary:arc:${arc.id || `${arc.start_chapter}-${arc.end_chapter}`}`,
+                title: arc.title || arc.range || `Chapters ${arc.start_chapter}–${arc.end_chapter}`,
+                source: 'arc_summary',
+                text: [arc.title, arc.range, arc.summary].filter(Boolean).join('\n')
+              })
+            }
+          }
+        }
+
+        // 3. Master File Characters
+        if (state?.masterFile?.characters) {
+          for (const [name, c] of Object.entries(state.masterFile.characters)) {
+            const parts = [
+              c.role,
+              c.physical_traits,
+              c.psychology_and_motivation,
+              c.current_status ? `Status: ${c.current_status}` : '',
+              c.inventory ? `Inventory: ${c.inventory}` : '',
+              c.active_injuries ? `Injuries: ${c.active_injuries}` : '',
+              Array.isArray(c.aliases) && c.aliases.length ? `Aliases: ${c.aliases.join(', ')}` : ''
+            ].filter(Boolean)
+            tier1Records.push({
+              id: `master:character:${name}`,
+              title: name,
+              source: 'master_file',
+              category: 'character',
+              text: `${name}: ${parts.join('. ')}`
+            })
+          }
+        }
+
+        // 4. Plot Architecture
+        const plot = state?.masterFile?.plot_architecture
+        if (plot) {
+          const threads = [
+            ...(plot.active_plot_threads || []).map((t) => ({ type: 'active', title: t })),
+            ...(plot.resolved_plot_threads || []).map((t) => ({ type: 'resolved', title: t })),
+            ...(plot.unresolved_mysteries || []).map((t) => ({ type: 'mystery', title: t })),
+            ...(plot.foreshadowing_and_setups || []).map((t) => ({ type: 'setup', title: t }))
+          ]
+          threads.forEach((t, i) => {
+            tier1Records.push({
+              id: `master:plot:${i}:${t.title.slice(0, 30)}`,
+              title: t.title,
+              source: 'master_file',
+              category: 'plot',
+              text: `[${t.type}] ${t.title}`
+            })
+          })
+        }
+
+        // 5. Timeline Beats
+        if (Array.isArray(state?.masterFile?.timeline)) {
+          for (const beat of state.masterFile.timeline) {
+            if (beat.chapter_index === undefined || beat.chapter_index <= maxChapter) {
+              const beatText = [
+                beat.time_of_day,
+                beat.location,
+                Array.isArray(beat.participants) ? `Participants: ${beat.participants.join(', ')}` : '',
+                beat.summary
+              ].filter(Boolean).join('. ')
+              tier1Records.push({
+                id: `master:timeline:${beat.event_id || beat.chapter_index}`,
+                title: beat.chapter || `Timeline Beat (Chapter ${(beat.chapter_index || 0) + 1})`,
+                chapter: beat.chapter_index !== undefined ? beat.chapter_index + 1 : undefined,
+                source: 'master_file',
+                category: 'timeline',
+                text: beatText
+              })
+            }
+          }
+        }
+
+        // 6. Locations, Lore Rules, Key Items
+        if (state?.masterFile?.locations) {
+          for (const [name, loc] of Object.entries(state.masterFile.locations)) {
+            tier1Records.push({
+              id: `master:location:${name}`,
+              title: name,
+              source: 'master_file',
+              category: 'location',
+              text: typeof loc === 'string' ? `${name}: ${loc}` : `${name}: ${JSON.stringify(loc)}`
+            })
+          }
+        }
+        if (state?.masterFile?.lore_rules) {
+          for (const [name, rule] of Object.entries(state.masterFile.lore_rules)) {
+            tier1Records.push({
+              id: `master:lore:${name}`,
+              title: name,
+              source: 'master_file',
+              category: 'lore_rule',
+              text: typeof rule === 'string' ? `${name}: ${rule}` : `${name}: ${JSON.stringify(rule)}`
+            })
+          }
+        }
+        if (state?.masterFile?.key_items) {
+          for (const [name, item] of Object.entries(state.masterFile.key_items)) {
+            tier1Records.push({
+              id: `master:item:${name}`,
+              title: name,
+              source: 'master_file',
+              category: 'key_item',
+              text: typeof item === 'string' ? `${name}: ${item}` : `${name}: ${JSON.stringify(item)}`
+            })
+          }
+        }
+      } catch (err) {
+        console.warn('[search_manuscript] Tier 1 extraction error:', err)
+      }
+    }
+
+    if (tier1Records.length > 0) {
+      const tier1Matches = rankRecords(
+        tier1Records,
+        query,
+        3,
+        semanticFor(project, tier1Records, scope.queryVector, scope.embeddingModel)
+      )
+      if (tier1Matches.length > 0) {
+        return {
+          coverage: {
+            permittedChapters: files.length,
+            searchedChapters: files.length,
+            unavailableChapters: 0
+          },
+          matches: tier1Matches.map((record) => {
+            const preview = excerpt(record.text, query, 700)
+            return {
+              id: record.id,
+              fileId: record.fileId,
+              title: record.title,
+              chapter: record.chapter,
+              sourceRevision: record.sourceRevision,
+              source: record.source,
+              category: record.category,
+              text: preview.text,
+              start: preview.start,
+              truncated: preview.truncated
+            }
+          }),
+          sourceTier: 'summary_and_state',
+          note: 'Retrieved from chapter summaries and story state. Use read_manuscript_passage with fileId to inspect raw chapter text if exact quotes or neighboring scene context are required.'
+        }
+      }
+    }
+
+    // ── Tier 2: Fall Back to Raw Manuscript Passages ──
     const records = []
     let searchedChapters = 0
     for (let offset = 0; offset < files.length; offset += 4) {
@@ -219,6 +416,7 @@ export async function executeContextTool({
           truncated: true
         }
       }),
+      sourceTier: 'raw_manuscript',
       note: 'Partial passages. Read neighboring text when needed; no match does not prove an event never happened. Unavailable chapters were not searched; retrieved passages do not prove rule compatibility.'
     }
   }
@@ -241,29 +439,95 @@ export async function executeContextTool({
           'Story state needs refreshing after manuscript changes. Search current passages instead.'
       }
     const state = await brain.getState(project, Number.isFinite(requested) ? requested : null)
-    const names = typeof args.entity === 'string' ? args.entity.toLowerCase() : ''
+    const searchTerm = (
+      typeof args.query === 'string'
+        ? args.query
+        : typeof args.entity === 'string'
+          ? args.entity
+          : ''
+    )
+      .toLowerCase()
+      .trim()
+
     const characters = Object.fromEntries(
       Object.entries(state.masterFile?.characters || {})
         .filter(
           ([name, entity]) =>
-            !names ||
-            name.toLowerCase().includes(names) ||
-            (entity.aliases || []).some((a) => a.toLowerCase().includes(names))
+            !searchTerm ||
+            name.toLowerCase().includes(searchTerm) ||
+            (entity.aliases || []).some((a) => a.toLowerCase().includes(searchTerm)) ||
+            (entity.role && entity.role.toLowerCase().includes(searchTerm)) ||
+            (entity.physical_traits && entity.physical_traits.toLowerCase().includes(searchTerm))
         )
-        .slice(0, names ? 3 : 2)
+        .slice(0, searchTerm ? 3 : 2)
     )
-    return {
+
+    const activeThreads = (state.masterFile?.plot_architecture?.active_plot_threads || []).slice(0, 3)
+    const result = {
       chapterIndex: Number.isFinite(requested) ? requested : null,
       characters,
       plot: {
-        active_plot_threads: (state.masterFile?.plot_architecture?.active_plot_threads || []).slice(
-          0,
-          3
-        )
+        active_plot_threads: activeThreads
       },
       partial: true,
       note: 'State at the selected story boundary; future character knowledge must not be assumed.'
     }
+
+    if (searchTerm) {
+      const matchingLocations = Object.fromEntries(
+        Object.entries(state.masterFile?.locations || {})
+          .filter(
+            ([name, loc]) =>
+              name.toLowerCase().includes(searchTerm) ||
+              (typeof loc === 'string'
+                ? loc.toLowerCase().includes(searchTerm)
+                : JSON.stringify(loc).toLowerCase().includes(searchTerm))
+          )
+          .slice(0, 2)
+      )
+      if (Object.keys(matchingLocations).length) result.locations = matchingLocations
+
+      const matchingLoreRules = Object.fromEntries(
+        Object.entries(state.masterFile?.lore_rules || {})
+          .filter(
+            ([name, rule]) =>
+              name.toLowerCase().includes(searchTerm) ||
+              (typeof rule === 'string'
+                ? rule.toLowerCase().includes(searchTerm)
+                : JSON.stringify(rule).toLowerCase().includes(searchTerm))
+          )
+          .slice(0, 2)
+      )
+      if (Object.keys(matchingLoreRules).length) result.lore_rules = matchingLoreRules
+
+      const matchingKeyItems = Object.fromEntries(
+        Object.entries(state.masterFile?.key_items || {})
+          .filter(
+            ([name, item]) =>
+              name.toLowerCase().includes(searchTerm) ||
+              (typeof item === 'string'
+                ? item.toLowerCase().includes(searchTerm)
+                : JSON.stringify(item).toLowerCase().includes(searchTerm))
+          )
+          .slice(0, 2)
+      )
+      if (Object.keys(matchingKeyItems).length) result.key_items = matchingKeyItems
+
+      const matchingTimeline = (state.masterFile?.timeline || [])
+        .filter(
+          (beat) =>
+            (beat.chapter_index === undefined || beat.chapter_index <= requested) &&
+            [beat.location, beat.time_of_day, beat.summary, ...(beat.participants || [])]
+              .filter(Boolean)
+              .join(' ')
+              .toLowerCase()
+              .includes(searchTerm)
+        )
+        .slice(0, 2)
+      if (matchingTimeline.length) result.timeline = matchingTimeline
+    }
+
+    return result
   }
   return { unavailable: 'Unknown context tool.' }
 }

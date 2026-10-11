@@ -21,7 +21,7 @@ import { buildOffsetMap } from '../../utils/pmOffsetMap'
 import { useSessionReentry } from '../../hooks/useSessionReentry'
 import { useComments } from '../../hooks/useComments'
 import { CommentTooltip } from '../layout/CommentsSidebar'
-const ReentryCard = lazy(() => import('../ReentryCard'))
+import ReentryCard from '../ReentryCard'
 import { AlertTriangle } from 'lucide-react'
 const CrashRecoveryCard = ({ backupInfo, onRestore, onDismiss }) => {
   if (!backupInfo) return null
@@ -1638,13 +1638,11 @@ const TiptapEditor = ({
               />
             )}
             {showReentry && sessionData && (
-              <Suspense fallback={null}>
-                <ReentryCard
-                  sessionData={sessionData}
-                  onResume={handleResume}
-                  onDismiss={dismissSession}
-                />
-              </Suspense>
+              <ReentryCard
+                sessionData={sessionData}
+                onResume={handleResume}
+                onDismiss={dismissSession}
+              />
             )}
             <div className={`max-w-[90%] mx-auto ${isFocusMode ? 'focus-mode-editor' : ''}`}>
               <EditorContent editor={editor} />

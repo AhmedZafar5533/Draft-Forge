@@ -160,3 +160,139 @@ if (billingBtns.length > 0) {
 // 8. Footer Year
 const year = document.getElementById('year');
 if (year) year.textContent = new Date().getFullYear();
+
+// 9. Benefits Overlay Modal for Pricing Cards
+const benefitsModal = document.getElementById('benefits-modal');
+const modalDialog = benefitsModal?.querySelector('.benefits-modal-dialog');
+const modalContent = document.getElementById('benefits-modal-content');
+const modalClose = benefitsModal?.querySelector('.benefits-modal-close');
+let lastFocusedBtn = null;
+
+if (benefitsModal && modalContent) {
+  function openBenefitsModal(planKey, triggerBtn) {
+    lastFocusedBtn = triggerBtn;
+    const template = document.getElementById(`template-benefits-${planKey}`);
+    if (!template) return;
+
+    modalContent.innerHTML = '';
+    const clone = template.content.cloneNode(true);
+
+    // Sync billing mode if on pricing page with billing toggle
+    const activeBillingBtn = document.querySelector('.billing-btn.active');
+    const billingMode = activeBillingBtn?.dataset.billing || 'monthly';
+
+    clone.querySelectorAll('.plan-amount').forEach(el => {
+      if (el.dataset[billingMode]) {
+        el.textContent = el.dataset[billingMode];
+      }
+    });
+    clone.querySelectorAll('.plan-billing-note').forEach(el => {
+      if (el.dataset[billingMode]) {
+        el.textContent = el.dataset[billingMode];
+      }
+    });
+
+    modalContent.appendChild(clone);
+
+    // Reset and assign theme class
+    modalDialog.classList.remove('theme-starter', 'theme-featured', 'theme-studio');
+    if (planKey === 'starter') modalDialog.classList.add('theme-starter');
+    else if (planKey === 'pro') modalDialog.classList.add('theme-featured');
+    else if (planKey === 'studio') modalDialog.classList.add('theme-studio');
+
+    benefitsModal.hidden = false;
+    benefitsModal.setAttribute('aria-hidden', 'false');
+    document.documentElement.classList.add('modal-open');
+    document.body.classList.add('modal-open');
+
+    // Trigger animation
+    requestAnimationFrame(() => {
+      benefitsModal.classList.add('is-open');
+      modalDialog?.focus();
+    });
+  }
+
+  function closeBenefitsModal() {
+    benefitsModal.classList.remove('is-open');
+    benefitsModal.setAttribute('aria-hidden', 'true');
+    document.documentElement.classList.remove('modal-open');
+    document.body.classList.remove('modal-open');
+    setTimeout(() => {
+      if (!benefitsModal.classList.contains('is-open')) {
+        benefitsModal.hidden = true;
+        modalContent.innerHTML = '';
+        if (lastFocusedBtn && typeof lastFocusedBtn.focus === 'function') {
+          lastFocusedBtn.focus();
+        }
+      }
+    }, 240);
+  }
+
+  // Prevent background scroll events
+  benefitsModal.addEventListener('wheel', (event) => {
+    if (event.target === benefitsModal) {
+      event.preventDefault();
+    }
+  }, { passive: false });
+
+  benefitsModal.addEventListener('touchmove', (event) => {
+    if (event.target === benefitsModal) {
+      event.preventDefault();
+    }
+  }, { passive: false });
+
+  document.addEventListener('click', event => {
+    const btn = event.target.closest('.view-benefits-btn');
+    if (btn) {
+      event.preventDefault();
+      const plan = btn.dataset.plan;
+      if (plan) openBenefitsModal(plan, btn);
+      return;
+    }
+
+    if (modalClose && (event.target === modalClose || modalClose.contains(event.target))) {
+      event.preventDefault();
+      closeBenefitsModal();
+      return;
+    }
+
+    if (event.target === benefitsModal) {
+      closeBenefitsModal();
+    }
+  });
+
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !benefitsModal.hidden && benefitsModal.classList.contains('is-open')) {
+      event.preventDefault();
+      closeBenefitsModal();
+    }
+  });
+}
+
+// 10. Support Page Contact Form
+const supportForm = document.getElementById('support-form');
+const supportAlert = document.getElementById('support-alert');
+
+if (supportForm && supportAlert) {
+  supportForm.addEventListener('submit', event => {
+    event.preventDefault();
+    const btn = supportForm.querySelector('button[type="submit"]');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Sending inquiry...';
+    }
+
+    setTimeout(() => {
+      supportAlert.classList.add('is-visible');
+      supportForm.reset();
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Message Sent ✓';
+        setTimeout(() => {
+          btn.innerHTML = 'Send Support Message <span aria-hidden="true">→</span>';
+        }, 3000);
+      }
+    }, 400);
+  });
+}
+

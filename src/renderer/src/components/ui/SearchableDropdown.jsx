@@ -83,8 +83,8 @@ const SearchableDropdown = ({
 
   const handleKeyDown = (e) => {
     if (e.key === 'Enter' && allowCustom && searchQuery) {
-      const customValue = parseInt(searchQuery)
-      if (!isNaN(customValue)) {
+      const customValue = Number(searchQuery.trim())
+      if (Number.isFinite(customValue) && customValue > 0) {
         onChange(customValue)
         setIsOpen(false)
         setSearchQuery('')

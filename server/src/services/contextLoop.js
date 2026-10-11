@@ -42,7 +42,7 @@ const ALL = [
   ),
   definition(
     'search_manuscript',
-    'Search saved manuscript passages by character, object, event or rule when checking what happened. Includes chapters without summaries within the permitted range. Cite chapter/title and an exact short quote for factual claims. Expand previews to verify context. No match is not proof of absence.',
+    'Search story summaries, master file state, and manuscript passages by character, object, event or rule. Checks chapter summaries and story state first for fast, high-density context, falling back to raw chapter passages if needed. Cite chapter/title and an exact short quote or summary for factual claims. Expand previews to verify context. No match is not proof of absence.',
     { query: text },
     ['query']
   ),
@@ -54,8 +54,8 @@ const ALL = [
   ),
   definition(
     'get_story_state',
-    'Get character knowledge, inventory, injuries and plot state at the permitted chapter boundary. Stale state is unavailable.',
-    { entity: text, chapterIndex: integer }
+    'Get character details, inventory, injuries, locations, lore rules and plot state at the permitted chapter boundary. Query or entity filters entities across the master file. Stale state is unavailable.',
+    { entity: text, query: text, chapterIndex: integer }
   ),
   definition(
     'load_approved_outline',

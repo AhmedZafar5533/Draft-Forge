@@ -57,12 +57,22 @@ import Tooltip from '../ui/Tooltip'
 import WritingStatsModal from '../modals/WritingStatsModal'
 import { useProjectStore } from '../../store/projectStore'
 import { useAIStore } from '../../store/aiStore'
+import { primaryFontFamily } from '../../utils/pasteFormatting.js'
+import { getSelectionLineHeight } from '../../extensions/LineHeight.js'
 
 /* ─── Constants ────────────────────────────────────────────────── */
 const FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72].map((s) => ({
   value: s,
   label: `${s}`
 }))
+const LINE_SPACING_OPTIONS = [
+  { value: '1', label: 'Single (1.0)' },
+  { value: '1.15', label: '1.15' },
+  { value: '1.5', label: '1.5' },
+  { value: '2', label: 'Double (2.0)' },
+  { value: '2.5', label: '2.5' },
+  { value: '3', label: '3.0' }
+]
 const FONT_FAMILIES = [
   {
     value: 'Arial',
@@ -449,9 +459,27 @@ const UnifiedToolbar = ({ editor }) => {
     }
     return hasMark ? '' : fallback
   }
-  const fontFamily = getEditorValue('textStyle', 'fontFamily', globalFontFamily || 'Inter')
+  const sourceFontFamily = primaryFontFamily(
+    getEditorValue('textStyle', 'fontFamily', globalFontFamily || 'Inter')
+  )
+  const fontFamily =
+    FONT_FAMILIES.find((option) => option.value.toLowerCase() === sourceFontFamily.toLowerCase())
+      ?.value || sourceFontFamily
+  const fontFamilyOptions =
+    fontFamily && !FONT_FAMILIES.some((option) => option.value === fontFamily)
+      ? [...FONT_FAMILIES, { value: fontFamily, label: fontFamily }]
+      : FONT_FAMILIES
   const rawSize = getEditorValue('textStyle', 'fontSize', String(globalFontSize))
-  const fontSize = rawSize ? parseInt(String(rawSize).replace('pt', ''), 10) : ''
+  const fontSize = rawSize ? parseFloat(rawSize) : ''
+  const fontSizeOptions =
+    fontSize && !FONT_SIZES.some((option) => option.value === fontSize)
+      ? [...FONT_SIZES, { value: fontSize, label: String(fontSize) }]
+      : FONT_SIZES
+  const lineHeight = getSelectionLineHeight(editor)
+  const lineSpacingOptions =
+    lineHeight && !LINE_SPACING_OPTIONS.some((option) => option.value === lineHeight)
+      ? [...LINE_SPACING_OPTIONS, { value: lineHeight, label: lineHeight }]
+      : LINE_SPACING_OPTIONS
   const applyFontFamily = useCallback(
     (family) => {
       if (editor) editor.chain().focus().setFontFamily(family).run()
@@ -792,7 +820,7 @@ const UnifiedToolbar = ({ editor }) => {
         <div className="px-0.5 flex items-center">
           <SearchableDropdown
             value={fontFamily}
-            options={FONT_FAMILIES}
+            options={fontFamilyOptions}
             onChange={applyFontFamily}
             width="w-[124px]"
             placeholder="Font…"
@@ -822,7 +850,7 @@ const UnifiedToolbar = ({ editor }) => {
         <div className="px-0.5 flex items-center">
           <SearchableDropdown
             value={fontSize}
-            options={FONT_SIZES}
+            options={fontSizeOptions}
             onChange={applyFontSize}
             width="w-[54px]"
             placeholder="—"
@@ -914,6 +942,19 @@ const UnifiedToolbar = ({ editor }) => {
 
       {/* ── Paragraph ── */}
       <RibbonSection label="Paragraph">
+        <div className="px-0.5 flex items-center gap-1">
+          <span className="text-[11px] text-notion-text-dim">Line spacing</span>
+          <SearchableDropdown
+            value={lineHeight}
+            options={lineSpacingOptions}
+            onChange={(value) => editor?.chain().focus().setLineHeight(value).run()}
+            width="w-[100px]"
+            placeholder="Mixed"
+            allowCustom
+            usePortal
+          />
+        </div>
+        <InlineDivider />
         <IconButton
           icon={AlignLeft}
           onClick={() => editor?.chain().focus().setTextAlign('left').run()}

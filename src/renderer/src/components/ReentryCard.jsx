@@ -1,7 +1,6 @@
 import PropTypes from 'prop-types'
 import { useEffect, useState, useMemo } from 'react'
 import { Clock, Play, X, FileText } from 'lucide-react'
-import nlp from 'compromise'
 import { useStore } from '../store/store'
 
 export default function ReentryCard({ sessionData, onResume, onDismiss }) {
@@ -15,22 +14,23 @@ export default function ReentryCard({ sessionData, onResume, onDismiss }) {
   }, [items, sessionData])
 
   const summaryLine = useMemo(() => {
-    // Generate summary from last paragraph
-    if (sessionData?.lastParagraphText) {
-      const doc = nlp(sessionData.lastParagraphText)
-      const clauses = doc.clauses().out('array')
+    if (!sessionData?.lastParagraphText) return ''
+    const text = sessionData.lastParagraphText.trim()
+    if (!text) return ''
 
-      if (clauses && clauses.length > 0) {
-        // Find the main active clause or fallback to the first clause
-        const mainClause = clauses[clauses.length - 1] // Often the concluding thought
-        return mainClause
-      } else {
-        // Fallback to first few words
-        const words = sessionData.lastParagraphText.split(' ').slice(0, 10).join(' ')
-        return words + '...'
-      }
+    // Extract concluding clause from punctuation boundaries or conjunctions
+    const clauses = text
+      .split(/[,;:—–-]|\b(?:and|but|so|because|although|however|while|yet)\b/i)
+      .map((s) => s.trim().replace(/^['"“‘]+|['"”’]+$/g, ''))
+      .filter(Boolean)
+
+    if (clauses.length > 0) {
+      const last = clauses[clauses.length - 1]
+      return last.replace(/[.!?]+$/, '').trim()
     }
-    return ''
+
+    const words = text.split(/\s+/).slice(0, 10).join(' ')
+    return words + '...'
   }, [sessionData])
 
   const timeAgo = useMemo(() => {
@@ -112,7 +112,7 @@ export default function ReentryCard({ sessionData, onResume, onDismiss }) {
 
       <div className="flex items-center justify-between mt-4">
         <div className="text-xs font-medium text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 px-2.5 py-1 rounded-full">
-          +{sessionData.sessionWordCount || 0} words written
+          +{sessionData?.sessionWordCount || 0} words written
         </div>
 
         <button

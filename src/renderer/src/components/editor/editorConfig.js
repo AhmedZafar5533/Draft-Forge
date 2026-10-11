@@ -3,7 +3,7 @@ import Typography from '@tiptap/extension-typography'
 import Underline from '@tiptap/extension-underline'
 import TextAlign from '@tiptap/extension-text-align'
 import Link from '@tiptap/extension-link'
-import { TextStyle } from '@tiptap/extension-text-style'
+import { TextStyle, Color, BackgroundColor } from '@tiptap/extension-text-style'
 import { FontFamily } from '@tiptap/extension-font-family'
 import { Table } from '@tiptap/extension-table'
 import { TableRow } from '@tiptap/extension-table-row'
@@ -20,6 +20,8 @@ import { GrammarHighlight } from '../../extensions/GrammarHighlight'
 import { AutoCapitalize } from '../../extensions/AutoCapitalize'
 import { CommentExtension } from '../../extensions/CommentExtension'
 import WordLimit from '../../extensions/WordLimit'
+import PasteFormatting from '../../extensions/PasteFormatting'
+import LineHeight from '../../extensions/LineHeight'
 
 export const getEditorExtensions = () => [
   StarterKit.configure({
@@ -36,6 +38,10 @@ export const getEditorExtensions = () => [
   TextStyle,
   FontFamily,
   FontSize,
+  Color,
+  BackgroundColor,
+  PasteFormatting,
+  LineHeight,
   FocusContext,
   Search,
   SpellHighlight,

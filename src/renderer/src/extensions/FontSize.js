@@ -1,4 +1,5 @@
 import { Extension } from '@tiptap/core'
+import { fontSizeInPoints } from '../utils/pasteFormatting.js'
 
 /**
  * Custom FontSize extension for TipTap
@@ -20,13 +21,14 @@ const FontSize = Extension.create({
         attributes: {
           fontSize: {
             default: null,
-            parseHTML: (element) => element.style.fontSize?.replace('pt', '') || null,
+            parseHTML: (element) => fontSizeInPoints(element.style.fontSize),
             renderHTML: (attributes) => {
-              if (!attributes.fontSize) {
+              const size = fontSizeInPoints(attributes.fontSize)
+              if (!size) {
                 return {}
               }
               return {
-                style: `font-size: ${attributes.fontSize}pt`
+                style: `font-size: ${size}pt`
               }
             }
           }

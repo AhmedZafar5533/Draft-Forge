@@ -15,6 +15,7 @@ import {
   MessageSquarePlus
 } from 'lucide-react'
 import { useStore } from '../../store/store'
+import { pasteFromClipboard } from '../../utils/pasteFormatting.js'
 const EditorContextMenu = ({ editor, position, onClose, spellCheckData, grammarCheckData }) => {
   const openCommentsSidebar = useStore((state) => state.openCommentsSidebar)
   const menuRef = useRef(null)
@@ -84,10 +85,7 @@ const EditorContextMenu = ({ editor, position, onClose, spellCheckData, grammarC
   }
   const handlePaste = async () => {
     try {
-      const text = await navigator.clipboard.readText()
-      if (text) {
-        editor.chain().focus().insertContent(text).run()
-      }
+      await pasteFromClipboard(editor)
     } catch (err) {
       console.error('Paste failed:', err)
       // Fallback or notify user

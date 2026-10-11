@@ -375,13 +375,22 @@ button {
 }
 
 /* --- Editor Typography Refinement --- */
+.ProseMirror {
+  color: var(--color-notion-text);
+  --tw-prose-body: var(--color-notion-text);
+  --tw-prose-headings: var(--color-notion-text);
+  --tw-prose-bold: var(--color-notion-text);
+  --tw-prose-quotes: var(--color-notion-text);
+  --tw-prose-code: var(--color-notion-text);
+}
+
 .ProseMirror p {
-  line-height: 1.5 !important;
-  margin-bottom: 1.25em !important;
+  line-height: 1.5;
+  margin-bottom: 1.25em;
 }
 
 .ProseMirror p:last-child {
-  margin-bottom: 0 !important;
+  margin-bottom: 0;
 }
 
 /* --- Inline Comments --- */
