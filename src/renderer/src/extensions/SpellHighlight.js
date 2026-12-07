@@ -2,27 +2,37 @@ import { Extension } from '@tiptap/core'
 import { Decoration, DecorationSet } from 'prosemirror-view'
 import { Plugin, PluginKey } from 'prosemirror-state'
 import spellCheckService from '../services/SpellCheckService'
+import { buildOffsetMap } from '../utils/pmOffsetMap'
 
 export const spellHighlightKey = new PluginKey('spellHighlight')
 
-// ── WeakMap cache ───────────────────────────────────────────────
-// Maps each ProseMirror Node reference → Array of node-local error objects.
-//
-// IMPORTANT: we cache LOCAL error data (offsets relative to the node's own
-// text), NOT Decoration objects. Decorations embed absolute PM positions
-// and would become stale whenever other nodes are inserted/deleted above
-// the cached node. By caching local data we can always reconstruct correct
-// Decoration objects using the current `pos` from doc.descendants().
-//
-// Because ProseMirror is a persistent data structure, only the node(s)
-// that were actually modified in a transaction receive a new object
-// reference. All other nodes keep their identity, so a WeakMap lookup
-// returns the previously sliced error list for "free" without scanning
-// the full flatErrors array again.
-//
-// Declared outside the Plugin so the cache persists for the entire
-// lifetime of the editor page.
-let spellCache = new WeakMap()
+// Use the same text-to-document map as sidebar selection and replacement.
+// Results belong to a text snapshot; never cache empty/loading results by node.
+export function buildSpellDecorations(doc, errors, offsetMap = buildOffsetMap(doc, '\n')) {
+  const decorations = []
+  for (const error of errors) {
+    const { globalStart, globalEnd, word } = error
+    if (
+      !Number.isInteger(globalStart) ||
+      !Number.isInteger(globalEnd) ||
+      globalStart < 0 ||
+      globalEnd <= globalStart ||
+      globalEnd > offsetMap.length ||
+      offsetMap.text.slice(globalStart, globalEnd) !== word
+    )
+      continue
+    const from = offsetMap.map[globalStart]
+    const to = offsetMap.map[globalEnd - 1] + 1
+    if (from >= to || to > doc.content.size || doc.textBetween(from, to, '\n') !== word) continue
+    decorations.push(
+      Decoration.inline(from, to, {
+        class: 'spell-squiggle',
+        'data-spell-error': 'true'
+      })
+    )
+  }
+  return DecorationSet.create(doc, decorations)
+}
 
 export const SpellHighlight = Extension.create({
   name: 'spellHighlight',
@@ -57,10 +67,7 @@ export const SpellHighlight = Extension.create({
             const meta = tr.getMeta(spellHighlightKey)
             if (meta) {
               if (meta.type === 'fileId') {
-                // File switched — reset decorations.
-                // The new doc's nodes are different objects so the
-                // WeakMap entries from the old doc are automatically
-                // unreachable and will be GC'd.
+                // Always bind the highlighter, including documents read from disk.
                 activeFileId = meta.fileId
                 decorations = DecorationSet.empty
               } else if (meta.type === 'decorations') {
@@ -68,10 +75,7 @@ export const SpellHighlight = Extension.create({
                 decorations = meta.decorations
               }
             } else if (tr.docChanged) {
-              // Map surviving decorations to their new positions.
-              // Changed nodes have new object identities, so their
-              // WeakMap cache entries are automatically invalidated
-              // (new node reference = cache miss on next updateDecorations).
+              // Keep surviving underlines aligned until fresh results arrive.
               decorations = decorations.map(tr.mapping, tr.doc)
             }
 
@@ -92,89 +96,13 @@ export const SpellHighlight = Extension.create({
             if (!pluginState || pluginState.activeFileId !== documentId) return
             if (editorView.isDestroyed) return
 
-            // Grab the flat error list produced by the worker.
-            // These are plain-text offsets (globalStart / globalEnd)
-            // over the full document text (textblocks joined with '\n').
-            const errors = spellCheckService.documents.get(documentId)?.flatErrors || []
+            if (spellCheckService.isLoading(documentId)) return
+            const snapshot = spellCheckService.documents.get(documentId)
+            if (!snapshot) return
             const doc = editorView.state.doc
-
-            // Pre-sort errors by globalStart once so per-node slicing
-            // can use an early-break linear scan (O(n) amortised total).
-            const sorted = errors.slice().sort((a, b) => a.globalStart - b.globalStart)
-
-            const ignoreVer = spellCheckService.ignoreVersion || 0
-            const dictVer = spellCheckService.dictionaryVersion || 0
-            const currentFiltersVersion = ignoreVer + dictVer
-
-            if (editorView._spellCacheVersion !== currentFiltersVersion) {
-              spellCache = new WeakMap()
-              editorView._spellCacheVersion = currentFiltersVersion
-            }
-
-            // ── Node-level cached decoration builder ──────────────
-            // Walk every textblock via doc.descendants().
-            //
-            // Cache hit  → reuse the local error slice for this node
-            //              (skip the O(errors) scan entirely)
-            // Cache miss → slice errors that fall within this node's
-            //              text range and store them
-            //
-            // In both cases we always re-create Decoration.inline()
-            // objects using the CURRENT `pos` so positions are correct
-            // even when the node has moved in the document.
-            const allDecos = []
-            let textOffset = 0 // running plain-text offset (same convention as buildOffsetMap + worker)
-
-            doc.descendants((node, pos) => {
-              if (!node.isTextblock) return
-
-              const nodeTextLen = node.textContent.length
-              const nodeTextStart = textOffset
-              const nodeTextEnd = textOffset + nodeTextLen
-
-              // ──── Resolve local errors ────────────────────────
-              let localErrors
-              if (spellCache.has(node)) {
-                // Cache hit: reuse the previously sliced error list.
-                localErrors = spellCache.get(node)
-              } else {
-                // Cache miss: slice global errors for this node's range.
-                // Store node-relative offsets so the cache stays valid
-                // regardless of where the node sits in the document.
-                localErrors = []
-                for (const error of sorted) {
-                  if (error.globalStart < nodeTextStart) continue
-                  if (error.globalStart >= nodeTextEnd) break
-                  localErrors.push({
-                    localFrom: error.globalStart - nodeTextStart,
-                    localTo: error.globalEnd - nodeTextStart,
-                    suggestions: error.suggestions
-                  })
-                }
-                spellCache.set(node, localErrors)
-              }
-
-              // ──── Build Decoration objects using current `pos` ─
-              for (const le of localErrors) {
-                const from = pos + 1 + le.localFrom
-                const to = pos + 1 + le.localTo
-
-                if (from >= to || to > doc.content.size) continue
-
-                allDecos.push(
-                  Decoration.inline(from, to, {
-                    class: 'spell-squiggle',
-                    'data-spell-error': 'true',
-                    'data-suggestions': JSON.stringify(le.suggestions || [])
-                  })
-                )
-              }
-
-              // Advance by nodeTextLen + 1 ('\n' separator between textblocks)
-              textOffset += nodeTextLen + 1
-            })
-
-            const decorationSet = DecorationSet.create(doc, allDecos)
+            const offsetMap = buildOffsetMap(doc, '\n')
+            if (snapshot.text !== offsetMap.text) return
+            const decorationSet = buildSpellDecorations(doc, snapshot.flatErrors, offsetMap)
             const tr = editorView.state.tr.setMeta(spellHighlightKey, {
               type: 'decorations',
               decorations: decorationSet
@@ -182,12 +110,36 @@ export const SpellHighlight = Extension.create({
             editorView.dispatch(tr)
           }
 
+          let refreshQueued = false
+          let destroyed = false
+          let latestDocumentId = null
+          const queueRefresh = (documentId) => {
+            if (spellHighlightKey.getState(editorView.state)?.activeFileId !== documentId) return
+            latestDocumentId = documentId
+            if (refreshQueued) return
+            refreshQueued = true
+            queueMicrotask(() => {
+              refreshQueued = false
+              if (!destroyed) updateDecorations(latestDocumentId)
+            })
+          }
           const unsubscribe = spellCheckService.subscribe((documentId) => {
-            updateDecorations(documentId)
+            queueRefresh(documentId)
           })
 
           return {
+            update(view, previousState) {
+              const current = spellHighlightKey.getState(view.state)
+              const previous = spellHighlightKey.getState(previousState)
+              if (
+                current.activeFileId !== previous.activeFileId ||
+                view.state.doc !== previousState.doc
+              ) {
+                queueRefresh(current.activeFileId)
+              }
+            },
             destroy() {
+              destroyed = true
               unsubscribe()
             }
           }

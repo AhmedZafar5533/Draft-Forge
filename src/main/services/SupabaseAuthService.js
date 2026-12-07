@@ -6,6 +6,7 @@ class SupabaseAuthService {
     this.session = null // { access_token, refresh_token, user }
     this.apiUrl = process.env.VITE_API_URL || 'http://localhost:3001/api'
     this.refreshInterval = null
+    this._googleAuthAbortController = null
   }
 
   /**
@@ -32,6 +33,15 @@ class SupabaseAuthService {
    * Refreshes access token using refresh_token against backend /api/auth/refresh
    */
   async refreshSession() {
+    if (!this.refreshJob) {
+      this.refreshJob = this._refreshSession().finally(() => {
+        this.refreshJob = null
+      })
+    }
+    return this.refreshJob
+  }
+
+  async _refreshSession() {
     if (!this.session || !this.session.refresh_token) {
       console.warn('[SupabaseAuthService] Cannot refresh session — no refresh token available')
       return { success: false, error: 'No refresh token available' }
@@ -253,6 +263,7 @@ class SupabaseAuthService {
    * Clears the active session and logs out locally.
    */
   async logout() {
+    this._googleAuthAbortController?.abort()
     if (this.refreshInterval) {
       clearInterval(this.refreshInterval)
       this.refreshInterval = null
@@ -270,9 +281,121 @@ class SupabaseAuthService {
   }
 
   /**
-   * Opens the Google OAuth login window and intercepts the session tokens.
+   * Performs Google OAuth authentication via the user's default system browser.
+   * This complies with Google's secure browser policy (RFC 8252) and prevents 403 disallowed_useragent.
+   */
+  async authenticateGoogle() {
+    if (this._googleAuthAbortController) {
+      this._googleAuthAbortController.abort()
+    }
+    this._googleAuthAbortController = new AbortController()
+    const { signal } = this._googleAuthAbortController
+
+    try {
+      const crypto = await import('node:crypto')
+      const state = crypto.randomUUID()
+      const loginUrl = `${this.apiUrl}/auth/login-url-redirect?state=${encodeURIComponent(state)}`
+
+      console.log('[SupabaseAuthService] Launching Google OAuth in system default browser...')
+      const electron = await import('electron')
+      if (signal.aborted) throw new Error('Authentication aborted')
+      if (electron.shell?.openExternal) {
+        await electron.shell.openExternal(loginUrl)
+      } else if (electron.default?.shell?.openExternal) {
+        await electron.default.shell.openExternal(loginUrl)
+      } else {
+        throw new Error('Unable to open the system browser for authentication')
+      }
+
+      const startTime = Date.now()
+      const TIMEOUT_MS = 3 * 60 * 1000 // 3 minutes timeout
+      const POLL_PAUSE_MS = 800
+
+      while (Date.now() - startTime < TIMEOUT_MS) {
+        if (signal.aborted) {
+          throw new Error('Authentication aborted')
+        }
+
+        try {
+          const response = await fetch(
+            `${this.apiUrl}/auth/session-poll?state=${encodeURIComponent(state)}`,
+            {
+              headers: {
+                'X-Client-Secret': process.env.VITE_APP_SECRET || ''
+              },
+              signal: AbortSignal.any([
+                signal,
+                AbortSignal.timeout(
+                  Math.max(1, Math.min(28000, TIMEOUT_MS - (Date.now() - startTime)))
+                )
+              ])
+            }
+          )
+
+          if (response.ok) {
+            const data = await response.json()
+            if (data.success && data.session && data.session.access_token) {
+              console.log('[SupabaseAuthService] Received Google OAuth session from backend!')
+              const sessionData = data.session
+
+              // The backend verified the token and supplied its authenticated user.
+              if (signal.aborted) throw new Error('Authentication aborted')
+              if (!sessionData.user?.id)
+                throw new Error('Invalid authentication session from backend')
+              await this.saveSession(sessionData)
+              return {
+                success: true,
+                profile: sessionData.user,
+                token: sessionData.access_token
+              }
+            }
+
+            if (data.expired) {
+              throw new Error('Google sign-in session expired. Please try again.')
+            }
+          } else if (response.status < 500 && response.status !== 429) {
+            const data = await response.json().catch(() => ({}))
+            const error = new Error(
+              data.error || `Authentication request failed (${response.status})`
+            )
+            error.authTerminal = true
+            throw error
+          }
+        } catch (err) {
+          if (signal.aborted) {
+            throw new Error('Authentication aborted')
+          }
+          if (err.name === 'TimeoutError' || err.message?.includes('timeout')) {
+            // Expected long-poll timeout, loop continues
+          } else if (
+            err.message?.includes('session expired') ||
+            err.message?.includes('authentication session') ||
+            err.authTerminal
+          ) {
+            throw err
+          } else {
+            console.warn('[SupabaseAuthService] Google session poll warning:', err.message)
+          }
+        }
+
+        await new Promise((resolve) => setTimeout(resolve, POLL_PAUSE_MS))
+      }
+
+      throw new Error('Google sign-in timed out. Please try again.')
+    } finally {
+      if (this._googleAuthAbortController?.signal === signal) {
+        this._googleAuthAbortController = null
+      }
+    }
+  }
+
+  /**
+   * Opens the OAuth login window and intercepts the session tokens.
    */
   authenticate(targetPath = '/auth/login') {
+    if (targetPath.includes('login-url-redirect') || targetPath.includes('google')) {
+      return this.authenticateGoogle()
+    }
     return new Promise((resolve, reject) => {
       let authWindow = null
       let isResolved = false

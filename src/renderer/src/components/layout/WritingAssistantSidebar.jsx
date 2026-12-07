@@ -1,536 +1,20 @@
-import PropTypes from 'prop-types'
-import { useState, useCallback, useEffect, useRef, memo, useMemo } from 'react'
-import { List } from 'react-window'
+import { useState, useCallback, useEffect, useRef, useMemo } from 'react'
+import { List, useDynamicRowHeight } from 'react-window'
 import {
-  AlertCircle,
-  Info,
   Check,
   Loader2,
-  ChevronRight,
-  ArrowRight,
-  Sparkles,
   SpellCheck,
   PanelRightClose,
   RefreshCw,
-  Plus,
   BookOpen,
-  Pencil,
-  Slash
+  Pencil
 } from 'lucide-react'
 import { useStore } from '../../store/store'
 import spellCheckService from '../../services/SpellCheckService'
 
-/* ─────────────────────────────────────────────────────────────────
-   SHARED HELPERS
-───────────────────────────────────────────────────────────────── */
-const getIssueKey = (issue, index) => `${issue.source}-${issue.start}-${index}`
-const getErrorKey = (error) => `${error.word}-${error.globalStart}`
-const MAX_SUGG = 6
+import { GrammarRow, SpellRow } from '../ui/ProofreadingCard'
+import { getIssueKey, getErrorKey } from '../../utils/proofreading'
 
-/* ─────────────────────────────────────────────────────────────────
-   GRAMMAR — type configs
-───────────────────────────────────────────────────────────────── */
-const ISSUE_TYPES = {
-  grammar: {
-    icon: AlertCircle,
-    label: 'Grammar',
-    accent: 'bg-amber-400/70 dark:bg-amber-500/60',
-    iconBg: 'bg-amber-50 dark:bg-amber-900/20',
-    iconColor: 'text-amber-500 dark:text-amber-400',
-    markBg: 'bg-amber-100/60 dark:bg-amber-900/20',
-    markText: 'text-amber-700 dark:text-amber-300',
-    badgeBg: 'bg-amber-50 dark:bg-amber-900/15',
-    badgeText: 'text-amber-600 dark:text-amber-400',
-    dot: 'bg-amber-400 dark:bg-amber-500'
-  },
-  style: {
-    icon: Info,
-    label: 'Style',
-    accent: 'bg-blue-400/70 dark:bg-blue-500/60',
-    iconBg: 'bg-blue-50 dark:bg-blue-900/20',
-    iconColor: 'text-blue-500 dark:text-blue-400',
-    markBg: 'bg-blue-100/60 dark:bg-blue-900/20',
-    markText: 'text-blue-700 dark:text-blue-300',
-    badgeBg: 'bg-blue-50 dark:bg-blue-900/15',
-    badgeText: 'text-blue-600 dark:text-blue-400',
-    dot: 'bg-blue-400 dark:bg-blue-500'
-  }
-}
-
-/* ─────────────────────────────────────────────────────────────────
-   GRAMMAR ROW
-───────────────────────────────────────────────────────────────── */
-const GrammarRow = memo(
-  ({
-    index,
-    style,
-    issues,
-    selectedKey,
-    onItemClick,
-    fullTextLength,
-    onApplySuggestion,
-    onIgnoreOnce,
-    onIgnoreAll
-  }) => {
-    const issue = issues[index]
-    if (!issue) return null
-
-    if (issue.end > fullTextLength) {
-      return (
-        <div style={style}>
-          <div className="px-3 py-[3px] h-full">
-            <div
-              className="h-full flex items-center gap-2 px-3.5 text-[12px] italic rounded-lg border border-dashed"
-              style={{
-                color: 'var(--color-notion-text-dim)',
-                borderColor: 'var(--color-notion-border)',
-                opacity: 0.5
-              }}
-            >
-              <Info size={12} className="flex-shrink-0 opacity-50" />
-              Issue outdated — text has changed
-            </div>
-          </div>
-        </div>
-      )
-    }
-
-    const issueKey = getIssueKey(issue, index)
-    const isSelected = selectedKey === issueKey
-    const config = ISSUE_TYPES[issue.type] || ISSUE_TYPES.style
-    const Icon = config.icon
-
-    return (
-      <div style={style}>
-        <div className="px-3 py-[3px] h-full">
-          <div
-            className={`relative h-full rounded-lg overflow-hidden cursor-pointer transition-all duration-200 ease-out group/card ${isSelected ? 'ring-[1.5px] ring-stone-200/80 dark:ring-stone-700/60' : ''}`}
-            style={{
-              background: isSelected ? 'var(--color-notion-bg)' : 'var(--color-notion-surface)',
-              border: '1px solid color-mix(in srgb, var(--color-notion-border) 60%, transparent)'
-            }}
-            onMouseEnter={(e) => {
-              if (!isSelected) e.currentTarget.style.background = 'var(--color-notion-hover)'
-            }}
-            onMouseLeave={(e) => {
-              if (!isSelected) e.currentTarget.style.background = 'var(--color-notion-surface)'
-            }}
-            onClick={() => onItemClick(issue, index)}
-          >
-            {/* Left accent strip */}
-            <div
-              className={`absolute top-0 left-0 w-[3px] h-full ${config.accent} transition-opacity duration-200 ${isSelected ? 'opacity-100' : 'opacity-40 group-hover/card:opacity-70'}`}
-            />
-
-            {/* Main content */}
-            <div className="pl-4 pr-3.5 pt-2.5 pb-2.5">
-              <div className="flex items-start gap-2.5">
-                <div
-                  className={`shrink-0 mt-[1px] flex items-center justify-center w-[22px] h-[22px] rounded-md ${config.iconBg} ${config.iconColor} transition-transform duration-200 ${isSelected ? 'scale-110' : 'scale-100'}`}
-                >
-                  <Icon size={12} strokeWidth={2.5} />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-start justify-between gap-1.5">
-                    <p
-                      className="text-[13px] font-semibold leading-snug pr-1"
-                      style={{ color: 'var(--color-notion-text)' }}
-                    >
-                      {issue.message}
-                    </p>
-                    <ChevronRight
-                      size={12}
-                      strokeWidth={2.5}
-                      className={`shrink-0 mt-[3px] transition-all duration-200 ease-out ${isSelected ? 'rotate-90 text-stone-400 dark:text-stone-500' : 'text-stone-300 dark:text-stone-700 group-hover/card:text-stone-400'}`}
-                    />
-                  </div>
-                  <div
-                    className="mt-1.5 text-[11.5px] leading-relaxed break-words font-mono"
-                    style={{ color: 'var(--color-notion-text-dim)' }}
-                  >
-                    <span className="opacity-30">…</span>
-                    <span className="opacity-50">{issue.context?.before}</span>
-                    <mark
-                      className={`mx-0.5 inline-block rounded-[4px] px-1 py-[1px] no-underline font-semibold font-sans ${config.markBg} ${config.markText}`}
-                    >
-                      {issue.actual}
-                    </mark>
-                    <span className="opacity-50">{issue.context?.after}</span>
-                    <span className="opacity-30">…</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Expanded panel */}
-            {isSelected && (
-              <div className="pl-4 pr-3.5 pb-3">
-                <div
-                  className="border-t pt-2.5 ml-[30px]"
-                  style={{ borderColor: 'var(--color-notion-border)' }}
-                >
-                  {issue.expected && issue.expected.length > 0 && (
-                    <div className="mb-2.5">
-                      <div
-                        className="text-[10px] uppercase tracking-[0.08em] font-bold mb-1.5 flex items-center gap-1.5"
-                        style={{ color: 'var(--color-notion-text-dim)', opacity: 0.6 }}
-                      >
-                        <Sparkles size={9} /> Suggestions
-                      </div>
-                      <div className="space-y-1">
-                        {issue.expected.map((suggestion, i) => (
-                          <button
-                            key={i}
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              if (onApplySuggestion) onApplySuggestion(issue, suggestion)
-                            }}
-                            className="flex items-center gap-2 w-full text-left px-2.5 py-[7px] text-[12.5px] font-medium rounded-md cursor-pointer transition-all duration-150 border group/sug"
-                            style={{
-                              color: 'var(--color-notion-text)',
-                              background:
-                                'color-mix(in srgb, var(--color-notion-bg) 50%, transparent)',
-                              borderColor:
-                                'color-mix(in srgb, var(--color-notion-border) 60%, transparent)'
-                            }}
-                            onMouseEnter={(e) => {
-                              e.currentTarget.style.background = 'var(--color-notion-hover)'
-                              e.currentTarget.style.borderColor = 'var(--color-notion-border)'
-                            }}
-                            onMouseLeave={(e) => {
-                              e.currentTarget.style.background =
-                                'color-mix(in srgb, var(--color-notion-bg) 50%, transparent)'
-                              e.currentTarget.style.borderColor =
-                                'color-mix(in srgb, var(--color-notion-border) 60%, transparent)'
-                            }}
-                          >
-                            <span className="shrink-0 flex items-center justify-center w-[18px] h-[18px] rounded-md bg-emerald-50 dark:bg-emerald-900/20 group-hover/sug:bg-emerald-100 dark:group-hover/sug:bg-emerald-900/30 transition-colors duration-150">
-                              <ArrowRight
-                                size={10}
-                                strokeWidth={2.5}
-                                className="text-emerald-500 dark:text-emerald-400"
-                              />
-                            </span>
-                            <span className="truncate">{suggestion}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  <div className="flex items-center justify-between gap-2 text-[10.5px]">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`inline-flex items-center gap-1 px-1.5 py-[2px] rounded-md text-[10px] font-bold uppercase tracking-wider ${config.badgeBg} ${config.badgeText}`}
-                      >
-                        <span className={`w-[4px] h-[4px] rounded-full ${config.dot}`} />
-                        {issue.type}
-                      </span>
-                      <span
-                        className="truncate"
-                        style={{ color: 'var(--color-notion-text-dim)', opacity: 0.5 }}
-                      >
-                        {issue.source}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          if (onIgnoreOnce) onIgnoreOnce(issue)
-                        }}
-                        className="flex items-center gap-1.5 px-2 py-1 rounded-md transition-all duration-150 group/ignore"
-                        style={{ color: 'var(--color-notion-text-dim)', opacity: 0.6 }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.background = 'var(--color-notion-hover)'
-                          e.currentTarget.style.opacity = '1'
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.background = 'transparent'
-                          e.currentTarget.style.opacity = '0.6'
-                        }}
-                      >
-                        <Slash
-                          size={10}
-                          strokeWidth={2.5}
-                          className="group-hover/ignore:text-amber-500 transition-colors"
-                        />
-                        <span>Ignore Once</span>
-                      </button>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          if (onIgnoreAll) onIgnoreAll(issue)
-                        }}
-                        className="flex items-center gap-1.5 px-2 py-1 rounded-md transition-all duration-150 group/ignore"
-                        style={{ color: 'var(--color-notion-text-dim)', opacity: 0.6 }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.background = 'var(--color-notion-hover)'
-                          e.currentTarget.style.opacity = '1'
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.background = 'transparent'
-                          e.currentTarget.style.opacity = '0.6'
-                        }}
-                      >
-                        <Slash
-                          size={10}
-                          strokeWidth={2.5}
-                          className="group-hover/ignore:text-red-500 transition-colors"
-                        />
-                        <span>Ignore All</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-    )
-  }
-)
-GrammarRow.displayName = 'GrammarRow'
-
-GrammarRow.propTypes = {
-  fullTextLength: PropTypes.number,
-  index: PropTypes.number,
-  issues: PropTypes.array,
-  onApplySuggestion: PropTypes.func,
-  onIgnoreAll: PropTypes.func,
-  onIgnoreOnce: PropTypes.func,
-  onItemClick: PropTypes.func,
-  selectedKey: PropTypes.string,
-  style: PropTypes.object
-}
-
-/* ─────────────────────────────────────────────────────────────────
-   SPELL ROW
-───────────────────────────────────────────────────────────────── */
-const SpellRow = memo(
-  ({
-    index,
-    style,
-    errors,
-    selectedKey,
-    suggestions,
-    loadingSuggestions,
-    onItemClick,
-    onSuggestionClick,
-    onAddToDictionary,
-    onIgnoreOnce,
-    onIgnoreAll,
-    fullTextLength
-  }) => {
-    const error = errors[index]
-    if (!error) return null
-
-    if (error.globalEnd > fullTextLength) {
-      return (
-        <div style={style} className="px-3 py-1.5">
-          <div
-            className="px-3 py-2.5 text-xs italic rounded-lg"
-            style={{
-              color: 'var(--color-notion-text-dim)',
-              background: 'var(--color-notion-surface)',
-              opacity: 0.6
-            }}
-          >
-            (stale — text changed)
-          </div>
-        </div>
-      )
-    }
-
-    const errorKey = getErrorKey(error)
-    const isSelected = selectedKey === errorKey
-    const { word, context } = error
-    const visible = suggestions.slice(0, MAX_SUGG)
-
-    return (
-      <div style={style} className="px-3 py-1">
-        <div
-          className={`rounded-xl transition-all duration-200 cursor-pointer h-full ${isSelected ? 'ring-1 ring-red-200/60 dark:ring-red-800/40 shadow-sm' : 'ring-1 ring-gray-100 dark:ring-neutral-800 hover:ring-red-100 dark:hover:ring-red-900/30'}`}
-          style={{
-            background: isSelected ? 'var(--color-notion-bg)' : 'var(--color-notion-surface)'
-          }}
-          onMouseEnter={(e) => {
-            if (!isSelected) e.currentTarget.style.background = 'var(--color-notion-hover)'
-          }}
-          onMouseLeave={(e) => {
-            if (!isSelected) e.currentTarget.style.background = 'var(--color-notion-surface)'
-          }}
-          onClick={() => onItemClick(error)}
-        >
-          <div className="px-3.5 pt-3 pb-2.5">
-            <div className="flex items-start gap-2.5">
-              <span className="shrink-0 mt-0.5 inline-flex items-center justify-center w-5 h-5 rounded-md bg-red-50 dark:bg-red-900/20 text-[10px] font-bold text-red-500 dark:text-red-400 ring-1 ring-red-100 dark:ring-red-800/30">
-                {index + 1}
-              </span>
-              <div
-                className="text-[13px] leading-relaxed break-words min-w-0"
-                style={{ color: 'var(--color-notion-text-dim)' }}
-              >
-                <span style={{ opacity: 0.7 }}>…{context.before}</span>
-                <span className="mx-0.5 inline-block text-red-600 dark:text-red-400 font-semibold bg-red-50 dark:bg-red-900/25 rounded-md px-1.5 py-0.5 ring-1 ring-red-200/60 dark:ring-red-700/40">
-                  {word}
-                </span>
-                <span style={{ opacity: 0.7 }}>{context.after}…</span>
-              </div>
-            </div>
-          </div>
-
-          {isSelected && (
-            <div className="px-3.5 pb-3.5 pt-0.5">
-              <div className="border-t pt-3" style={{ borderColor: 'var(--color-notion-border)' }}>
-                {loadingSuggestions ? (
-                  <div className="flex items-center gap-2.5 py-1.5 text-xs text-gray-400 dark:text-gray-500">
-                    <Loader2 size={13} className="animate-spin text-red-400" />
-                    Finding suggestions…
-                  </div>
-                ) : visible.length > 0 ? (
-                  <div>
-                    <div
-                      className="text-[10px] uppercase tracking-wider font-semibold mb-1.5 px-1"
-                      style={{ color: 'var(--color-notion-text-dim)' }}
-                    >
-                      Suggestions
-                    </div>
-                    {visible.map((s) => (
-                      <button
-                        key={s}
-                        className="flex items-center gap-2.5 w-full text-left px-2.5 py-1.5 text-[13px] font-medium rounded-lg transition-all duration-150 group"
-                        style={{ color: 'var(--color-notion-text)' }}
-                        onMouseEnter={(e) =>
-                          (e.currentTarget.style.background = 'var(--color-notion-hover)')
-                        }
-                        onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          onSuggestionClick(error, s)
-                        }}
-                      >
-                        <span className="shrink-0 flex items-center justify-center w-5 h-5 rounded-md bg-green-50 dark:bg-green-900/20 group-hover:bg-green-100 dark:group-hover:bg-green-900/30 transition-colors">
-                          <Check
-                            size={11}
-                            strokeWidth={3}
-                            className="text-green-500 dark:text-green-400"
-                          />
-                        </span>
-                        <span className="truncate">{s}</span>
-                      </button>
-                    ))}
-                    {suggestions.length > MAX_SUGG && (
-                      <div className="text-[10px] text-gray-400 dark:text-gray-500 px-2.5 pt-1">
-                        +{suggestions.length - MAX_SUGG} more
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-2 py-1.5 text-xs text-gray-400 dark:text-gray-500 italic">
-                    <AlertCircle size={12} className="shrink-0" />
-                    No suggestions available
-                  </div>
-                )}
-
-                <button
-                  className="flex items-center gap-2.5 w-full text-left px-2.5 py-1.5 mt-1.5 text-xs rounded-lg transition-all duration-150"
-                  style={{ color: 'var(--color-notion-text-dim)' }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.background = 'var(--color-notion-hover)'
-                    e.currentTarget.style.color = 'var(--color-notion-text)'
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.background = 'transparent'
-                    e.currentTarget.style.color = 'var(--color-notion-text-dim)'
-                  }}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onAddToDictionary(word)
-                  }}
-                >
-                  <span className="shrink-0 flex items-center justify-center w-5 h-5 rounded-md bg-gray-100 dark:bg-neutral-700/50 transition-colors">
-                    <Plus size={11} strokeWidth={2.5} />
-                  </span>
-                  Add &quot;{word}&quot; to dictionary
-                </button>
-                <div className="flex gap-1.5 mt-0.5">
-                  <button
-                    className="flex-1 flex items-center justify-center gap-2 w-full text-center px-1.5 py-1.5 text-xs rounded-lg transition-all duration-150 group/ignore"
-                    style={{ color: 'var(--color-notion-text-dim)' }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.background = 'var(--color-notion-hover)'
-                      e.currentTarget.style.color = 'inherit'
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.background = 'transparent'
-                      e.currentTarget.style.color = 'var(--color-notion-text-dim)'
-                    }}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      if (onIgnoreOnce) onIgnoreOnce(error)
-                    }}
-                  >
-                    <Slash
-                      size={10}
-                      strokeWidth={2.5}
-                      className="group-hover/ignore:text-amber-500 transition-colors"
-                    />
-                    Ignore Once
-                  </button>
-                  <button
-                    className="flex-1 flex items-center justify-center gap-2 w-full text-center px-1.5 py-1.5 text-xs rounded-lg transition-all duration-150 group/ignore"
-                    style={{ color: 'var(--color-notion-text-dim)' }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.background = 'var(--color-notion-hover)'
-                      e.currentTarget.style.color = 'inherit'
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.background = 'transparent'
-                      e.currentTarget.style.color = 'var(--color-notion-text-dim)'
-                    }}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      if (onIgnoreAll) onIgnoreAll(word)
-                    }}
-                  >
-                    <Slash
-                      size={10}
-                      strokeWidth={2.5}
-                      className="group-hover/ignore:text-red-500 transition-colors"
-                    />
-                    Ignore All
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-    )
-  }
-)
-SpellRow.displayName = 'SpellRow'
-
-SpellRow.propTypes = {
-  errors: PropTypes.array,
-  fullTextLength: PropTypes.number,
-  index: PropTypes.number,
-  loadingSuggestions: PropTypes.bool,
-  onAddToDictionary: PropTypes.func,
-  onIgnoreAll: PropTypes.func,
-  onIgnoreOnce: PropTypes.func,
-  onItemClick: PropTypes.func,
-  onSuggestionClick: PropTypes.func,
-  selectedKey: PropTypes.string,
-  style: PropTypes.object,
-  suggestions: PropTypes.array
-}
-
-/* ─────────────────────────────────────────────────────────────────
-   MAIN SIDEBAR
-───────────────────────────────────────────────────────────────── */
 const WritingAssistantSidebar = () => {
   const isWritingAssistantOpen = useStore((s) => s.isWritingAssistantOpen)
   const writingAssistantTab = useStore((s) => s.writingAssistantTab)
@@ -545,10 +29,14 @@ const WritingAssistantSidebar = () => {
   const ignoreSpellIssueOnce = useStore((s) => s.ignoreSpellIssueOnce)
   const ignoreSpellIssueAll = useStore((s) => s.ignoreSpellIssueAll)
 
+  const includeOptional = useStore((s) => s.grammarIncludeOptional)
+  const setIncludeOptional = useStore((s) => s.setGrammarIncludeOptional)
+
   const isOverlayMode = windowWidth < 900
 
   /* ── Resize ── */
   const sidebarRef = useRef(null)
+  const contentRef = useRef(null)
   const [isResizing, setIsResizing] = useState(false)
   const startResizing = useCallback((e) => {
     e.preventDefault()
@@ -580,20 +68,15 @@ const WritingAssistantSidebar = () => {
   useEffect(() => {
     const update = () => {
       if (sidebarRef.current) {
-        const header = sidebarRef.current.querySelector('[data-wa-header]')
-        const footer = sidebarRef.current.querySelector('[data-wa-footer]')
-        const avail =
-          sidebarRef.current.clientHeight -
-          (header?.offsetHeight || 0) -
-          (footer?.offsetHeight || 0)
+        const avail = contentRef.current?.clientHeight || sidebarRef.current.clientHeight
         setListHeight(Math.max(avail, 200))
       }
     }
     update()
     const ro = new ResizeObserver(update)
-    if (sidebarRef.current) ro.observe(sidebarRef.current)
+    if (contentRef.current) ro.observe(contentRef.current)
     return () => ro.disconnect()
-  }, [writingAssistantTab])
+  }, [writingAssistantTab, isWritingAssistantOpen])
 
   /* ────────────────────────────────────────────────────────────
        GRAMMAR STATE
@@ -606,12 +89,16 @@ const WritingAssistantSidebar = () => {
 
   useEffect(() => {
     setGrammarSelected(null)
+    setGrammarIssues([])
+    setGrammarFullText('')
+    setGrammarLoading(true)
   }, [activeTabId])
 
   useEffect(() => {
     const handle = (e) => {
-      const { issues, isLoading, fullText } = e.detail || {}
-      setGrammarIssues((prev) => (!isLoading ? issues || [] : prev))
+      const { issues, isLoading, fullText, fileId } = e.detail || {}
+      if (fileId && fileId !== useStore.getState().activeTabId) return
+      setGrammarIssues(issues || [])
       setGrammarLoading(!!isLoading)
       setGrammarFullText(fullText || '')
     }
@@ -635,25 +122,21 @@ const WritingAssistantSidebar = () => {
   )
 
   const handleGrammarApply = useCallback((issue, suggestion) => {
-    setGrammarIssues((prev) => prev.filter((i) => i !== issue))
+    setGrammarSelected(null)
     window.dispatchEvent(
       new CustomEvent('grammar:applySuggestion', {
-        detail: { start: issue.start, end: issue.end, replacement: suggestion }
+        detail: {
+          start: issue.start,
+          end: issue.end,
+          replacement: suggestion,
+          actual: issue.actual,
+          fileId: useStore.getState().activeTabId
+        }
       })
     )
   }, [])
 
-  const getGrammarRowHeight = useCallback(
-    (index) => {
-      const issue = grammarIssues[index]
-      if (!issue) return 96
-      if (issue.end > grammarFullText.length) return 48
-      if (grammarSelected !== getIssueKey(issue, index)) return 96
-      const n = issue.expected?.length || 0
-      return 96 + 24 + 28 + 12 + (n > 0 ? 24 + n * 38 : 0)
-    },
-    [grammarSelected, grammarIssues, grammarFullText.length]
-  )
+  const grammarRowHeight = useDynamicRowHeight({ defaultRowHeight: 100, key: activeTabId })
 
   /* ────────────────────────────────────────────────────────────
        SPELL STATE
@@ -665,45 +148,53 @@ const WritingAssistantSidebar = () => {
   const [spellSuggestions, setSpellSuggestions] = useState([])
   const [spellLoadingSugg, setSpellLoadingSugg] = useState(false)
   const spellListRef = useRef(null)
-  const prevSpellLoadingRef = useRef(false)
+  const spellRowHeight = useDynamicRowHeight({ defaultRowHeight: 100, key: activeTabId })
 
   useEffect(() => {
     const unsub = spellCheckService.subscribe((docId, errors, loading) => {
-      if (docId !== spellCheckService.activeDocumentId) return
+      if (docId !== useStore.getState().activeTabId) return
       setSpellErrors(errors || [])
       setSpellLoading(loading)
-      if (errors?.length > 0) {
-        setSpellFullTextLen(Math.max(spellFullTextLen, errors[errors.length - 1].globalEnd + 100))
-      }
+      setSpellFullTextLen(errors?.reduce((end, error) => Math.max(end, error.globalEnd), 0) || 0)
     })
     return unsub
-  }, []) // eslint-disable-line
+  }, [])
 
-  // Auto-select first error when load finishes
+  // Resolve suggestions from selection with cancellation; a slower earlier
+  // request must not replace the suggestions on the currently selected card.
   useEffect(() => {
-    const was = prevSpellLoadingRef.current
-    prevSpellLoadingRef.current = spellLoading
-    if (was && !spellLoading && spellErrors.length > 0 && !spellSelected) {
-      const first = spellErrors[0]
-      const key = getErrorKey(first)
-      setSpellSelected(key)
-      setSpellLoadingSugg(true)
-      setSpellSuggestions([])
-      spellCheckService
-        .getSuggestions(first.word)
-        .then((r) => setSpellSuggestions(r || []))
-        .catch(() => setSpellSuggestions([]))
-        .finally(() => setSpellLoadingSugg(false))
+    let cancelled = false
+    const error = spellErrors.find((item) => getErrorKey(item) === spellSelected)
+    setSpellSuggestions([])
+    setSpellLoadingSugg(!!error)
+    if (!error) return
+    spellCheckService
+      .getSuggestions(error.word)
+      .then((suggestions) => {
+        if (!cancelled) setSpellSuggestions(suggestions || [])
+      })
+      .catch(() => {
+        if (!cancelled) setSpellSuggestions([])
+      })
+      .finally(() => {
+        if (!cancelled) setSpellLoadingSugg(false)
+      })
+    return () => {
+      cancelled = true
     }
-  }, [spellLoading, spellErrors, spellSelected])
+  }, [spellSelected, spellErrors, activeTabId])
 
-  // Reset list when selection/sugg change
   useEffect(() => {
-    spellListRef.current?.resetAfterIndex?.(0, false)
-  }, [spellSelected, spellSuggestions, spellLoadingSugg])
+    setSpellSelected(null)
+    setSpellSuggestions([])
+    const errors = spellCheckService.getErrors(activeTabId)
+    setSpellErrors(errors)
+    setSpellLoading(spellCheckService.isLoading(activeTabId))
+    setSpellFullTextLen(errors.reduce((end, error) => Math.max(end, error.globalEnd), 0))
+  }, [activeTabId])
 
   const handleSpellClick = useCallback(
-    async (error) => {
+    (error) => {
       const key = getErrorKey(error)
       if (spellSelected === key) {
         setSpellSelected(null)
@@ -713,20 +204,16 @@ const WritingAssistantSidebar = () => {
       setSpellSelected(key)
       window.dispatchEvent(
         new CustomEvent('spellcheck:scrollTo', {
-          detail: { globalStart: error.globalStart, globalEnd: error.globalEnd, word: error.word }
+          detail: {
+            globalStart: error.globalStart,
+            globalEnd: error.globalEnd,
+            word: error.word,
+            fileId: activeTabId
+          }
         })
       )
-      setSpellLoadingSugg(true)
-      setSpellSuggestions([])
-      try {
-        setSpellSuggestions((await spellCheckService.getSuggestions(error.word)) || [])
-      } catch {
-        setSpellSuggestions([])
-      } finally {
-        setSpellLoadingSugg(false)
-      }
     },
-    [spellSelected]
+    [spellSelected, activeTabId]
   )
 
   const handleSpellSuggestion = useCallback((error, suggestion) => {
@@ -737,7 +224,8 @@ const WritingAssistantSidebar = () => {
           globalStart: error.globalStart,
           globalEnd: error.globalEnd,
           replacement: suggestion,
-          word: error.word
+          word: error.word,
+          fileId: spellCheckService.activeDocumentId
         }
       })
     )
@@ -778,24 +266,6 @@ const WritingAssistantSidebar = () => {
   )
 
   const handleRefreshSpell = useCallback(() => spellCheckService.refreshDocument(), [])
-
-  const getSpellRowHeight = useCallback(
-    (index) => {
-      const err = spellErrors[index]
-      if (!err || spellSelected !== getErrorKey(err)) return 66
-      const base = 62,
-        div = 20,
-        addBtn = 42,
-        ignoreBtn = 32,
-        buf = 24
-      if (spellLoadingSugg) return base + div + 36 + addBtn + ignoreBtn + buf
-      const n = Math.min(spellSuggestions.length, MAX_SUGG)
-      if (n === 0) return base + div + 34 + addBtn + ignoreBtn + buf
-      const overflow = spellSuggestions.length > MAX_SUGG ? 22 : 0
-      return base + div + 28 + n * 36 + overflow + addBtn + ignoreBtn + buf
-    },
-    [spellSelected, spellErrors, spellSuggestions, spellLoadingSugg]
-  )
 
   /* ── counts ── */
   const grammarCount = grammarIssues.filter((i) => i.type === 'grammar').length
@@ -1012,6 +482,20 @@ const WritingAssistantSidebar = () => {
           </button>
         </div>
 
+        {isGrammarTab && (
+          <label
+            className="flex items-center gap-2 px-4 py-2 text-[11px] cursor-pointer"
+            style={{ color: 'var(--color-notion-text-dim)' }}
+          >
+            <input
+              type="checkbox"
+              checked={includeOptional}
+              onChange={(event) => setIncludeOptional(event.target.checked)}
+              className="accent-blue-500"
+            />
+            Show optional style suggestions
+          </label>
+        )}
         {/* Sub-badges */}
         {isGrammarTab && grammarIssues.length > 0 && !grammarLoading && (
           <div
@@ -1035,7 +519,7 @@ const WritingAssistantSidebar = () => {
       </div>
 
       {/* ── Content ── */}
-      <div className="flex-1 min-h-0">
+      <div ref={contentRef} className="flex-1 min-h-0">
         {isLoading ? (
           /* Loading */
           <div className="h-full flex flex-col items-center justify-center pb-12">
@@ -1096,7 +580,7 @@ const WritingAssistantSidebar = () => {
             listRef={grammarListRef}
             style={{ height: listHeight }}
             rowCount={grammarIssues.length}
-            rowHeight={getGrammarRowHeight}
+            rowHeight={grammarRowHeight}
             rowComponent={GrammarRow}
             rowProps={grammarRowProps}
             overscanCount={5}
@@ -1107,7 +591,7 @@ const WritingAssistantSidebar = () => {
             listRef={spellListRef}
             style={{ height: listHeight }}
             rowCount={spellErrors.length}
-            rowHeight={getSpellRowHeight}
+            rowHeight={spellRowHeight}
             rowComponent={SpellRow}
             rowProps={spellRowProps}
             overscanCount={5}

@@ -3,30 +3,15 @@ import os from 'node:os'
 import { performance } from 'node:perf_hooks'
 import { extractPlainText, getOrderedManuscriptFiles } from '../src/renderer/src/utils/textUtils.js'
 import { createEditorProjection } from '../src/renderer/src/utils/editorProjection.js'
+import {
+  projectWorkload,
+  longChatWorkload,
+  multiSectionChapterWorkload
+} from '../test/fixtures/project-workloads.mjs'
 
-const chapter = (id) => ({
-  id,
-  name: id,
-  type: 'file',
-  content: {
-    type: 'doc',
-    content: Array.from({ length: 100 }, () => ({
-      type: 'paragraph',
-      content: [
-        {
-          type: 'text',
-          text: 'The writer returned to the quiet room to review the manuscript. '.repeat(16)
-        }
-      ]
-    }))
-  }
-})
-const items = { root: { id: 'root', type: 'folder', children: [] } }
-for (let i = 0; i < 50; i++) {
-  const id = `chapter-${i}`
-  items[id] = chapter(id)
-  items.root.children.push(id)
-}
+const items = projectWorkload()
+const chat = longChatWorkload()
+const multiSection = multiSectionChapterWorkload()
 function measure(name, operation) {
   operation()
   const timings = []
@@ -54,6 +39,8 @@ const measurements = [
     getOrderedManuscriptFiles(items).map((file) => extractPlainText(file.content))
   ),
   measure('Serialize one chapter for save', () => JSON.stringify(items['chapter-0'].content)),
+  measure('Serialize 500 chat messages', () => JSON.stringify(chat)),
+  measure('Extract multi-section chapter text', () => extractPlainText(multiSection)),
   measure('Read cached editor projection 10000 times', () => {
     for (let i = 0; i < 10000; i++) projection.getSnapshot()
   })
@@ -66,10 +53,12 @@ const report = {
   cpu: os.cpus()[0]?.model,
   chapters: 50,
   characters,
+  chatMessages: chat.length,
+  multiSectionCharacters: extractPlainText(multiSection).length,
   measurements,
   limits:
     'Synthetic data-path timings only; excludes editor rendering, disk, network and AI latency. No universal latency threshold is asserted.'
 }
-const output = new URL('../docs/performance-baseline.json', import.meta.url)
+const output = process.argv[2] || new URL('../docs/performance-baseline.json', import.meta.url)
 fs.writeFileSync(output, JSON.stringify(report, null, 2) + '\n')
 console.log(JSON.stringify(report, null, 2))

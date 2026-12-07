@@ -63,6 +63,8 @@ export const useStore = create(
         // ── Unified Writing Assistant sidebar ──────────────────────
         isWritingAssistantOpen: false,
         writingAssistantTab: 'grammar', // 'grammar' | 'spelling'
+        grammarIncludeOptional: false,
+        setGrammarIncludeOptional: (value) => set({ grammarIncludeOptional: value }),
 
         // ── Comments Sidebar ──────────────────────────────────────
         isCommentsSidebarOpen: false,
@@ -98,10 +100,12 @@ export const useStore = create(
 
         // Cloud Sync State
         syncStatus: 'idle', // idle, syncing, success, error, offline
+        syncDetails: null,
         isAuth: false,
         token: null,
         userProfile: null,
         setSyncStatus: (status) => set({ syncStatus: status }),
+        setBackupStatus: (details) => set({ syncStatus: details.status, syncDetails: details }),
         setIsAuth: (isAuth) => set({ isAuth }),
         setToken: (token) => set({ token }),
         setUserProfile: (profile) => set({ userProfile: profile }),
@@ -829,6 +833,7 @@ export const useStore = create(
         splitPaneRatio: state.splitPaneRatio,
         expandedFolders: state.expandedFolders,
         tabScrollPositions: state.tabScrollPositions,
+        grammarIncludeOptional: state.grammarIncludeOptional,
         ignoredGrammarIssues: state.ignoredGrammarIssues,
         ignoredGrammarIssuesAll: state.ignoredGrammarIssuesAll,
         ignoredSpellIssues: state.ignoredSpellIssues,

@@ -13,7 +13,8 @@ const AISidebar = () => {
   const setRightSidebarWidth = useStore((state) => state.setRightSidebarWidth)
   const windowWidth = useStore((state) => state.windowWidth)
 
-  const { createNewChat, isGenerating } = useAIStore()
+  const createNewChat = useAIStore((state) => state.createNewChat)
+  const isGenerating = useAIStore((state) => state.isGenerating)
 
   const isOverlayMode = windowWidth < 900
   const sidebarRef = useRef(null)

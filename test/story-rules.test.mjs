@@ -12,7 +12,6 @@ import {
   seedStageRules,
   commitRuleAnalysis,
   recoverRuleCommit,
-  refreshRuleSources,
   migrateLegacyRules,
   ruleCoverage,
   restoreRuleSnapshot,

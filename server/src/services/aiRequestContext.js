@@ -1,54 +1,38 @@
 const { AsyncLocalStorage } = require('node:async_hooks')
 const fs = require('node:fs')
 const path = require('node:path')
-const crypto = require('node:crypto')
+const { allowance } = require('./aiAllowance')
 
 const context = new AsyncLocalStorage()
 const active = new Map()
-const usage = new Map()
-const usageDir = path.join(__dirname, '..', '..', 'data', 'usage')
-function quotaFile(key) {
-  return path.join(usageDir, crypto.createHash('sha256').update(key).digest('hex') + '.json')
-}
-function readUsage(key) {
-  if (usage.has(key)) return usage.get(key)
-  const file = quotaFile(key)
-  const value = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).tokens : 0
-  if (!Number.isFinite(value) || value < 0) throw new Error('Invalid AI usage ledger')
-  usage.set(key, value)
-  return value
-}
-function reserveUsage(key, value) {
-  fs.mkdirSync(usageDir, { recursive: true })
-  const file = quotaFile(key)
-  fs.writeFileSync(file + '.tmp', JSON.stringify({ day: key.slice(0, 10), tokens: value }), {
-    mode: 0o600
-  })
-  fs.renameSync(file + '.tmp', file)
-  usage.set(key, value)
-}
 
 const { recordUserUsage } = require('./aiUsageService')
+const { claimRequest } = require('./requestIdentity')
 
 function withAIRequest(handler) {
   return async (req, res, next) => {
     const user = req.user.id
     const day = new Date().toISOString().slice(0, 10)
-    const key = `${day}:${user}`
-    for (const old of usage.keys()) if (!old.startsWith(day)) usage.delete(old)
     if ((active.get(user) || 0) >= 2 || [...active.values()].reduce((a, b) => a + b, 0) >= 16) {
       return res.status(429).json({ error: 'AI is busy. Please wait for the current task.' })
     }
     const limit = Number(process.env.AI_DAILY_TOKEN_LIMIT || 5000000)
-    if (!Number.isFinite(limit) || limit <= 0)
+    if (!Number.isSafeInteger(limit) || limit <= 0)
       return res.status(503).json({ error: 'AI allowance is not configured correctly' })
+    let balance
     try {
-      readUsage(key)
+      balance = allowance.summary(user, day, limit)
     } catch {
       return res.status(503).json({ error: 'AI usage accounting unavailable' })
     }
-    if ((usage.get(key) || 0) >= limit)
+    if ((balance?.effectiveUsedTokens || 0) >= limit)
       return res.status(429).json({ error: 'Daily AI allowance reached' })
+    let requestId
+    try {
+      requestId = claimRequest(user, req.headers?.['x-request-id'])
+    } catch (error) {
+      return res.status(error.status).json({ error: error.message })
+    }
     const controller = new AbortController()
     const timeout = setTimeout(
       () => controller.abort(new Error('AI request deadline exceeded')),
@@ -69,12 +53,16 @@ function withAIRequest(handler) {
       outputTokens: 0,
       cacheHitTokens: 0,
       cacheMissTokens: 0,
-      requestId: crypto.randomUUID(),
+      requestId,
+      reservations: [],
       reserve(tokens) {
-        if ((usage.get(key) || 0) + tokens > limit)
-          throw Object.assign(new Error('Daily AI allowance reached'), { status: 429 })
-        reserveUsage(key, (usage.get(key) || 0) + tokens)
+        const id = allowance.reserve(user, day, tokens, limit, requestId)
+        this.reservations.push(id)
         this.reserved += tokens
+        return id
+      },
+      settle(id, providerUsage) {
+        return allowance.settle(user, day, id, providerUsage)
       }
     }
     const start = Date.now()
@@ -90,6 +78,11 @@ function withAIRequest(handler) {
       const count = (active.get(user) || 1) - 1
       if (count > 0) active.set(user, count)
       else active.delete(user)
+      try {
+        allowance.finish(user, day, state.reservations)
+      } catch (error) {
+        console.error('[AI allowance settlement]', error.message)
+      }
 
       // Persist aggregated token usage to database linked strictly to this user
       recordUserUsage({

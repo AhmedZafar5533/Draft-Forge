@@ -22,6 +22,7 @@ export function toolStep(tool, round, tree = {}) {
       search_previous_chats: 'Reading previous conversations',
       search_manuscript: 'Searching manuscript',
       read_manuscript_passage: title ? `Reading ${title}` : 'Reading manuscript passage',
+      read_context_source: 'Reading summary or continuity source',
       get_story_state: 'Checking story continuity',
       load_approved_outline: 'Reading approved outline'
     }[tool.name] || 'Reading requested context'

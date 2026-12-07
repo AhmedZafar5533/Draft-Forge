@@ -32,14 +32,14 @@ const imageSource = (source, projectPath) => {
     return ''
   }
 }
-export function tiptapToHtml(json, projectPath) {
+export function tiptapToHtml(json, projectPath, { strict = false } = {}) {
   if (!json) return ''
   if (typeof json === 'string') return `<p>${escapeHtml(json).replace(/\n/g, '<br>')}</p>`
   const nodes = Array.isArray(json) ? json : json.type === 'doc' ? json.content || [] : [json]
   return nodes
     .map((node) => {
       if (!node || typeof node !== 'object') return ''
-      const content = () => tiptapToHtml(node.content || [], projectPath)
+      const content = () => tiptapToHtml(node.content || [], projectPath, { strict })
       switch (node.type) {
         case 'text': {
           let text = escapeHtml(node.text)
@@ -48,6 +48,16 @@ export function tiptapToHtml(json, projectPath) {
             if (tag) text = `<${tag}>${text}</${tag}>`
             if (mark.type === 'textStyle' && /^#[a-fA-F0-9]{3,8}$/.test(mark.attrs?.color || ''))
               text = `<span style="color:${mark.attrs.color}">${text}</span>`
+            if (mark.type === 'textStyle') {
+              const font = String(mark.attrs?.fontFamily || '').replace(/[^\w ,-]/g, '')
+              const size = /^(\d+(\.\d+)?)(pt|px|em)$/.test(mark.attrs?.fontSize || '')
+                ? mark.attrs.fontSize
+                : ''
+              if (font || size)
+                text = `<span style="${font ? `font-family:${font};` : ''}${size ? `font-size:${size};` : ''}">${text}</span>`
+            }
+            if (mark.type === 'link' && /^(https?:|mailto:)/i.test(mark.attrs?.href || ''))
+              text = `<a href="${escapeHtml(mark.attrs.href)}">${text}</a>`
           }
           return text
         }
@@ -64,7 +74,7 @@ export function tiptapToHtml(json, projectPath) {
         case 'bulletList':
           return `<ul>${content()}</ul>`
         case 'orderedList':
-          return `<ol>${content()}</ol>`
+          return `<ol start="${Math.max(1, Number(node.attrs?.start) || 1)}">${content()}</ol>`
         case 'listItem':
           return `<li>${content()}</li>`
         case 'blockquote':
@@ -76,14 +86,18 @@ export function tiptapToHtml(json, projectPath) {
         case 'tableRow':
           return `<tr>${content()}</tr>`
         case 'tableCell':
-          return `<td>${content()}</td>`
+          return `<td${Number(node.attrs?.colspan) > 1 ? ` colspan="${Math.floor(node.attrs.colspan)}"` : ''}${Number(node.attrs?.rowspan) > 1 ? ` rowspan="${Math.floor(node.attrs.rowspan)}"` : ''}>${content()}</td>`
         case 'tableHeader':
           return `<th>${content()}</th>`
         case 'image': {
           const source = imageSource(node.attrs?.src, projectPath)
+          if (!source && strict)
+            throw new Error('A manuscript image is missing or unsupported. PDF export was stopped.')
           return source ? `<img src="${source}" alt="${escapeHtml(node.attrs?.alt)}">` : ''
         }
         default:
+          if (strict)
+            throw new Error(`Unsupported manuscript node: ${node.type}. PDF export was stopped.`)
           return content()
       }
     })

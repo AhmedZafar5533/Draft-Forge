@@ -239,8 +239,14 @@ function areMarksEqual(a = [], b = []) {
   const listB = b || []
   if (listA.length !== listB.length) return false
 
-  const sortedA = [...listA].map((m) => m.type).sort().join(',')
-  const sortedB = [...listB].map((m) => m.type).sort().join(',')
+  const sortedA = [...listA]
+    .map((m) => m.type)
+    .sort()
+    .join(',')
+  const sortedB = [...listB]
+    .map((m) => m.type)
+    .sort()
+    .join(',')
   return sortedA === sortedB
 }
 
@@ -503,13 +509,10 @@ export const parseMessageArtifacts = (content, userPrompt = '') => {
     const matchIndex = match.index
     const tagTitle = (match[1] || '').trim()
     const innerProse = (match[2] || '').trim()
-    const isComplete =
-      content.includes('</manuscript_chapter>') || content.includes('</artifact>')
+    const isComplete = content.includes('</manuscript_chapter>') || content.includes('</artifact>')
 
     const preamble = content.slice(0, matchIndex).trim()
-    const postscript = isComplete
-      ? content.slice(matchIndex + fullMatch.length).trim()
-      : ''
+    const postscript = isComplete ? content.slice(matchIndex + fullMatch.length).trim() : ''
 
     let title = tagTitle
     if (!title) {
@@ -660,7 +663,10 @@ export const extractDraftDetails = (content, userPrompt = '') => {
   // Strip code fences if the entire prose was wrapped in markdown code blocks
   let text = content.trim()
   if (text.startsWith('```markdown') || text.startsWith('```md') || text.startsWith('```text')) {
-    text = text.replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/i, '').trim()
+    text = text
+      .replace(/^```[a-z]*\n?/i, '')
+      .replace(/\n?```$/i, '')
+      .trim()
   }
 
   const parsed = parseMessageArtifacts(text, userPrompt)
@@ -736,4 +742,3 @@ export const extractDraftDetails = (content, userPrompt = '') => {
     wordCount
   }
 }
-

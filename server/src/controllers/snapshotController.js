@@ -2,6 +2,7 @@
 
 const aiService = require('../services/aiService')
 const { parseModelJson, assertSafeJson, fail } = require('../services/validation')
+const { authorEvidence } = require('../shared/authorEvidence.mjs')
 
 const SNAPSHOT_SYSTEM_PROMPT = `You are a meticulous story-session archivist. Given a block of conversation turns, produce ONLY a valid JSON object with this exact schema. No prose. No markdown. No fences.
 
@@ -63,7 +64,10 @@ class SnapshotController {
       // format last 5 turns formatted as "User: ...\nAssistant: ..."
       const formattedTurns = turns
         .map((t) => {
-          return `User: ${t.user}\nAssistant: ${t.assistant}`
+          return JSON.stringify({
+            authorInstructions: authorEvidence(t.user),
+            assistantProposal: t.assistant
+          })
         })
         .join('\n\n')
 

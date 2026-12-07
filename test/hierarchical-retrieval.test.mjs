@@ -1,9 +1,38 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { executeContextTool } from '../src/main/services/projectContextTools.js'
-import { chapterSourceHash } from '../src/main/services/storyContextStatus.js'
+import { chapterSourceHash, analysisBasis } from '../src/main/services/storyContextStatus.js'
 
-test('search_manuscript retrieves from chapter summaries first without reading raw files', async () => {
+// Explicit source/checkpoint metadata for these provider-independent retrieval fixtures.
+function freshMock(brain) {
+  return {
+    getChapterSummaries: async (project) => {
+      const summaries = await brain.getChapterSummaries(project)
+      return {
+        ...summaries,
+        all_chapters: summaries.all_chapters.map((chapter) => ({
+          ...chapter,
+          analysis_basis: analysisBasis(null, 0, chapter.chapter_index)
+        }))
+      }
+    },
+    getState: async (project, index) => {
+      const chapter = (await brain.getChapterSummaries(project)).all_chapters.find(
+        (entry) => entry.chapter_index === index
+      )
+      return {
+        ...(await brain.getState(project, index)),
+        chapterInfo: {
+          chapterId: chapter?.chapter_id || 'ch' + (index + 1),
+          sourceHash: chapter?.source_hash,
+          analysisBasis: analysisBasis(null, 0, index)
+        }
+      }
+    }
+  }
+}
+
+test('search_manuscript verifies summaries before returning them without searching raw prose', async () => {
   let readFileCalls = 0
   const tree = {
     ch1: { id: 'ch1', name: 'Chapter 1: The Ash', type: 'file', path: 'ch1.json' },
@@ -18,7 +47,7 @@ test('search_manuscript retrieves from chapter summaries first without reading r
           title: 'The Ash',
           summary: 'Mira discovers the brass key hidden inside the dragon skull.',
           key_events: ['Mira finds the brass key', 'Tomas warns of betrayal'],
-          source_hash: 'hash-ch1'
+          source_hash: chapterSourceHash('raw text')
         },
         {
           chapter_index: 1,
@@ -26,7 +55,7 @@ test('search_manuscript retrieves from chapter summaries first without reading r
           title: 'The Oath',
           summary: 'Tomas swears fealty to the high king.',
           key_events: ['Tomas kneels at the altar'],
-          source_hash: 'hash-ch2'
+          source_hash: chapterSourceHash('raw text')
         }
       ],
       consolidated_arcs: []
@@ -51,21 +80,24 @@ test('search_manuscript retrieves from chapter summaries first without reading r
       readFileCalls++
       return { success: true, content: 'raw text' }
     },
-    brain: mockBrain,
+    brain: freshMock(mockBrain),
+    getAnalysisBasis: async () => ({ canonRevision: 0 }),
     tool: { name: 'search_manuscript', arguments: { query: 'brass key' } },
     scope: { useNarrativeSummaries: true }
   })
 
   // Tier 1 should match the Chapter 1 summary
   assert.equal(result.sourceTier, 'summary_and_state')
-  assert.equal(readFileCalls, 0, 'Should not read raw manuscript files when Tier 1 matches')
+  assert.equal(readFileCalls, 2, 'Freshness checks must verify both chapter hashes')
+  assert.equal(result.coverage.rawChaptersSearched, 0)
+  assert.equal(result.coverage.freshnessChaptersChecked, 2)
   assert.ok(result.matches.length > 0)
   const match = result.matches[0]
   assert.equal(match.source, 'chapter_summary')
   assert.equal(match.fileId, 'ch1')
   assert.equal(match.chapter, 1)
   assert.ok(match.text.includes('brass key'))
-  assert.match(result.note, /Retrieved from chapter summaries and story state/)
+  assert.match(result.note, /Retrieved from fresh chapter summaries/)
 })
 
 test('search_manuscript retrieves from master file (characters, lore, timeline) when matched', async () => {
@@ -75,7 +107,14 @@ test('search_manuscript retrieves from master file (characters, lore, timeline) 
   }
   const mockBrain = {
     getChapterSummaries: async () => ({
-      all_chapters: [],
+      all_chapters: [
+        {
+          chapter_index: 0,
+          chapter_id: 'ch1',
+          summary: 'Other events',
+          source_hash: chapterSourceHash('raw text')
+        }
+      ],
       consolidated_arcs: []
     }),
     getState: async () => ({
@@ -121,13 +160,15 @@ test('search_manuscript retrieves from master file (characters, lore, timeline) 
       readFileCalls++
       return { success: true, content: 'raw text' }
     },
-    brain: mockBrain,
+    brain: freshMock(mockBrain),
+    getAnalysisBasis: async () => ({ canonRevision: 0 }),
     tool: { name: 'search_manuscript', arguments: { query: 'Eldrin starfire obsidian' } },
-    scope: { useNarrativeSummaries: true }
+    scope: { useNarrativeSummaries: true, useStoryFacts: true }
   })
 
   assert.equal(result.sourceTier, 'summary_and_state')
-  assert.equal(readFileCalls, 0)
+  assert.equal(readFileCalls, 1)
+  assert.equal(result.coverage.rawChaptersSearched, 0)
   assert.ok(result.matches.length > 0)
   const charMatch = result.matches.find((m) => m.source === 'master_file')
   assert.ok(charMatch)
@@ -149,7 +190,7 @@ test('search_manuscript falls back to raw manuscript when summaries and state ha
           title: 'The Crypt',
           summary: 'The adventurers entered the old tombs and fought skeletons.',
           key_events: ['Battle with skeletons'],
-          source_hash: 'hash-1'
+          source_hash: chapterSourceHash(rawContent)
         }
       ],
       consolidated_arcs: []
@@ -174,7 +215,8 @@ test('search_manuscript falls back to raw manuscript when summaries and state ha
       readFileCalls++
       return { success: true, content: rawContent }
     },
-    brain: mockBrain,
+    brain: freshMock(mockBrain),
+    getAnalysisBasis: async () => ({ canonRevision: 0 }),
     tool: { name: 'search_manuscript', arguments: { query: 'rusty lantern' } },
     scope: { useNarrativeSummaries: true }
   })
@@ -201,7 +243,7 @@ test('search_manuscript respects permitted chapter boundary in summaries and sta
           title: 'Chapter 1',
           summary: 'Mira lives in the village.',
           key_events: [],
-          source_hash: 'hash-1'
+          source_hash: chapterSourceHash('Village life')
         },
         {
           chapter_index: 1,
@@ -214,7 +256,7 @@ test('search_manuscript respects permitted chapter boundary in summaries and sta
       ],
       consolidated_arcs: []
     }),
-    getState: async (_project, maxChapter) => ({
+    getState: async () => ({
       masterFile: {
         characters: {},
         locations: {},
@@ -234,7 +276,8 @@ test('search_manuscript respects permitted chapter boundary in summaries and sta
     tree,
     sessions: {},
     readFile: async () => ({ success: true, content: 'Village life' }),
-    brain: mockBrain,
+    brain: freshMock(mockBrain),
+    getAnalysisBasis: async () => ({ canonRevision: 0 }),
     tool: { name: 'search_manuscript', arguments: { query: 'forbidden talisman' } },
     scope: { chapterIndex: 0, useNarrativeSummaries: true }
   })
@@ -288,7 +331,8 @@ test('get_story_state returns locations, lore rules, and timeline beats when que
     tree,
     sessions: {},
     readFile: async () => ({ success: true, content: 'text' }),
-    brain: mockBrain,
+    brain: freshMock(mockBrain),
+    getAnalysisBasis: async () => ({ canonRevision: 0 }),
     tool: { name: 'get_story_state', arguments: { query: 'Shadow Peak' } },
     scope: { useStoryFacts: true }
   })
@@ -329,7 +373,8 @@ test('search_manuscript with raw: true bypasses Tier 1 and reads raw manuscript 
       readFileCalls++
       return { success: true, content: 'Mira found the raw brass key in the cave.' }
     },
-    brain: mockBrain,
+    brain: freshMock(mockBrain),
+    getAnalysisBasis: async () => ({ canonRevision: 0 }),
     tool: { name: 'search_manuscript', arguments: { query: 'brass key', raw: true } },
     scope: { useNarrativeSummaries: true }
   })
@@ -340,12 +385,20 @@ test('search_manuscript with raw: true bypasses Tier 1 and reads raw manuscript 
 })
 
 test('search_manuscript matches consolidated arcs', async () => {
-  const tree = {
-    ch1: { id: 'ch1', name: 'Chapter 1', type: 'file', path: 'ch1.json' }
-  }
+  const tree = Object.fromEntries(
+    Array.from({ length: 5 }, (_, index) => [
+      'ch' + (index + 1),
+      { id: 'ch' + (index + 1), name: 'Chapter ' + (index + 1), type: 'file' }
+    ])
+  )
   const mockBrain = {
     getChapterSummaries: async () => ({
-      all_chapters: [],
+      all_chapters: Array.from({ length: 5 }, (_, index) => ({
+        chapter_index: index,
+        chapter_id: 'ch' + (index + 1),
+        summary: 'Other events',
+        source_hash: chapterSourceHash('')
+      })),
       consolidated_arcs: [
         {
           id: 'arc-1',
@@ -365,7 +418,8 @@ test('search_manuscript matches consolidated arcs', async () => {
     tree,
     sessions: {},
     readFile: async () => ({ success: true, content: '' }),
-    brain: mockBrain,
+    brain: freshMock(mockBrain),
+    getAnalysisBasis: async () => ({ canonRevision: 0 }),
     tool: { name: 'search_manuscript', arguments: { query: 'Northern Rebellion Winter Banner' } },
     scope: { useNarrativeSummaries: true }
   })
@@ -406,7 +460,8 @@ test('get_story_state returns default compact overview when no query/entity is s
     tree,
     sessions: {},
     readFile: async () => ({ success: true, content: 'text' }),
-    brain: mockBrain,
+    brain: freshMock(mockBrain),
+    getAnalysisBasis: async () => ({ canonRevision: 0 }),
     tool: { name: 'get_story_state', arguments: {} },
     scope: { useStoryFacts: true }
   })
@@ -415,4 +470,3 @@ test('get_story_state returns default compact overview when no query/entity is s
   assert.deepEqual(result.plot.active_plot_threads, ['Thread 1', 'Thread 2'])
   assert.equal(result.locations, undefined)
 })
-

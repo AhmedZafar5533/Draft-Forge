@@ -10,7 +10,8 @@ import {
 } from '../src/renderer/src/utils/textUtils.js'
 
 test('textToProseMirrorDoc converts markdown headings and paragraphs into ProseMirror document format', () => {
-  const markdown = '# Chapter 3: The Frozen Gate\n\nThe wind battered the granite fortress.\n\nEadric stood at the edge.'
+  const markdown =
+    '# Chapter 3: The Frozen Gate\n\nThe wind battered the granite fortress.\n\nEadric stood at the edge.'
   const doc = textToProseMirrorDoc(markdown, 'Chapter 3')
 
   assert.equal(doc.type, 'doc')
@@ -364,7 +365,10 @@ The gear mechanism ground to a halt.`
   // 3. Blockquote
   assert.equal(doc.content[2].type, 'blockquote')
   assert.equal(doc.content[2].content[0].type, 'paragraph')
-  assert.equal(doc.content[2].content[0].content[0].text, '"A city that never sleeps is a city waiting to burn."')
+  assert.equal(
+    doc.content[2].content[0].content[0].text,
+    '"A city that never sleeps is a city waiting to burn."'
+  )
 
   // 4. Paragraph
   assert.equal(doc.content[3].type, 'paragraph')
@@ -383,4 +387,3 @@ The gear mechanism ground to a halt.`
   assert.equal(doc.content[6].type, 'paragraph')
   assert.equal(doc.content[6].content[0].text, 'The gear mechanism ground to a halt.')
 })
-

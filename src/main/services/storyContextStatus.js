@@ -2,6 +2,22 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import { resolveWithin } from './projectPaths.js'
 import { extractPlainText } from '../../renderer/src/utils/textUtils.js'
+import rulePolicy from '../../shared/storyRules.cjs'
+import sources from '../../shared/contextSources.cjs'
+import { serializeManuscript } from '../../shared/manuscriptContent.js'
+import policies from '../../shared/aiPolicies.cjs'
+
+export function analysisBasis(registry, canonRevision, index, currentPolicies = policies) {
+  return {
+    canonRevision,
+    ruleBasis: registry?.enabled ? rulePolicy.basis(registry, index) : null,
+    rulesEnabled: registry?.enabled === true,
+    policyVersion: rulePolicy.VERSION,
+    extractionVersion: rulePolicy.EXTRACTION_VERSION,
+    textVersion: rulePolicy.TEXT_VERSION,
+    aiPolicies: currentPolicies
+  }
+}
 
 export function chapterSourceHash(content) {
   return createHash('sha256').update(extractPlainText(content).trim()).digest('hex')
@@ -37,7 +53,22 @@ export function manuscriptStorageBasis(project, chapters) {
     .digest('hex')
 }
 
-export async function inspectStoryContext(summaries, chapters, readChapter) {
+export async function inspectStoryContext(
+  summaries,
+  chapters,
+  readChapter,
+  { expectedBasis } = {}
+) {
+  summaries ||= {}
+  const seenIndices = new Set()
+  const invalidRecords = (summaries.all_chapters || []).filter((chapter) => {
+    const invalid =
+      !Number.isSafeInteger(chapter.chapter_index) ||
+      chapter.chapter_index < 0 ||
+      seenIndices.has(chapter.chapter_index)
+    seenIndices.add(chapter.chapter_index)
+    return invalid
+  })
   const stored = new Map(
     (summaries.all_chapters || []).map((chapter) => [chapter.chapter_index, chapter])
   )
@@ -56,28 +87,45 @@ export async function inspectStoryContext(summaries, chapters, readChapter) {
             const identityMatches = summary.chapter_id
               ? summary.chapter_id === file.id
               : summary.chapter_name === file.name
+            const expected = expectedBasis?.(index)
             return {
               index,
-              stale: !identityMatches || !summary.source_hash || summary.source_hash !== hash
+              stale:
+                summary.stale === true ||
+                !identityMatches ||
+                !summary.source_hash ||
+                summary.source_hash !== hash ||
+                (expectedBasis &&
+                  (!expected ||
+                    serializeManuscript(summary.analysis_basis) !== serializeManuscript(expected))),
+              sourceHash: hash,
+              fileId: file.id
             }
           } catch {
-            return { index, stale: true }
+            return { index, stale: true, unreadable: true }
           }
         })
       ))
     )
   }
-  const firstInvalid = checked.find((chapter) => chapter.stale || chapter.missing)?.index ?? null
+  const firstInvalid = invalidRecords.length
+    ? 0
+    : (checked.find((chapter) => chapter.stale || chapter.missing)?.index ?? null)
   const all_chapters = (summaries.all_chapters || []).map((chapter) => ({
     ...chapter,
     stale:
+      chapter.stale === true ||
+      !Number.isSafeInteger(chapter.chapter_index) ||
+      chapter.chapter_index < 0 ||
       chapter.chapter_index >= chapters.length ||
       (firstInvalid !== null && chapter.chapter_index >= firstInvalid)
   }))
   const consolidated_arcs = (summaries.consolidated_arcs || []).map((arc) => ({
     ...arc,
     stale:
-      arc.end_chapter > chapters.length || (firstInvalid !== null && arc.end_chapter > firstInvalid)
+      arc.stale === true ||
+      !sources.validArc(arc, chapters.length - 1) ||
+      (firstInvalid !== null && arc.end_chapter > firstInvalid)
   }))
   const lastCovered = Math.max(
     0,
@@ -94,11 +142,29 @@ export async function inspectStoryContext(summaries, chapters, readChapter) {
     consolidated_arcs,
     recent_chapters,
     coverage: {
+      ...(all_chapters.some(
+        (chapter) => !chapter.stale && chapter.summary_coverage?.synthesisStatus === 'fallback'
+      )
+        ? {
+            firstSynthesisRetryIndex: all_chapters.find(
+              (chapter) =>
+                !chapter.stale && chapter.summary_coverage?.synthesisStatus === 'fallback'
+            ).chapter_index
+          }
+        : {}),
       total: chapters.length,
       ready,
       missing,
-      stale: all_chapters.filter((chapter) => chapter.stale).length,
+      stale: all_chapters.filter(
+        (chapter) =>
+          chapter.stale && chapter.chapter_index >= 0 && chapter.chapter_index < chapters.length
+      ).length,
+      outsideRange: all_chapters.filter((chapter) => chapter.chapter_index >= chapters.length)
+        .length,
       firstInvalidIndex: firstInvalid,
+      unreadable: checked.filter((chapter) => chapter.unreadable).length,
+      freshnessChaptersChecked: checked.filter((chapter) => !chapter.missing).length,
+      basisVerified: !!expectedBasis,
       complete: ready === chapters.length && chapters.length > 0
     }
   }

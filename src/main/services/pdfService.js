@@ -43,7 +43,7 @@ export const generatePdf = async (filesData, options, projectPath) => {
       }
 
       // 2. Content (Tiptap JSON -> HTML)
-      const fileHtml = tiptapToHtml(file.content, projectPath)
+      const fileHtml = tiptapToHtml(file.content, projectPath, { strict: true })
       htmlContent += fileHtml
 
       // 3. Separator Style (AFTER each chapter content, including last)

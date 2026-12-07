@@ -196,10 +196,28 @@ function initSchema(db) {
   } catch {
     /* Optional operation; failure leaves the current state unchanged. */
   }
+  try {
+    db.run('ALTER TABLE chapter_summaries ADD COLUMN summary_coverage TEXT')
+  } catch {
+    /* Existing databases already include this column. */
+  }
+  try {
+    db.run('ALTER TABLE chapter_summaries ADD COLUMN analysis_basis TEXT')
+  } catch {
+    /* Existing databases already include this column. */
+  }
+
+  try {
+    db.run('ALTER TABLE timeline_beats ADD COLUMN details_json TEXT')
+  } catch {
+    /* Existing databases already include source-backed timeline details. */
+  }
 
   try {
     db.run('ALTER TABLE contradictions ADD COLUMN details_json TEXT')
-  } catch { /* Already migrated. */ }
+  } catch {
+    /* Already migrated. */
+  }
 
   // Indices
   db.run(`CREATE INDEX IF NOT EXISTS idx_entity_type ON entities(type);`)
@@ -494,8 +512,8 @@ function seedFromMasterFile(projectId, db) {
             ? JSON.stringify(ev.participants)
             : '[]'
         db.run(
-          `INSERT INTO timeline_beats (chapter_index, chapter_name, order_index, event_id, time_of_day, location, participants, event_summary, timestamp)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO timeline_beats (chapter_index, chapter_name, order_index, event_id, time_of_day, location, participants, event_summary, timestamp, details_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             ev.chapter_index ?? idx,
             ev.chapter || '',
@@ -505,7 +523,8 @@ function seedFromMasterFile(projectId, db) {
             loc,
             parts,
             summary,
-            now
+            now,
+            JSON.stringify(typeof ev === 'object' ? ev : {})
           ]
         )
       })
@@ -591,10 +610,21 @@ export async function open(projectId) {
 
   initSchema(db)
 
-  // Check if this was a fresh DB and if legacy master_file.json exists to migrate
-  const countRes = db.exec('SELECT count(*) FROM entities;')
-  const entityCount = countRes.length && countRes[0].values.length ? countRes[0].values[0][0] : 0
-  if (entityCount === 0 && existsSync(getMasterFilePath(projectId))) {
+  // An entity-free database may still contain a complete timeline/checkpoint.
+  // Reimporting its legacy mirror would append duplicate events on every reopen.
+  const populated = [
+    'entities',
+    'chapter_states',
+    'timeline_beats',
+    'story_framework',
+    'plot_threads',
+    'contradictions',
+    'chapter_summaries',
+    'consolidated_arcs',
+    'entity_aliases',
+    'entity_state_deltas'
+  ].some((table) => db.exec(`SELECT 1 FROM ${table} LIMIT 1;`).length > 0)
+  if (!populated && existsSync(getMasterFilePath(projectId))) {
     seedFromMasterFile(projectId, db)
   }
 
@@ -655,10 +685,16 @@ export function getSummariesFromDb(db) {
   while (chStmt.step()) {
     const c = chStmt.getAsObject()
     let keyEvents = []
+    let basis = null
     try {
       keyEvents = c.key_events ? JSON.parse(c.key_events) : []
     } catch {
       keyEvents = []
+    }
+    try {
+      basis = c.analysis_basis ? JSON.parse(c.analysis_basis) : null
+    } catch {
+      /* An unverifiable legacy basis must be refreshed. */
     }
     all_chapters.push({
       chapter_index: c.chapter_index,
@@ -670,6 +706,14 @@ export function getSummariesFromDb(db) {
       consolidated_into: c.consolidated_into,
       source_hash: c.source_hash || '',
       chapter_id: c.chapter_id || '',
+      analysis_basis: basis,
+      summary_coverage: (() => {
+        try {
+          return c.summary_coverage ? JSON.parse(c.summary_coverage) : null
+        } catch {
+          return null
+        }
+      })(),
       updated_at: c.updated_at || ''
     })
   }
@@ -703,8 +747,8 @@ export function saveSummariesToDb(db, summariesData, _projectId) {
 
       db.run(
         `INSERT OR REPLACE INTO chapter_summaries
-         (chapter_index, chapter_name, title, summary, key_events, word_count, consolidated_into, updated_at, source_hash, chapter_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+         (chapter_index, chapter_name, title, summary, key_events, word_count, consolidated_into, updated_at, source_hash, chapter_id, analysis_basis, summary_coverage)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           idx,
           name,
@@ -715,7 +759,9 @@ export function saveSummariesToDb(db, summariesData, _projectId) {
           consolidatedInto,
           now,
           ch.source_hash || '',
-          ch.chapter_id || ''
+          ch.chapter_id || '',
+          ch.analysis_basis ? JSON.stringify(ch.analysis_basis) : null,
+          ch.summary_coverage ? JSON.stringify(ch.summary_coverage) : null
         ]
       )
     })
@@ -941,7 +987,14 @@ function getStateFromDb(db) {
     } catch {
       /* Optional operation; failure leaves the current state unchanged. */
     }
+    let details = {}
+    try {
+      details = JSON.parse(b.details_json || '{}')
+    } catch {
+      /* Legacy timeline row. */
+    }
     timeline.push({
+      ...details,
       event_id: b.event_id,
       chapter_index: b.chapter_index,
       chapter: b.chapter_name,
@@ -959,7 +1012,11 @@ function getStateFromDb(db) {
   while (contStmt.step()) {
     const c = contStmt.getAsObject()
     let details = {}
-    try { details = JSON.parse(c.details_json || '{}') } catch { /* Legacy finding. */ }
+    try {
+      details = JSON.parse(c.details_json || '{}')
+    } catch {
+      /* Legacy finding. */
+    }
     contradictionsLog.push({
       ...details,
       id: c.id,
@@ -993,46 +1050,28 @@ function getStateFromDb(db) {
 // ── Public State Read API ────────────────────────────────────────────────────
 
 export async function getState(projectId, chapterIndex = null) {
+  if (chapterIndex != null && (!Number.isSafeInteger(chapterIndex) || chapterIndex < 0))
+    throw new Error('Invalid historical chapter boundary')
   const db = await open(projectId)
   if (Number.isInteger(chapterIndex) && chapterIndex >= 0) {
     const checkpoint = db.exec('SELECT state_json FROM chapter_states WHERE chapter_index = ?', [
       chapterIndex
     ])
-    if (checkpoint[0]?.values[0]) return JSON.parse(checkpoint[0].values[0][0])
-  }
-  const state = getStateFromDb(db)
-  if (Number.isInteger(chapterIndex) && chapterIndex >= 0) {
-    for (const [name, character] of Object.entries(state.masterFile.characters)) {
-      const history = await queryHistory(projectId, name)
-      const delta = history.filter((row) => row.chapter_index <= chapterIndex).at(-1)
-      if (!delta && history.length) {
-        delete state.masterFile.characters[name]
-        continue
-      }
-      if (delta) {
-        let details = {}
-        try {
-          details = JSON.parse(delta.details_json || '{}')
-        } catch {
-          /* Optional operation; failure leaves the current state unchanged. */
-        }
-        state.masterFile.characters[name] = {
-          ...character,
-          ...details,
-          status: delta.status,
-          current_location: delta.location,
-          inventory: delta.inventory,
-          active_injuries: delta.active_injuries,
-          motivation: delta.motivation
-        }
-      }
+    if (checkpoint[0]?.values[0]) {
+      const state = JSON.parse(checkpoint[0].values[0][0])
+      return { ...state, chapterIndex, stateStatus: 'complete' }
     }
-    state.masterFile.timeline = state.masterFile.timeline.filter(
-      (event) => event.chapter_index <= chapterIndex
-    )
-    state.masterFile.as_of_chapter = chapterIndex
+    return {
+      masterFile: null,
+      entityLedger: {},
+      contradictionsLog: [],
+      chapterIndex,
+      stateStatus: 'unavailable',
+      unavailable:
+        'A complete historical checkpoint is missing. Refresh story context; current aggregate state cannot reconstruct every historical field.'
+    }
   }
-  return state
+  return getStateFromDb(db)
 }
 
 // ── Public State Commit API ──────────────────────────────────────────────────
@@ -1274,8 +1313,8 @@ export async function commitState(
             ? JSON.stringify(ev.participants)
             : '[]'
         db.run(
-          `INSERT INTO timeline_beats (chapter_index, chapter_name, order_index, event_id, time_of_day, location, participants, event_summary, timestamp)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO timeline_beats (chapter_index, chapter_name, order_index, event_id, time_of_day, location, participants, event_summary, timestamp, details_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             ev.chapter_index ?? chapterInfo?.chapterIndex ?? idx,
             ev.chapter || chapterInfo?.chapterName || '',
@@ -1285,7 +1324,8 @@ export async function commitState(
             loc,
             parts,
             summary,
-            now
+            now,
+            JSON.stringify(typeof ev === 'object' ? ev : {})
           ]
         )
       })
@@ -1318,7 +1358,7 @@ export async function commitState(
     if (chapterInfo) {
       db.run('INSERT OR REPLACE INTO chapter_states (chapter_index, state_json) VALUES (?, ?)', [
         chapterInfo.chapterIndex,
-        JSON.stringify({ masterFile, entityLedger, contradictionsLog })
+        JSON.stringify({ masterFile, entityLedger, contradictionsLog, chapterInfo })
       ])
     }
     db.run('COMMIT;')

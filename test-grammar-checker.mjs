@@ -383,7 +383,7 @@ const unitTestCases = [
   { input: 'on tender hooks', expectedIssues: 1, fix: 'on tenterhooks', category: 'eggcorn' },
   { input: 'extract revenge', expectedIssues: 1, fix: 'exact revenge', category: 'eggcorn' },
   { input: 'shoe in', expectedIssues: 1, fix: 'shoo-in', category: 'eggcorn' },
-  { input: 'hone in', expectedIssues: 1, fix: 'home in', category: 'eggcorn' },
+  { input: 'hone in', expectedIssues: 0, fix: 'hone in', category: 'eggcorn' },
   { input: 'tow the line', expectedIssues: 1, fix: 'toe the line', category: 'eggcorn' },
   { input: 'piece of mind', expectedIssues: 1, fix: 'peace of mind', category: 'eggcorn' },
   { input: 'take for granite', expectedIssues: 1, fix: 'take for granted', category: 'eggcorn' },

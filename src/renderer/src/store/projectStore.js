@@ -1,4 +1,6 @@
+import { abortProjectAI } from '../utils/projectAIControl'
 import { flushPendingSaves } from '../utils/pendingSaves'
+import { createProjectTransitionQueue } from '../../../shared/projectTransitions.js'
 /**
  * Project Store - Manages project state and IPC communication
  */
@@ -8,6 +10,11 @@ import { useStore } from '../store/store'
 
 // Check if running in Electron (window.api is available)
 const isElectron = () => typeof window !== 'undefined' && window.api && window.api.project
+const runProjectTransition = createProjectTransitionQueue()
+const projectTransition =
+  (operation) =>
+  (...args) =>
+    runProjectTransition(() => operation(...args))
 
 export const useProjectStore = create(
   persist(
@@ -51,7 +58,7 @@ export const useProjectStore = create(
         }
       },
 
-      createProject: async (name) => {
+      createProject: projectTransition(async (name) => {
         if (!isElectron()) {
           set({ error: 'Not running in Electron environment' })
           return { success: false, error: 'Not running in Electron' }
@@ -69,15 +76,12 @@ export const useProjectStore = create(
 
           // Create project
           if (get().isProjectLoaded) {
-            try {
-              await flushPendingSaves()
-            } catch (err) {
-              console.warn('[projectStore] Pre-create flush warning:', err)
-            }
+            await flushPendingSaves()
           }
           const result = await window.api.project.create(folderPath, name)
 
           if (result.success) {
+            abortProjectAI()
             // Reset old UI file system slice state
             useStore.getState().clearItems()
 
@@ -94,6 +98,7 @@ export const useProjectStore = create(
             // Explicitly hydrate items into UI state from manifest
             useStore.getState().loadItemsFromManifest(result.manifest)
 
+            if (result.warning) useStore.getState().addNotification('warning', result.warning)
             // Refresh recent projects
             get().loadRecentProjects()
           } else {
@@ -107,9 +112,9 @@ export const useProjectStore = create(
           set({ error: error.message, isLoading: false })
           return { success: false, error: error.message }
         }
-      },
+      }),
 
-      openProject: async (path) => {
+      openProject: projectTransition(async (path) => {
         if (!isElectron()) {
           set({ error: 'Not running in Electron environment' })
           return { success: false, error: 'Not running in Electron' }
@@ -119,15 +124,12 @@ export const useProjectStore = create(
           set({ isLoading: true, error: null })
 
           if (get().isProjectLoaded) {
-            try {
-              await flushPendingSaves()
-            } catch (err) {
-              console.warn('[projectStore] Pre-open flush warning:', err)
-            }
+            await flushPendingSaves()
           }
           const result = await window.api.project.open(path)
 
           if (result.success) {
+            abortProjectAI()
             // Reset old UI file system slice state
             useStore.getState().clearItems()
 
@@ -144,6 +146,7 @@ export const useProjectStore = create(
             // Explicitly hydrate items into UI state from manifest
             useStore.getState().loadItemsFromManifest(result.manifest)
 
+            if (result.warning) useStore.getState().addNotification('warning', result.warning)
             // Refresh recent projects
             get().loadRecentProjects()
           } else {
@@ -157,7 +160,7 @@ export const useProjectStore = create(
           set({ error: error.message, isLoading: false })
           return { success: false, error: error.message }
         }
-      },
+      }),
 
       // Helper to get current manifest tree (for external access)
       getManifestTree: () => {
@@ -190,18 +193,16 @@ export const useProjectStore = create(
         }
       },
 
-      closeProject: async () => {
+      closeProject: projectTransition(async () => {
         try {
           if (isElectron()) {
             if (get().isProjectLoaded) {
-              try {
-                await flushPendingSaves()
-              } catch (err) {
-                console.warn('[projectStore] Pre-close flush warning:', err)
-              }
+              await flushPendingSaves()
             }
-            await window.api.project.close()
+            const result = await window.api.project.close()
+            if (!result?.success) throw new Error(result?.error || 'Project close failed')
           }
+          abortProjectAI()
           useStore.getState().clearItems()
           set({
             currentProject: null,
@@ -210,9 +211,10 @@ export const useProjectStore = create(
           return { success: true }
         } catch (error) {
           console.error('Failed to close project:', error)
+          useStore.getState().addNotification('error', `Close project failed: ${error.message}`)
           return { success: false, error: error.message }
         }
-      },
+      }),
 
       removeFromRecentProjects: async (path) => {
         if (!isElectron()) return

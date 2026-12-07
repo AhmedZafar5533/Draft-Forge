@@ -63,7 +63,12 @@ function canonBrief(bible = {}, stage = 'chat') {
   return lines.join('\n')
 }
 
-function searchCanon(bible, args) {
+function searchCanon(bible, args, projectId = null) {
+  if (args.sourceRevision != null && args.sourceRevision !== bible._revision)
+    return {
+      unavailable: 'Canon changed. Search the current approved record.',
+      freshness: { status: 'stale' }
+    }
   const query = words(args.query)
   const records = canonRecords(bible)
   const weights = new Map(
@@ -99,7 +104,10 @@ function searchCanon(bible, args) {
         .slice(0, 3)
   return {
     matches: selected.map((record) => {
-      const start = Math.min(Number.isSafeInteger(args.start) ? args.start : 0, record.text.length)
+      const start = Math.max(
+        0,
+        Math.min(Number.isSafeInteger(args.start) ? args.start : 0, record.text.length)
+      )
       const text = record.text.slice(start, start + 900)
       return {
         path: record.path,
@@ -109,7 +117,16 @@ function searchCanon(bible, args) {
         nextStart: start + text.length < record.text.length ? start + text.length : null,
         totalCharacters: record.text.length,
         source: 'author-confirmed story bible',
-        sourceRevision: bible._revision
+        sourceRevision: bible._revision,
+        sourceType: 'approved_canon',
+        sourceId: record.path,
+        projectId,
+        coordinateSpace: 'canon_characters',
+        freshness: { status: 'approved' },
+        expansion: {
+          tool: 'search_story_bible',
+          arguments: { query: '', path: record.path, sourceRevision: bible._revision, start }
+        }
       }
     }),
     note: 'Partial canon records. Use path and nextStart to expand a record. Canon plans do not prove events already happened.'
@@ -121,6 +138,16 @@ const protectedKeys = new Set([
   'fileId',
   'path',
   'sourceRevision',
+  'sourceType',
+  'sourceId',
+  'projectId',
+  'sourceHash',
+  'analysisBasis',
+  'coordinateSpace',
+  'freshness',
+  'expansion',
+  'chapterRange',
+  'chapterIds',
   'sessionId',
   'messageId',
   'kind',
@@ -182,8 +209,11 @@ function fitResult(original, maxCharacters) {
         candidate.key === 'text' &&
         Number.isInteger(candidate.object.start) &&
         Number.isInteger(candidate.object.totalCharacters)
-      )
+      ) {
         candidate.object.nextStart = candidate.object.start + candidate.object.text.length
+        if (candidate.object.expansion?.arguments)
+          candidate.object.expansion.arguments.start = candidate.object.nextStart
+      }
     }
   }
   return value
@@ -197,9 +227,35 @@ function packResults(state, results) {
     Math.max(0, policy.total - (state.retrievalCharacters || 0))
   )
   let used = 0
-  const packed = results.map((result, index) => {
-    const allowance = Math.min(policy.tool, Math.floor(remaining / (results.length - index)))
-    const value = fitResult(result.result, allowance)
+  const deliveryEvidence = [...(state.deliveryEvidence || [])]
+  const hasRaw = (result) =>
+    result?.sourceType === 'manuscript' ||
+    result?.matches?.some((match) => match.sourceType === 'manuscript')
+  const prioritized = results.map((result, index) => ({ result, index }))
+  if (state.evidencePlan?.originalPassageRequired)
+    prioritized.sort((a, b) => Number(hasRaw(b.result.result)) - Number(hasRaw(a.result.result)))
+  const packed = prioritized.map(({ result, index: originalIndex }, index) => {
+    const share = Math.floor(remaining / (results.length - index))
+    const reserve =
+      state.evidencePlan?.originalPassageRequired && hasRaw(result.result)
+        ? Math.min(2500, Math.max(0, remaining - 350 * (results.length - index - 1)))
+        : 0
+    const allowance = Math.min(policy.tool, Math.max(share, reserve))
+    const value =
+      result.result && typeof result.result === 'object' && !Array.isArray(result.result)
+        ? JSON.parse(JSON.stringify(result.result))
+        : { text: String(result.result) }
+    // The controller already supplies this exact plan in its synthesis instruction.
+    // Repeating it in every search response can crowd out the last original passage.
+    if (
+      state.evidencePlan &&
+      JSON.stringify(value.evidencePlan) === JSON.stringify(state.evidencePlan)
+    )
+      delete value.evidencePlan
+    for (const match of value.matches || [])
+      if (match.sourceType && typeof match.score === 'number') delete match.score
+    // Deduplicate full records before fitting; fitting first can drop new evidence
+    // while allocating space to records that have already reached synthesis.
     if (Array.isArray(value.matches)) {
       const repeated = []
       const current = new Set()
@@ -217,12 +273,29 @@ function packResults(state, results) {
     const finalValue = fitResult(value, allowance)
     for (const match of finalValue.matches || []) seen.add(sourceFingerprint(match))
     const content = JSON.stringify(finalValue)
+    for (const source of [finalValue, ...(finalValue.matches || [])])
+      if (source.sourceType && source.sourceId && typeof source.text === 'string')
+        deliveryEvidence.push({
+          toolCallId: result.id,
+          sourceType: source.sourceType,
+          sourceId: source.sourceId,
+          sourceRevision: source.sourceRevision,
+          fileId: source.fileId,
+          chapter: source.chapter,
+          coordinateSpace: source.coordinateSpace,
+          start: source.start,
+          text: source.text,
+          truncated: source.truncated === true
+        })
     remaining -= content.length
     used += content.length
-    return { role: 'tool', tool_call_id: result.id, content }
+    return { originalIndex, message: { role: 'tool', tool_call_id: result.id, content } }
   })
   return {
-    messages: packed,
+    messages: packed
+      .sort((a, b) => a.originalIndex - b.originalIndex)
+      .map((entry) => entry.message),
+    deliveryEvidence,
     retrievalCharacters: (state.retrievalCharacters || 0) + used,
     seenSources: [...seen]
   }

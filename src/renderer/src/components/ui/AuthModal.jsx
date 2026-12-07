@@ -1,3 +1,4 @@
+import { useModalAccessibility } from '../../hooks/useModalAccessibility'
 import { useState, useEffect, useRef } from 'react'
 import {
   X,
@@ -28,6 +29,7 @@ const AuthModal = () => {
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
 
+  const modal = useModalAccessibility(isAuthModalOpen, closeAuthModal, 'Account sign in')
   const emailInputRef = useRef(null)
 
   useEffect(() => {
@@ -48,7 +50,9 @@ const AuthModal = () => {
   const handleGoogleLogin = async () => {
     setIsLoading(true)
     setErrorMsg('')
-    setInfoMsg('')
+    setInfoMsg(
+      'Opening browser for Google sign in... Please complete authentication in your browser.'
+    )
     try {
       const result = await window.api.auth.google()
       if (result.success) {
@@ -58,10 +62,12 @@ const AuthModal = () => {
         addNotification('success', `Welcome back, ${result.profile.email}`)
         closeAuthModal()
       } else {
+        setInfoMsg('')
         setErrorMsg(result.error || 'Authentication failed')
       }
     } catch (err) {
       console.error('[AuthModal] Google auth exception:', err)
+      setInfoMsg('')
       setErrorMsg(err.message || 'Window closed or Google login failed')
     } finally {
       setIsLoading(false)
@@ -173,7 +179,10 @@ const AuthModal = () => {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in p-4">
-      <div className="relative w-full max-w-[420px] rounded-3xl overflow-hidden bg-white/95 dark:bg-neutral-900/95 backdrop-blur-xl border border-neutral-200/70 dark:border-neutral-800 shadow-2xl shadow-black/40">
+      <div
+        {...modal}
+        className="relative w-full max-w-[420px] rounded-3xl overflow-hidden bg-white/95 dark:bg-neutral-900/95 backdrop-blur-xl border border-neutral-200/70 dark:border-neutral-800 shadow-2xl shadow-black/40"
+      >
         {/* Ambient glow */}
         <div className="pointer-events-none absolute -top-24 -right-24 h-48 w-48 rounded-full bg-purple-500/20 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-24 -left-24 h-48 w-48 rounded-full bg-indigo-500/10 blur-3xl" />

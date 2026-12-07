@@ -6,7 +6,16 @@ const { canonRecords } = require('./contextPolicy')
 // Unaccepted candidates cannot supply the established side of a rule finding.
 function reconcileFindings(
   findings,
-  { text, registry, bible, observations, chapterId, chapterIndex, sourceHash }
+  {
+    text,
+    registry,
+    bible,
+    observations,
+    chapterId,
+    chapterIndex,
+    sourceHash,
+    manuscriptEvidence = []
+  }
 ) {
   const accepted = policy.activeRules(registry, chapterIndex)
   const canon = canonRecords(bible)
@@ -18,7 +27,10 @@ function reconcileFindings(
         : []
   const facts = [
     ...stringifyValues({ ...observations, lore_rules: undefined, power_systems: undefined }),
-    ...canon.map((c) => c.text)
+    ...canon.map((c) => c.text),
+    ...manuscriptEvidence
+      .filter((source) => require('./continuityCandidates').eligible(source, chapterIndex))
+      .map((source) => source.text)
   ]
   const kept = new Map()
   for (const finding of findings || []) {

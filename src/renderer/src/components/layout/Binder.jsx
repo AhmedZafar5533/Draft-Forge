@@ -155,7 +155,10 @@ const NameConflictModal = ({ conflict, onConfirm, onCancel }) => {
         {/* Content & Form */}
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           <p className="text-xs text-stone-400 leading-relaxed">
-            An item named <span className="font-semibold text-stone-200">"{itemName}"</span> already exists in <span className="font-semibold text-stone-200">"{targetName}"</span>. Please enter a new name to complete the move:
+            An item named{' '}
+            <span className="font-semibold text-stone-200">&quot;{itemName}&quot;</span> already
+            exists in <span className="font-semibold text-stone-200">&quot;{targetName}&quot;</span>
+            . Please enter a new name to complete the move:
           </p>
 
           <div className="space-y-1.5">
@@ -177,11 +180,7 @@ const NameConflictModal = ({ conflict, onConfirm, onCancel }) => {
               }}
               autoFocus
             />
-            {error && (
-              <p className="text-xs text-rose-500 font-medium">
-                {error}
-              </p>
-            )}
+            {error && <p className="text-xs text-rose-500 font-medium">{error}</p>}
           </div>
 
           <div className="flex items-center justify-end gap-2.5 pt-2">
@@ -924,6 +923,7 @@ DragPreview.propTypes = {
 const BinderFooter = React.memo(() => {
   const sessionDeletedWords = useStore((state) => state.sessionDeletedWords)
   const syncStatus = useStore((state) => state.syncStatus)
+  const syncDetails = useStore((state) => state.syncDetails)
   const isAuth = useStore((state) => state.isAuth)
   const selectedItemId = useStore((state) => state.selectedItemId)
   const items = useStore((state) => state.items || {})
@@ -995,7 +995,15 @@ const BinderFooter = React.memo(() => {
       </div>
 
       {/* Sync Status */}
-      <div className="flex items-center justify-between pt-2.5 border-t border-stone-100 dark:border-stone-800/50">
+      <div
+        className="flex items-center justify-between pt-2.5 border-t border-stone-100 dark:border-stone-800/50"
+        title={
+          syncDetails?.message ||
+          (syncDetails?.lastSuccessAt
+            ? `Last cloud backup: ${new Date(syncDetails.lastSuccessAt).toLocaleString()}`
+            : 'No successful cloud backup recorded')
+        }
+      >
         <div className="flex items-center gap-2">
           {!isOnline ? (
             <>
@@ -1010,14 +1018,17 @@ const BinderFooter = React.memo(() => {
               {syncStatus === 'success' && <Check size={12} className="text-emerald-500" />}
               {syncStatus === 'error' && <AlertCircle size={12} className="text-rose-500" />}
               {syncStatus === 'idle' && <Check size={12} className="text-stone-400 opacity-50" />}
+              {syncStatus === 'pending' && <CloudOff size={12} className="text-amber-500" />}
               <span className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
                 {syncStatus === 'syncing'
                   ? 'Syncing...'
                   : syncStatus === 'success'
                     ? 'Synced'
                     : syncStatus === 'error'
-                      ? 'Sync Failed'
-                      : 'Saved'}
+                      ? 'Backup failed · changes pending'
+                      : syncStatus === 'pending'
+                        ? 'Backup pending'
+                        : 'Local save'}
               </span>
             </>
           ) : (
@@ -1283,7 +1294,9 @@ const Binder = () => {
         targetChildren.some((childId) => {
           if (childId === active.id) return false
           const child = items[childId]
-          return child && child.name && child.name.trim().toLowerCase() === suggestedName.toLowerCase()
+          return (
+            child && child.name && child.name.trim().toLowerCase() === suggestedName.toLowerCase()
+          )
         })
       ) {
         counter++

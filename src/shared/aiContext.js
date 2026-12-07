@@ -2,38 +2,27 @@
 export const MEMORY_STATUSES = ['proposed', 'approved', 'established', 'rejected', 'superseded']
 export const MEMORY_KINDS = ['preference', 'decision', 'question', 'style', 'fact']
 
-export function terms(text = '') {
-  const ignored = new Set(
-    'the and that this with from chapter story about what when where would could please write outline remember previous'.split(
-      ' '
-    )
-  )
-  return [
-    ...new Set(
-      (
-        String(text)
-          .toLowerCase()
-          .match(/[\p{L}\p{N}]+/gu) || []
-      ).filter((w) => w.length > 2 && !ignored.has(w))
-    )
-  ]
-}
+import evidencePolicy from '../../server/src/shared/evidencePlan.mjs'
+export const terms = evidencePolicy.terms
 
 export function rankRecords(records, query, limit = 6, semantic = null) {
   const words = terms(query)
   if (!words.length && !semantic?.queryVector) return []
+  const indexed = records.map((record) => ({
+    record,
+    tokens: new Set(terms(record.text)),
+    title: new Set(terms(record.topic || record.title || ''))
+  }))
   const frequencies = new Map(
-    words.map((word) => [word, records.filter((r) => terms(r.text).includes(word)).length])
+    words.map((word) => [word, indexed.filter((entry) => entry.tokens.has(word)).length])
   )
-  return records
-    .map((record) => {
-      const tokens = terms(record.text)
-      const title = terms(record.topic || record.title || '')
+  return indexed
+    .map(({ record, tokens, title }) => {
       let score = words.reduce(
         (sum, word) =>
           sum +
-          (tokens.includes(word) ? Math.log(1 + records.length / (1 + frequencies.get(word))) : 0) +
-          (title.includes(word) ? 2 : 0),
+          (tokens.has(word) ? Math.log(1 + records.length / (1 + frequencies.get(word))) : 0) +
+          (title.has(word) ? 2 : 0),
         0
       )
       const vector = semantic?.vectors?.[record.id]
@@ -53,12 +42,99 @@ export function rankRecords(records, query, limit = 6, semantic = null) {
     .slice(0, limit)
 }
 
+// Keep evidence across chapters rather than spending every preview on one scene.
+export function rankManuscriptRecords(
+  records,
+  query,
+  limit = 3,
+  semantic = null,
+  order = 'relevance',
+  anchors = [],
+  identities = []
+) {
+  const anchored = anchors.length
+    ? records.filter((record) => {
+        const tokens = terms(record.text)
+        if (identities.length)
+          return identities.some((labels) =>
+            labels.some((label) => terms(label).every((word) => tokens.includes(word)))
+          )
+        const distinguishing = anchors.filter((anchor) => anchor.length <= 2)
+        return (
+          distinguishing.every((anchor) => tokens.includes(anchor)) &&
+          anchors.some((anchor) => tokens.includes(anchor))
+        )
+      })
+    : records
+  const ranked = rankRecords(anchored, query, anchored.length, semantic)
+  if (!ranked.length) return []
+  const temporal = order === 'latest' || order === 'chronological'
+  const relevant =
+    temporal && !anchors.length
+      ? ranked.filter((record) => record.score >= ranked[0].score * 0.55)
+      : ranked
+  if (temporal)
+    relevant.sort(
+      (a, b) =>
+        (order === 'latest' ? -1 : 1) *
+          ((a.chapter || a.chapterRange?.end || 0) - (b.chapter || b.chapterRange?.end || 0)) ||
+        (order === 'latest' ? -1 : 1) * ((a.start || 0) - (b.start || 0)) ||
+        b.score - a.score
+    )
+  const selected = [],
+    groups = new Set()
+  const group = (record) =>
+    record.sourceType === 'story_state'
+      ? record.sourceId
+      : record.fileId || record.sourceId || record.id
+  for (const record of relevant) {
+    const key = group(record)
+    if (groups.has(key)) continue
+    selected.push(record)
+    groups.add(key)
+    if (selected.length === limit) break
+  }
+  for (const record of relevant) {
+    if (selected.length === limit) break
+    if (!selected.includes(record)) selected.push(record)
+    if (selected.length === limit) break
+  }
+  if (order === 'chronological')
+    selected.sort(
+      (a, b) =>
+        (a.chapter || a.chapterRange?.end || 0) - (b.chapter || b.chapterRange?.end || 0) ||
+        (a.start || 0) - (b.start || 0)
+    )
+  return selected
+}
+
 export function excerpt(text, query, max = 1600) {
-  const lower = text.toLowerCase()
-  const positions = terms(query)
-    .map((word) => lower.indexOf(word))
-    .filter((n) => n >= 0)
-  const start = Math.max(0, (positions.length ? Math.min(...positions) : 0) - 250)
+  const lower = text.toLowerCase(),
+    words = terms(query)
+  const positions = words.flatMap((word) => {
+    const found = []
+    let start = 0,
+      at
+    while ((at = lower.indexOf(word, start)) >= 0 && found.length < 100) {
+      found.push(at)
+      start = at + word.length
+    }
+    return found
+  })
+  const candidates = [
+    ...new Set([0, ...positions.map((at) => Math.max(0, at - Math.min(180, Math.floor(max / 4))))])
+  ]
+  let start = 0,
+    best = -1
+  for (const at of candidates) {
+    const window = lower.slice(at, at + max)
+    const coverage = words.reduce((sum, word) => sum + (window.includes(word) ? 1 : 0), 0)
+    if (coverage > best) {
+      start = at
+      best = coverage
+    }
+  }
+  if (start && /[\uDC00-\uDFFF]/.test(text[start])) start--
   return {
     text: text.slice(start, start + max),
     start,

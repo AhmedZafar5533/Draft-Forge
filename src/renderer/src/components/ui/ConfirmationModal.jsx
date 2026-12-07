@@ -1,3 +1,4 @@
+import { useModalAccessibility } from '../../hooks/useModalAccessibility'
 import PropTypes from 'prop-types'
 
 import { AlertTriangle, X } from 'lucide-react'
@@ -12,11 +13,13 @@ const ConfirmationModal = ({
   confirmStyle = 'danger',
   showCancel = true
 }) => {
+  const modal = useModalAccessibility(isOpen, onCancel, title)
   if (!isOpen) return null
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-in fade-in duration-200">
       <div
+        {...modal}
         className="bg-white dark:bg-neutral-800 rounded-xl shadow-2xl max-w-md w-full border border-gray-100 dark:border-neutral-700 overflow-hidden animate-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
@@ -28,6 +31,7 @@ const ConfirmationModal = ({
           </h3>
           <button
             onClick={onCancel}
+            aria-label="Close dialog"
             className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors"
           >
             <X size={18} />

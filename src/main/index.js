@@ -1,4 +1,13 @@
+import { searchProjectFiles } from './services/projectSearch.js'
+import { externalWordCopy, acknowledgeWordCopy } from './services/wordCopies.js'
+import { docxToHtml } from './services/docxService.js'
+import { createProjectAITasks } from './services/projectAITasks.js'
+import { applyEditedRule } from './services/editedRule.js'
+import { collectExport } from './services/manuscriptExport.js'
+import { writeAtomicFile } from '../shared/atomicFile.js'
 import rulePolicy from '../shared/storyRules.cjs'
+import { validateProjectAISettings } from '../shared/projectAISettings.js'
+import { backupChangeSucceeded } from './services/backupChanges.js'
 import * as storyRules from './services/storyRuleStore.js'
 import R2SyncService from './services/R2SyncService.js'
 import { createHash } from 'node:crypto'
@@ -6,9 +15,12 @@ import { randomUUID } from 'node:crypto'
 import { beginAnalysisJob, finishAnalysisJob } from './services/analysisJobs.js'
 import {
   inspectStoryContext,
+  analysisBasis,
   chapterSourceHash,
   manuscriptStorageBasis
 } from './services/storyContextStatus.js'
+import { loadStoryEvidence, collectContinuityEvidence } from './services/storyRetrieval.js'
+import sourcePolicy from '../shared/contextSources.cjs'
 import { extractPlainText, getOrderedManuscriptFiles } from '../renderer/src/utils/textUtils.js'
 import { assertTrustedSender } from './services/ipcSecurity.js'
 import { pruneAnalysisBackups } from './services/analysisRetention.js'
@@ -41,8 +53,10 @@ import {
   forgetAuthorPreference
 } from './services/database.js'
 import * as fileManager from './services/fileManager.js'
+import { createManuscriptWriter } from './services/manuscriptWriter.js'
 import { startWatcher, stopWatcher } from './services/watcherService.js'
 import snapshotManager from './services/snapshotManager.js'
+import { createProjectTransitionQueue } from '../shared/projectTransitions.js'
 import { exportFilesToDocx } from './services/docxService.js'
 import { writeFileSync, existsSync, mkdirSync, readFileSync } from 'fs'
 import nspell from 'nspell'
@@ -70,6 +84,12 @@ import { prepareIndex, saveVectors } from './services/semanticIndex.js'
 // Store current project path in memory
 let currentProjectPath = null
 let currentManifest = null
+const manuscriptWriter = createManuscriptWriter({
+  getProject: () => ({ path: currentProjectPath, manifest: currentManifest }),
+  readFile: fileManager.readFile,
+  writeFile: fileManager.writeFile,
+  createSnapshot: snapshotManager.createSnapshot
+})
 const analysisJobs = new Map()
 function assertProject(projectId) {
   if (
@@ -105,41 +125,90 @@ async function currentRuleSources(project) {
   if (currentManifest.id !== manifestId) throw new Error('Project changed')
   return sources
 }
-async function currentCanon(project) {
+async function currentCanon(project, options = {}) {
   assertProject(project)
   const id = currentManifest.id
   const result = await R2SyncService._apiRequest(
     'GET',
-    `/api/bible?project_id=${encodeURIComponent(id)}`
+    `/api/bible?project_id=${encodeURIComponent(id)}`,
+    null,
+    options
   )
   assertProject(project)
   if (currentManifest.id !== id) throw new Error('Project changed')
-  return result.bible
-}
-async function currentRuleRegistry(project) {
-  assertProject(project)
-  let registry = storyRules.readRules(project, currentManifest.id)
-  if (!registry.enabled) return registry
-  registry = storyRules.refreshRuleSources(
-    project,
-    await currentRuleSources(project),
-    currentManifest.id
-  )
-  let bible
-  try {
-    bible = await currentCanon(project)
-  } catch (error) {
-    assertProject(project)
-    return { ...registry, canonRevision: null, canonUnavailable: true, canonError: error.message }
-  }
-  if (registry.canonRevision !== bible._revision)
-    registry = storyRules.saveRules(
-      project,
-      { ...registry, canonRevision: bible._revision, coverage: {} },
-      registry.revision
+  if (!result?.bible || !Number.isSafeInteger(result.bible._revision) || result.bible._revision < 0)
+    throw new Error(
+      'The story service returned an incompatible Story Bible. Update the backend and retry.'
     )
-  return registry
+  return { ...result.bible, _analysisPolicy: result.analysisPolicy }
 }
+async function currentAnalysisBasis(project) {
+  const registry = storyRules.readRules(project, currentManifest.id)
+  const bible = await currentCanon(project)
+  return {
+    registry: { ...registry, canonRevision: bible._revision },
+    canonRevision: bible._revision,
+    policies: bible._analysisPolicy
+  }
+}
+let ruleRegistryLock = Promise.resolve()
+
+async function currentRuleRegistry(project, { canon } = {}) {
+  const release = ruleRegistryLock
+  let nextResolve
+  ruleRegistryLock = new Promise((resolve) => {
+    nextResolve = resolve
+  })
+  try {
+    await release
+    assertProject(project)
+    let registry = storyRules.readRules(project, currentManifest.id)
+    if (!registry.enabled) return registry
+
+    const sources = await currentRuleSources(project)
+    assertProject(project)
+
+    try {
+      registry = storyRules.refreshRuleSources(project, sources, currentManifest.id)
+    } catch (err) {
+      if (err.message?.includes('Story rules changed')) {
+        registry = storyRules.readRules(project, currentManifest.id)
+      } else {
+        throw err
+      }
+    }
+
+    let bible
+    try {
+      bible = canon || (await currentCanon(project))
+    } catch (error) {
+      assertProject(project)
+      return { ...registry, canonRevision: null, canonUnavailable: true, canonError: error.message }
+    }
+    assertProject(project)
+
+    if (registry.canonRevision !== bible._revision) {
+      try {
+        const latest = storyRules.readRules(project, currentManifest.id)
+        registry = storyRules.saveRules(
+          project,
+          { ...latest, canonRevision: bible._revision, coverage: {} },
+          latest.revision
+        )
+      } catch (err) {
+        if (err.message?.includes('Story rules changed')) {
+          registry = storyRules.readRules(project, currentManifest.id)
+        } else {
+          throw err
+        }
+      }
+    }
+    return registry
+  } finally {
+    nextResolve?.()
+  }
+}
+const projectAITasks = createProjectAITasks()
 let isQuitting = false
 const emergencyFlushAll = () => {
   try {
@@ -396,8 +465,39 @@ const broadcastUpdate = (channel, data) => {
 }
 
 // Handle Watcher Updates
-const onWatcherUpdate = ({ type, filePath, projectPath }) => {
+const onWatcherUpdate = ({ type, filePath, projectPath, error }) => {
+  if (type === 'error') {
+    if (currentProjectPath === projectPath)
+      broadcastUpdate('project:watchError', { projectPath, error })
+    return
+  }
   if (currentManifest && currentProjectPath === projectPath) {
+    if (
+      type === 'change' ||
+      (type === 'add' &&
+        Object.values(currentManifest.tree).some(
+          (item) => item.filePath && resolveWithin(projectPath, item.filePath) === filePath
+        ))
+    ) {
+      const item = Object.values(currentManifest.tree).find(
+        (item) => item.filePath && resolveWithin(projectPath, item.filePath) === filePath
+      )
+      if (item?.filePath.endsWith('.docx')) {
+        try {
+          const externalWord = externalWordCopy(projectPath, item)
+          if (externalWord)
+            broadcastUpdate('project:externalWord', {
+              fileId: item.id,
+              projectPath,
+              ...externalWord
+            })
+        } catch (error) {
+          console.error('Could not inspect changed Word copy:', error.message)
+        }
+      }
+      SyncManager.markDirty(projectPath)
+      return
+    }
     const result = fileManager.handleExternalChange(
       currentProjectPath,
       currentManifest,
@@ -405,6 +505,7 @@ const onWatcherUpdate = ({ type, filePath, projectPath }) => {
       filePath
     )
     if (result.success && !result.noop) {
+      SyncManager.markDirty(projectPath)
       // Notify renderer to reload manifest
       broadcastUpdate('project:updated', currentManifest.tree)
     }
@@ -436,6 +537,8 @@ if (!gotTheLock) {
 
 // Register IPC handlers
 function registerIPCHandlers() {
+  const runProjectTransition = createProjectTransitionQueue()
+  const projectTransitionChannels = new Set(['project:create', 'project:open', 'project:close'])
   const safeHandle = (channel, handler) => {
     try {
       ipcMain.removeHandler(channel)
@@ -445,7 +548,15 @@ function registerIPCHandlers() {
     ipcMain.handle(channel, async (event, ...args) => {
       try {
         assertTrustedSender(event)
-        return await handler(event, ...args)
+        const project = currentProjectPath
+        const execute = () => handler(event, ...args)
+        const result = await (projectTransitionChannels.has(channel)
+          ? runProjectTransition(execute)
+          : execute())
+        if (project && backupChangeSucceeded(channel, result)) SyncManager.markDirty(project)
+        if (result?.committed && project === currentProjectPath)
+          broadcastUpdate('project:updated', currentManifest.tree)
+        return result
       } catch (err) {
         console.error(
           `[Main Process IPC Error] Error in handler for channel "${channel}":`,
@@ -466,11 +577,13 @@ function registerIPCHandlers() {
   })
 
   // Session Handlers
-  safeHandle('session:save', async (event, { data }) => {
+  safeHandle('session:save', async (event, { data, projectPath }) => {
+    if (projectPath && projectPath !== currentProjectPath) return false
     if (!currentProjectPath) return false
     return await saveSessionState(currentProjectPath, data)
   })
-  safeHandle('session:get', async () => {
+  safeHandle('session:get', async (_event, { projectPath } = {}) => {
+    if (projectPath && projectPath !== currentProjectPath) return null
     if (!currentProjectPath) return null
     return await getSessionState(currentProjectPath)
   })
@@ -497,11 +610,20 @@ function registerIPCHandlers() {
   safeHandle('project:create', async (event, { path, name }) => {
     const result = fileManager.createProject(path, name)
     if (result.success) {
-      if (currentProjectPath) StoryBrainManager.close(currentProjectPath)
+      if (currentProjectPath) {
+        projectAITasks.cancel(currentProjectPath)
+        StoryBrainManager.close(currentProjectPath)
+      }
       currentProjectPath = result.path
       currentManifest = result.manifest
       addRecentProject(result.manifest.name, result.path)
-      startWatcher(result.path, onWatcherUpdate)
+      if (!startWatcher(result.path, onWatcherUpdate))
+        result.warning = [
+          result.warning,
+          'External file monitoring could not start. Reopen this project to retry.'
+        ]
+          .filter(Boolean)
+          .join(' ')
       await loadCustomWords() // Load custom dictionary for this project
       SyncManager.setCurrentProject(result.path)
     }
@@ -512,7 +634,10 @@ function registerIPCHandlers() {
   safeHandle('project:open', async (event, { path }) => {
     const result = fileManager.openProject(path)
     if (result.success) {
-      if (currentProjectPath) StoryBrainManager.close(currentProjectPath)
+      if (currentProjectPath) {
+        projectAITasks.cancel(currentProjectPath)
+        StoryBrainManager.close(currentProjectPath)
+      }
       storyRules.recoverRuleCommit(path)
       currentProjectPath = path
       currentManifest = result.manifest
@@ -522,7 +647,13 @@ function registerIPCHandlers() {
         console.error('[Project] Conversation restore failed:', error.message)
       }
       addRecentProject(result.manifest.name, path)
-      startWatcher(path, onWatcherUpdate)
+      if (!startWatcher(path, onWatcherUpdate))
+        result.warning = [
+          result.warning,
+          'External file monitoring could not start. Reopen this project to retry.'
+        ]
+          .filter(Boolean)
+          .join(' ')
       await loadCustomWords() // Load custom dictionary for this project
       SyncManager.setCurrentProject(path)
     }
@@ -530,6 +661,18 @@ function registerIPCHandlers() {
   })
 
   // Save project manifest
+  safeHandle('project:updateAISettings', async (_event, { projectId, settings }) => {
+    if (!currentProjectPath || !currentManifest || currentManifest.id !== projectId)
+      throw new Error('Project changed; reopen its AI settings')
+    const updated = { ...currentManifest, aiSettings: validateProjectAISettings(settings) }
+    const result = await fileManager.saveProject(currentProjectPath, updated)
+    if (result.success) {
+      currentManifest = updated
+      if (updated.aiSettings.paused) projectAITasks.cancel(currentProjectPath)
+    }
+    return { ...result, settings: result.success ? updated.aiSettings : undefined }
+  })
+
   safeHandle('project:save', async () => {
     if (!currentProjectPath || !currentManifest) {
       return {
@@ -542,7 +685,10 @@ function registerIPCHandlers() {
 
   // Close project
   safeHandle('project:close', async () => {
-    if (currentProjectPath) StoryBrainManager.close(currentProjectPath)
+    if (currentProjectPath) {
+      projectAITasks.cancel(currentProjectPath)
+      StoryBrainManager.close(currentProjectPath)
+    }
     currentProjectPath = null
     currentManifest = null
     stopWatcher()
@@ -590,77 +736,27 @@ function registerIPCHandlers() {
   })
 
   // Search Project
-  safeHandle('project:search', async (event, { query }) => {
-    if (!currentProjectPath || !query) return []
-    try {
-      const lowerQuery = query.toLowerCase()
-
-      // Recursive scan
-
-      // REVISED APPROACH: Iterate Manifest Tree
-      // This ensures we only search actual project files and have their IDs ready.
-      if (!currentManifest || !currentManifest.tree) return []
-      const searchPromises = Object.entries(currentManifest.tree).map(async ([id, item]) => {
-        if (item.type !== 'file' && item.type !== 'note') return null // Only search files/notes
-
-        // Read file content
-        try {
-          const raw = await fileManager.readFile(currentProjectPath, item)
-          // Content is potentially JSON object or string
-          // `fileManager.readFile` returns parsed JSON if it's our format?
-          // Let's check `fileManager.js`?
-          // Assuming it returns the content object.
-
-          // Check success
-          if (!raw || !raw.success) return null
-          let textContent = ''
-          if (typeof raw.content === 'string') {
-            textContent = raw.content
-          } else if (raw.content && typeof raw.content === 'object') {
-            // It's a ProseMirror doc (or similar JSON structure)
-            const extract = (node) => {
-              if (!node) return ''
-              if (node.text) return node.text
-              if (node.content && Array.isArray(node.content)) {
-                return node.content.map(extract).join(' ')
-              }
-              return ''
-            }
-            textContent = extract(raw.content)
-          }
-          const lowerText = textContent.toLowerCase()
-          const matches = []
-          let index = lowerText.indexOf(lowerQuery)
-          while (index >= 0) {
-            // Extract snippets
-            const start = Math.max(0, index - 20)
-            const end = Math.min(textContent.length, index + query.length + 20)
-            const snippet = '...' + textContent.slice(start, end).replace(/\n/g, ' ') + '...'
-            matches.push({
-              index,
-              snippet
-            })
-            index = lowerText.indexOf(lowerQuery, index + 1)
-          }
-          if (matches.length > 0) {
-            return {
-              fileId: id,
-              name: item.name,
-              path: item.path,
-              matches
+  safeHandle('project:search', async (_event, { query, projectPath, withCoverage = false }) => {
+    const active = currentProjectPath
+    if (!active || (projectPath && projectPath !== active))
+      return withCoverage
+        ? {
+            results: [],
+            coverage: {
+              complete: false,
+              searched: 0,
+              unavailable: [],
+              error: 'Project changed; retry the search.'
             }
           }
-        } catch {
-          // Ignore
-        }
-        return null
-      })
-      const resultsOrNull = await Promise.all(searchPromises)
-      return resultsOrNull.filter(Boolean)
-    } catch (err) {
-      console.error('Search error:', err)
-      return []
-    }
+        : []
+    const response = await searchProjectFiles({
+      projectPath: active,
+      tree: currentManifest?.tree,
+      query,
+      read: fileManager.readFile
+    })
+    return withCoverage ? response : response.results
   })
 
   // ============================================
@@ -701,7 +797,7 @@ function registerIPCHandlers() {
   })
 
   // Read file content
-  safeHandle('file:read', async (event, { itemId }) => {
+  safeHandle('file:read', async (event, { itemId, projectId }) => {
     if (!currentProjectPath || !currentManifest) {
       return {
         success: false,
@@ -715,7 +811,7 @@ function registerIPCHandlers() {
         error: 'Item not found'
       }
     }
-    const result = await fileManager.readFile(currentProjectPath, item)
+    const result = await manuscriptWriter.read(itemId, projectId)
     return result.success
       ? {
           ...result,
@@ -739,10 +835,54 @@ function registerIPCHandlers() {
         success: false,
         error: 'File item not found'
       }
-    return fileManager.writeFile(currentProjectPath, item, content, options)
+    return manuscriptWriter.write(fileId, content, options)
   })
 
+  safeHandle('file:replace', async (_event, { fileId, content, options }) =>
+    manuscriptWriter.replace(fileId, content, options)
+  )
+
   // Get file stats (word counts)
+  safeHandle('file:keepWord', async (_event, { fileId, hash }) => {
+    const item = currentManifest?.tree[fileId]
+    if (!item || !item.filePath?.endsWith('.docx'))
+      throw new Error('Select an existing Word chapter')
+    acknowledgeWordCopy(currentProjectPath, item, hash)
+    return { success: true }
+  })
+  safeHandle('file:importWord', async (_event, { fileId, hash }) => {
+    const project = currentProjectPath,
+      manifest = currentManifest,
+      item = manifest?.tree[fileId]
+    if (!item || !item.filePath?.endsWith('.docx'))
+      throw new Error('Select an existing Word chapter')
+    const content = readFileSync(resolveWithin(project, item.filePath))
+    if (createHash('sha256').update(content).digest('hex') !== hash)
+      throw new Error('The Word copy changed again. Reload it before importing.')
+    const html = await docxToHtml(content)
+    if (currentProjectPath !== project || currentManifest !== manifest)
+      throw new Error('Project changed during Word import')
+    let name = `${item.name} (Word import)`,
+      suffix = 1
+    const parent = fileManager.getParentId(manifest, fileId)
+    while (fileManager.hasSiblingWithName(manifest, parent, name))
+      name = `${item.name} (Word import ${++suffix})`
+    const result = await fileManager.createFile(project, manifest, parent, name, {
+      content: html,
+      guard: () => {
+        if (currentProjectPath !== project || currentManifest !== manifest)
+          throw new Error('Project changed during Word import')
+      }
+    })
+    if (result.success) {
+      try {
+        acknowledgeWordCopy(project, item, hash)
+      } catch (error) {
+        result.warning = `Word chapter imported. The original still needs review: ${error.message}`
+      }
+    }
+    return result
+  })
   safeHandle('file:getStats', async (event, { fileIds }) => {
     console.log(fileIds)
     if (!currentProjectPath || !currentManifest) {
@@ -823,8 +963,7 @@ function registerIPCHandlers() {
         error: 'No project loaded'
       }
     }
-    currentManifest.tree = tree
-    return fileManager.saveProject(currentProjectPath, currentManifest)
+    return fileManager.updateTree(currentProjectPath, currentManifest, tree)
   })
 
   // ============================================
@@ -1111,18 +1250,24 @@ function registerIPCHandlers() {
     assertProject(projectId)
     return projectMemory.saveStyle(projectId, style)
   })
-  safeHandle('memory:writingContext', async (_event, { projectId, chapterIndex, writing }) => {
-    assertProject(projectId)
-    return writingStyleContext({
-      project: projectId,
-      tree: currentManifest.tree,
-      readFile: (file) => fileManager.readFile(projectId, file),
-      chapterIndex,
-      writing
-    })
-  })
+  safeHandle(
+    'memory:writingContext',
+    async (_event, { projectId, chapterIndex, writing, scope }) => {
+      assertProject(projectId)
+      return writingStyleContext({
+        project: projectId,
+        tree: currentManifest.tree,
+        readFile: (file) => fileManager.readFile(projectId, file),
+        chapterIndex,
+        writing,
+        scope
+      })
+    }
+  )
   safeHandle('memory:tool', async (_event, { projectId, tool, scope }) => {
     assertProject(projectId)
+    if (!sourcePolicy.toolAllowed(tool.name, sourcePolicy.permissions(scope)))
+      return { unavailable: 'This context source is disabled by the session settings.' }
     if (tool.name === 'search_story_rules') {
       const bible = await currentCanon(projectId)
       const registry = storyRules.readRules(projectId, currentManifest.id)
@@ -1133,16 +1278,60 @@ function registerIPCHandlers() {
           registry.revision
         )
     }
-    return executeContextTool({
+    const manifestId = currentManifest.id
+    const retrievalFiles = [
+      'search_manuscript',
+      'read_manuscript_passage',
+      'read_context_source',
+      'get_story_state'
+    ].includes(tool.name)
+      ? getOrderedManuscriptFiles(currentManifest.tree).filter(
+          (_, index) => scope?.chapterIndex == null || index <= scope.chapterIndex
+        )
+      : null
+    const retrievalBasis = retrievalFiles ? manuscriptStorageBasis(projectId, retrievalFiles) : null
+    const result = await executeContextTool({
       project: projectId,
       tree: currentManifest.tree,
-      sessions: getChatSessions(projectId),
+      sessions: sourcePolicy.permissions(scope).previousChats ? getChatSessions(projectId) : {},
       readFile: (file) => fileManager.readFile(projectId, file),
       brain: StoryBrainManager,
       tool,
       scope,
-      authorPreferences: getAuthorPreferences(SyncManager.userParams?.userId)
+      projectId: manifestId,
+      getAnalysisBasis: async () => {
+        const basis = await currentAnalysisBasis(projectId)
+        if (
+          scope?.expectedCanonRevision != null &&
+          scope.expectedCanonRevision !== basis.canonRevision
+        )
+          throw new Error(
+            'Canon changed during this AI request. Retry with current approved context.'
+          )
+        return basis
+      },
+      authorPreferences: sourcePolicy.permissions(scope).projectMemory
+        ? getAuthorPreferences(SyncManager.userParams?.userId)
+        : []
     })
+    assertProject(projectId)
+    if (currentManifest.id !== manifestId)
+      throw new Error('Project changed during context retrieval')
+    if (
+      retrievalBasis &&
+      retrievalBasis !==
+        manuscriptStorageBasis(
+          projectId,
+          getOrderedManuscriptFiles(currentManifest.tree).filter(
+            (_, index) => scope?.chapterIndex == null || index <= scope.chapterIndex
+          )
+        )
+    )
+      return {
+        unavailable: 'Manuscript changed during retrieval. Retry to inspect the current sources.',
+        freshness: { status: 'stale' }
+      }
+    return result
   })
   safeHandle('memory:prepareIndex', async (_event, { projectId, model }) => {
     assertProject(projectId)
@@ -1183,7 +1372,9 @@ function registerIPCHandlers() {
       enabled: registry.enabled,
       count: rules.length,
       pendingCount: registry.enabled
-        ? registry.proposals.filter(proposal => ['pending', 'unevaluated', 'invalid'].includes(proposal.status)).length
+        ? registry.proposals.filter((proposal) =>
+            ['pending', 'unevaluated', 'invalid'].includes(proposal.status)
+          ).length
         : 0,
       revision: registry.revision,
       setupComplete: registry.setupComplete,
@@ -1237,26 +1428,50 @@ function registerIPCHandlers() {
     }
     return storyRules.decideRule(projectId, expectedRevision, action)
   })
-  safeHandle('rules:propose', async (_event, { projectId, expectedRevision, candidate }) => {
+  safeHandle('project:aiTasks', async (_event, { projectId }) => {
     assertProject(projectId)
-    if (projectId !== currentProjectPath) throw new Error('Use the active project')
-    const current = storyRules.readRules(projectId, currentManifest.id)
-    if (current.revision !== expectedRevision)
-      throw new Error('Rules changed. Reload before saving.')
-    const bible = await currentCanon(projectId)
-    const state = await StoryBrainManager.getState(projectId)
-    assertProject(projectId)
-    const response = await R2SyncService._apiRequest('POST', '/api/rules/evaluate', {
-      project_id: currentManifest.id,
-      expectedCanonRevision: bible._revision,
-      registry: { ...current, history: [], operations: [], coverage: {}, canonRules: [] },
-      candidates: [candidate],
-      observations: [{ ...state.masterFile, lore_rules: undefined, power_systems: undefined }]
-    })
-    assertProject(projectId)
-    const next = rulePolicy.applyEvaluations(current, { ...response.evaluation, source: null })
-    return storyRules.saveRules(projectId, next, expectedRevision)
+    return projectAITasks.list(projectId)
   })
+  safeHandle('rules:cancel', async (_event, { projectId, requestId }) => {
+    assertProject(projectId)
+    projectAITasks.cancelRequest(projectId, requestId)
+    return { success: true }
+  })
+  safeHandle(
+    'rules:propose',
+    async (_event, { projectId, expectedRevision, candidate, requestId, replaces }) => {
+      assertProject(projectId)
+      if (projectId !== currentProjectPath) throw new Error('Use the active project')
+      const task = projectAITasks.begin(projectId, currentManifest, requestId)
+      try {
+        const current = storyRules.readRules(projectId, currentManifest.id)
+        if (current.revision !== expectedRevision)
+          throw new Error('Rules changed. Reload before saving.')
+        const bible = await currentCanon(projectId)
+        const state = await StoryBrainManager.getState(projectId)
+        task.signal.throwIfAborted()
+        const response = await R2SyncService._apiRequest(
+          'POST',
+          '/api/rules/evaluate',
+          {
+            project_id: currentManifest.id,
+            expectedCanonRevision: bible._revision,
+            registry: { ...current, history: [], operations: [], coverage: {}, canonRules: [] },
+            candidates: [candidate],
+            observations: [{ ...state.masterFile, lore_rules: undefined, power_systems: undefined }]
+          },
+          { signal: task.signal, timeoutMs: 300000, requestId: task.id }
+        )
+        task.signal.throwIfAborted()
+        assertProject(projectId)
+        if (currentManifest.aiSettings?.paused) throw new Error('Project AI is paused')
+        const next = applyEditedRule(current, response.evaluation, candidate, replaces)
+        return storyRules.saveRules(projectId, next, expectedRevision)
+      } finally {
+        task.finish()
+      }
+    }
+  )
   safeHandle('rules:cache', async (_event, { projectId, chapterId, sourceHash, cache }) => {
     const job = [...analysisJobs.values()].find((job) => job.stage === projectId)
     if (!job || job.project !== currentProjectPath) throw new Error('Unknown analysis stage')
@@ -1305,62 +1520,88 @@ function registerIPCHandlers() {
   })
   safeHandle(
     'consistency:beginAnalysis',
-    async (event, { projectId, startIndex = 0, resume = false, setupCount = 0 }) => {
+    async (event, { projectId, startIndex = 0, resume = false, setupCount = 0, requestId }) => {
       assertProject(projectId)
       if (typeof resume !== 'boolean') throw new Error('Invalid resume option')
       if (!Number.isInteger(setupCount) || setupCount < 0 || setupCount > 20)
         throw new Error('Invalid opening chapter range')
-      let ruleRegistry = storyRules.refreshRuleSources(
+      const task = projectAITasks.begin(
         projectId,
-        await currentRuleSources(projectId),
-        currentManifest.id
+        currentManifest,
+        requestId,
+        'Preparing consistency analysis'
       )
-      const bible = await currentCanon(projectId)
-      if (ruleRegistry.enabled && ruleRegistry.canonRevision !== bible._revision) {
-        ruleRegistry = storyRules.saveRules(
+      try {
+        // Read canon once. A second independent read used to fail startup even
+        // after rule refresh succeeded, before extraction could generate proposals.
+        const bible = await currentCanon(projectId, { signal: task.signal, requestId: task.id })
+        let ruleRegistry = await currentRuleRegistry(projectId, { canon: bible })
+        if (!ruleRegistry?.enabled) ruleRegistry = null
+        let replayFrom = startIndex
+        let resumeKey = null
+        if (projectId === currentProjectPath) {
+          const summaries = await StoryBrainManager.getChapterSummaries(projectId)
+          const chapters = getOrderedManuscriptFiles(currentManifest?.tree || {})
+          const inspected = await inspectStoryContext(
+            summaries,
+            chapters,
+            (file) => fileManager.readFile(projectId, file),
+            {
+              expectedBasis: (index) =>
+                analysisBasis(ruleRegistry, bible._revision, index, bible._analysisPolicy)
+            }
+          )
+          if (inspected.coverage.firstInvalidIndex !== null)
+            replayFrom = Math.min(startIndex, inspected.coverage.firstInvalidIndex)
+          if (ruleRegistry) {
+            const coverage = storyRules.ruleCoverage(ruleRegistry, chapters, bible._revision)
+            if (coverage.firstInvalidIndex !== null)
+              replayFrom = Math.min(replayFrom, coverage.firstInvalidIndex)
+          }
+        }
+        if (resume) {
+          if (projectId !== currentProjectPath)
+            throw new Error('Context builds require the current project')
+          const sources = []
+          for (const file of getOrderedManuscriptFiles(currentManifest?.tree || {})) {
+            const result = await fileManager.readFile(projectId, file)
+            if (!result.success) throw new Error(result.error || 'Unreadable chapter')
+            sources.push([file.id, file.name, chapterSourceHash(result.content)])
+          }
+          resumeKey = createHash('sha256')
+            .update(
+              JSON.stringify([
+                rulePolicy.EXTRACTION_VERSION,
+                bible._analysisPolicy,
+                currentManifest.id,
+                sources
+              ])
+            )
+            .digest('hex')
+        }
+        task.signal.throwIfAborted()
+        const job = await beginAnalysisJob(
+          analysisJobs,
+          StoryBrainManager,
           projectId,
-          { ...ruleRegistry, canonRevision: bible._revision, coverage: {} },
-          ruleRegistry.revision
+          setupCount ? 0 : replayFrom,
+          { resumeKey, ruleRegistry, setupCount, canonRevision: bible._revision }
         )
-      }
-      if (!ruleRegistry.enabled) ruleRegistry = null
-      let replayFrom = startIndex
-      let resumeKey = null
-      if (projectId === currentProjectPath) {
-        const summaries = await StoryBrainManager.getChapterSummaries(projectId)
-        const chapters = getOrderedManuscriptFiles(currentManifest?.tree || {})
-        const inspected = await inspectStoryContext(summaries, chapters, (file) =>
-          fileManager.readFile(projectId, file)
-        )
-        if (inspected.coverage.firstInvalidIndex !== null)
-          replayFrom = Math.min(startIndex, inspected.coverage.firstInvalidIndex)
-        if (ruleRegistry) {
-          const coverage = storyRules.ruleCoverage(ruleRegistry, chapters, bible._revision)
-          if (coverage.firstInvalidIndex !== null)
-            replayFrom = Math.min(replayFrom, coverage.firstInvalidIndex)
+        if (task.signal.aborted) {
+          await finishAnalysisJob(
+            analysisJobs,
+            StoryBrainManager,
+            job.id,
+            false,
+            assertProject,
+            pruneAnalysisBackups
+          )
+          task.signal.throwIfAborted()
         }
+        return { ...job, manifestId: currentManifest.id }
+      } finally {
+        task.finish()
       }
-      if (resume) {
-        if (projectId !== currentProjectPath)
-          throw new Error('Context builds require the current project')
-        const sources = []
-        for (const file of getOrderedManuscriptFiles(currentManifest?.tree || {})) {
-          const result = await fileManager.readFile(projectId, file)
-          if (!result.success) throw new Error(result.error || 'Unreadable chapter')
-          sources.push([file.id, file.name, chapterSourceHash(result.content)])
-        }
-        resumeKey = createHash('sha256')
-          .update(JSON.stringify([rulePolicy.EXTRACTION_VERSION, currentManifest.id, sources]))
-          .digest('hex')
-      }
-      const job = await beginAnalysisJob(
-        analysisJobs,
-        StoryBrainManager,
-        projectId,
-        setupCount ? 0 : replayFrom,
-        { resumeKey, ruleRegistry, setupCount, canonRevision: bible._revision }
-      )
-      return { ...job, manifestId: currentManifest.id }
     }
   )
   safeHandle(
@@ -1441,7 +1682,33 @@ function registerIPCHandlers() {
   })
   safeHandle('consistency:readState', async (event, { projectId, chapterIndex }) => {
     assertProject(projectId)
-    const state = await StoryBrainManager.getState(projectId, chapterIndex)
+    let state
+    if (projectId === currentProjectPath) {
+      const files = getOrderedManuscriptFiles(currentManifest.tree)
+      const requested = Number.isInteger(chapterIndex) ? chapterIndex : files.length - 1
+      if (requested < 0 || requested >= files.length)
+        return {
+          masterFile: null,
+          entityLedger: {},
+          contradictionsLog: [],
+          unavailable: 'Chapter boundary is unavailable.'
+        }
+      const evidence = await loadStoryEvidence({
+        project: projectId,
+        files: files.slice(0, requested + 1),
+        brain: StoryBrainManager,
+        readFile: (file) => fileManager.readFile(projectId, file),
+        getAnalysisBasis: () => currentAnalysisBasis(projectId),
+        chapterIndex: requested
+      })
+      state = evidence.state || {
+        masterFile: null,
+        entityLedger: {},
+        contradictionsLog: [],
+        unavailable: evidence.stateUnavailable
+      }
+    } else state = await StoryBrainManager.getState(projectId, chapterIndex)
+    if (!state.masterFile) return state
     const registry =
       projectId === currentProjectPath
         ? await currentRuleRegistry(projectId)
@@ -1460,6 +1727,44 @@ function registerIPCHandlers() {
     }
     return state
   })
+  safeHandle(
+    'consistency:readEvidence',
+    async (_event, { projectId, chapterIndex, draft = '' }) => {
+      assertProject(projectId)
+      if (!Number.isSafeInteger(chapterIndex) || chapterIndex < 0)
+        throw new Error('Invalid evidence boundary')
+      if (typeof draft !== 'string' || draft.length > 100000)
+        throw new Error('Invalid continuity draft')
+      const files = getOrderedManuscriptFiles(currentManifest.tree).slice(0, chapterIndex + 1)
+      if (files.length !== chapterIndex + 1)
+        return { sources: [], status: 'unavailable', complete: false }
+      const job = [...analysisJobs.values()].find((item) => item.stage === projectId)
+      const sourceProject = job?.project || projectId
+      const manifestId = currentManifest.id
+      const sourceBasis = manuscriptStorageBasis(sourceProject, files)
+      const result = await collectContinuityEvidence({
+        project: projectId,
+        files,
+        chapterIndex,
+        draft,
+        brain: StoryBrainManager,
+        readFile: (file) => fileManager.readFile(sourceProject, file),
+        getAnalysisBasis: () => currentAnalysisBasis(projectId)
+      })
+      assertProject(projectId)
+      if (
+        currentManifest.id !== manifestId ||
+        manuscriptStorageBasis(sourceProject, files) !== sourceBasis
+      )
+        return {
+          sources: [],
+          status: 'unavailable',
+          complete: false,
+          reason: 'Manuscript changed during evidence lookup.'
+        }
+      return result
+    }
+  )
   safeHandle('consistency:writeState', async (event, { projectId, state }) => {
     assertProject(projectId)
     const registry = storyRules.readRules(projectId, currentManifest.id)
@@ -1523,28 +1828,76 @@ function registerIPCHandlers() {
     const summaries = await StoryBrainManager.getChapterSummaries(projectId)
     if (projectId !== currentProjectPath) return summaries
     const chapters = getOrderedManuscriptFiles(currentManifest?.tree || {})
-    const inspected = await inspectStoryContext(summaries, chapters, (file) =>
-      fileManager.readFile(projectId, file)
-    )
-    const registry = storyRules.readRules(projectId, currentManifest.id)
+    const manifestId = currentManifest.id
+    const registry = storyRules.readRules(projectId, manifestId)
     let current = registry
     if (registry.enabled) {
       current = storyRules.refreshRuleSources(
         projectId,
         await currentRuleSources(projectId),
-        currentManifest.id
+        manifestId
       )
-      const bible = await currentCanon(projectId)
-      if (current.canonRevision !== bible._revision)
+    }
+    // Summaries are local. A failed cloud canon read makes freshness unknown;
+    // it must not turn a local read into a failed IPC call or erase saved data.
+    let bible
+    let dependency
+    try {
+      bible = await currentCanon(projectId)
+    } catch (error) {
+      assertProject(projectId)
+      if (currentManifest.id !== manifestId) throw new Error('Project changed')
+      dependency = { unavailable: error.message }
+    }
+    if (bible) {
+      if (current.enabled && current.canonRevision !== bible._revision) {
         current = storyRules.saveRules(
           projectId,
           { ...current, canonRevision: bible._revision, coverage: {} },
           current.revision
         )
+      }
+      // Use the same canon snapshot for rule coverage and chapter freshness.
+      dependency = {
+        registry: current,
+        canonRevision: bible._revision,
+        policies: bible._analysisPolicy
+      }
     }
+    const checked = await inspectStoryContext(
+      summaries,
+      chapters,
+      (file) => fileManager.readFile(projectId, file),
+      {
+        expectedBasis: (index) =>
+          dependency.unavailable
+            ? null
+            : analysisBasis(
+                dependency.registry,
+                dependency.canonRevision,
+                index,
+                dependency.policies
+              )
+      }
+    )
+    assertProject(projectId)
+    if (currentManifest.id !== manifestId) throw new Error('Project changed')
+    const ruleCoverage = storyRules.ruleCoverage(current, chapters, current.canonRevision)
     return {
-      ...inspected,
-      ruleCoverage: storyRules.ruleCoverage(current, chapters, current.canonRevision)
+      ...checked,
+      ...(dependency.unavailable
+        ? {
+            coverage: {
+              ...checked.coverage,
+              unavailable: true,
+              basisVerified: false,
+              complete: false
+            }
+          }
+        : {}),
+      ruleCoverage: dependency.unavailable
+        ? { ...ruleCoverage, unavailable: true, complete: false }
+        : ruleCoverage
     }
   })
   safeHandle('consistency:writeSummaries', async (event, { projectId, summaries }) => {
@@ -1561,53 +1914,20 @@ function registerIPCHandlers() {
           error: 'No project open'
         }
       }
-      const filesData = []
-      for (const id of fileIds) {
-        const item = currentManifest.tree[id]
-        if (item) {
-          // fileManager.readFile handles legacy .json/.html and new canonical .docx
-          // It returns { success: true, content: ... }
-          // content might be Tiptap JSON object or String
-          const result = await fileManager.readFile(currentProjectPath, item)
-          if (result.success) {
-            let content = result.content
-            if (typeof content === 'string') {
-              try {
-                // If it looks like JSON, parse it
-                if (content.trim().startsWith('{')) {
-                  content = JSON.parse(content)
-                  // If wrapped in { content: ... } or { body: ... }, normalize?
-                  // Tiptap JSON usually starts with { type: 'doc' ... }
-                }
-              } catch {
-                // If parse fails, it might be HTML string (legacy)
-                // docxService needs Tiptap JSON.
-                // If we have HTML, we might need to convert HTML -> Tiptap JSON?
-                // Or docxService handles HTML fallback?
-                // For now, assume Tiptap JSON is present (as per fileManager logic).
-              }
-            }
-            filesData.push({
-              title: item.name,
-              content
-            })
-          }
-        }
-      }
-      if (filesData.length === 0) {
-        return {
-          success: false,
-          error: 'No files to export'
-        }
-      }
+      const exported = await collectExport({
+        fileIds,
+        getProject: () => ({ path: currentProjectPath, manifest: currentManifest }),
+        read: manuscriptWriter.read
+      })
+      const filesData = exported.files
 
       // Generate Buffer
-      const buffer = await exportFilesToDocx(filesData, options, currentProjectPath)
+      const buffer = await exportFilesToDocx(filesData, options, exported.projectPath)
 
       // Default Filename
       const now = new Date()
       const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-      const defaultName = `${currentManifest.name}_Export_${dateStr}.docx`
+      const defaultName = `${exported.projectName}_Export_${dateStr}.docx`
 
       // Save Dialog
       const { filePath, canceled } = await dialog.showSaveDialog({
@@ -1627,7 +1947,7 @@ function registerIPCHandlers() {
         }
 
       // Write File
-      writeFileSync(filePath, buffer)
+      writeAtomicFile(filePath, buffer)
       return {
         success: true,
         filePath
@@ -1650,40 +1970,19 @@ function registerIPCHandlers() {
           error: 'No project open'
         }
       }
-      const filesData = []
-      // Re-use logic for file reading (duplicate for now to avoid refactor risk)
-      for (const id of fileIds) {
-        const item = currentManifest.tree[id]
-        if (item) {
-          const result = await fileManager.readFile(currentProjectPath, item)
-          if (result.success) {
-            let content = result.content
-            if (typeof content === 'string') {
-              try {
-                if (content.trim().startsWith('{')) content = JSON.parse(content)
-              } catch {
-                /* Optional operation; failure leaves the current state unchanged. */
-              }
-            }
-            filesData.push({
-              title: item.name,
-              content
-            })
-          }
-        }
-      }
-      if (filesData.length === 0)
-        return {
-          success: false,
-          error: 'No files to export'
-        }
+      const exported = await collectExport({
+        fileIds,
+        getProject: () => ({ path: currentProjectPath, manifest: currentManifest }),
+        read: manuscriptWriter.read
+      })
+      const filesData = exported.files
 
       // Determine default filename
-      let baseName = currentManifest.name
+      let baseName = exported.projectName
       if (filesData.length === 1 && filesData[0].title) {
         baseName = filesData[0].title
       } else {
-        baseName = `${currentManifest.name}_Export`
+        baseName = `${exported.projectName}_Export`
       }
 
       // Simple sanitize for filename (remove invalid chars)
@@ -1719,10 +2018,10 @@ function registerIPCHandlers() {
 
       // 3. Generate PDF with the correct title
       const { generatePdf } = await import('./services/pdfService.js')
-      const buffer = await generatePdf(filesData, pdfOptions, currentProjectPath)
+      const buffer = await generatePdf(filesData, pdfOptions, exported.projectPath)
 
       // 4. Write File
-      writeFileSync(filePath, buffer)
+      writeAtomicFile(filePath, buffer)
       return {
         success: true,
         filePath
@@ -1741,11 +2040,17 @@ function registerIPCHandlers() {
   // ============================================
   safeHandle('import:scrivener', async (event) => {
     try {
-      // 1. Pick the .scriv folder
+      // macOS treats .scriv as a package. Windows/Linux also allow selecting the
+      // .scrivx file within it, including projects with renamed bundle folders.
       const scrivResult = await dialog.showOpenDialog({
-        title: 'Select Scrivener Project (.scriv folder)',
-        properties: ['openDirectory'],
-        filters: []
+        title: 'Select Scrivener Project (.scriv folder or .scrivx file)',
+        // Windows/Linux cannot combine file and directory selection in one
+        // native dialog. There users choose the .scrivx inside the project.
+        properties:
+          process.platform === 'darwin'
+            ? ['openFile', 'openDirectory', 'treatPackageAsDirectory']
+            : ['openFile'],
+        filters: [{ name: 'Scrivener Project', extensions: ['scrivx', 'scriv'] }]
       })
       if (scrivResult.canceled || !scrivResult.filePaths[0]) {
         return {
@@ -1755,17 +2060,10 @@ function registerIPCHandlers() {
       }
       const scrivPath = scrivResult.filePaths[0]
 
-      // Validate it looks like a .scriv folder
       const folderName = basename(scrivPath)
-      if (!folderName.endsWith('.scriv')) {
-        return {
-          success: false,
-          error: 'Selected folder does not appear to be a Scrivener project (.scriv)'
-        }
-      }
 
       // 2. Pick destination folder
-      const projectName = folderName.replace(/\.scriv$/i, '')
+      const projectName = folderName.replace(/\.scrivx?$/i, '')
       const destResult = await dialog.showSaveDialog({
         title: 'Choose where to save the imported project',
         defaultPath: projectName,
@@ -1787,22 +2085,8 @@ function registerIPCHandlers() {
         }
       }
       const result = await importScrivenerProject(scrivPath, destPath, onProgress)
-      if (result.success) {
-        // 4. Open the imported project
-        const openResult = fileManager.openProject(destPath)
-        if (openResult.success) {
-          currentProjectPath = destPath
-          currentManifest = openResult.manifest
-          addRecentProject(openResult.manifest.name, destPath)
-          startWatcher(destPath, onWatcherUpdate)
-          await loadCustomWords()
-          SyncManager.setCurrentProject(destPath)
-        }
-        return {
-          ...result,
-          manifest: openResult.manifest
-        }
-      }
+      // The renderer opens this through its regular project store so the main
+      // process and the visible workspace are hydrated together.
       return result
     } catch (error) {
       console.error('[IPC] Scrivener import error:', error)

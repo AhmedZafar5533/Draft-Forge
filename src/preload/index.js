@@ -27,11 +27,15 @@ const api = {
     create: (path, name) => ipcRenderer.invoke('project:create', { path, name }),
     open: (path) => ipcRenderer.invoke('project:open', { path }),
     save: () => ipcRenderer.invoke('project:save'),
+    aiTasks: (projectId) => ipcRenderer.invoke('project:aiTasks', { projectId }),
+    updateAISettings: (projectId, settings) =>
+      ipcRenderer.invoke('project:updateAISettings', { projectId, settings }),
     close: () => ipcRenderer.invoke('project:close'),
     removeRecent: (path) => ipcRenderer.invoke('project:removeRecent', { path }),
     getManifest: () => ipcRenderer.invoke('project:getManifest'),
     updateTree: (tree) => ipcRenderer.invoke('project:updateTree', { tree }),
-    search: ({ query }) => ipcRenderer.invoke('project:search', { query })
+    search: ({ query, projectPath, withCoverage = false }) =>
+      ipcRenderer.invoke('project:search', { query, projectPath, withCoverage })
   },
 
   // Dialog operations
@@ -42,10 +46,14 @@ const api = {
 
   // File operations
   file: {
+    keepWord: (fileId, hash) => ipcRenderer.invoke('file:keepWord', { fileId, hash }),
+    importWord: (fileId, hash) => ipcRenderer.invoke('file:importWord', { fileId, hash }),
     create: (parentId, name) => ipcRenderer.invoke('file:create', { parentId, name }),
-    read: (itemId) => ipcRenderer.invoke('file:read', { itemId }),
+    read: (itemId, projectId) => ipcRenderer.invoke('file:read', { itemId, projectId }),
     write: (fileId, content, options) =>
       ipcRenderer.invoke('file:write', { fileId, content, options }),
+    replace: (fileId, content, options) =>
+      ipcRenderer.invoke('file:replace', { fileId, content, options }),
     getStats: (fileIds) => ipcRenderer.invoke('file:getStats', { fileIds })
   },
 
@@ -96,8 +104,8 @@ const api = {
 
   // Session Re-entry
   session: {
-    save: (data) => ipcRenderer.invoke('session:save', { data }),
-    get: () => ipcRenderer.invoke('session:get')
+    save: (data, projectPath) => ipcRenderer.invoke('session:save', { data, projectPath }),
+    get: (projectPath) => ipcRenderer.invoke('session:get', { projectPath })
   },
 
   // Writing Stats
@@ -118,6 +126,13 @@ const api = {
     refreshSession: () => ipcRenderer.invoke('auth:refreshSession')
   },
   sync: {
+    status: () => ipcRenderer.invoke('sync:status'),
+    changed: (projectPath) => ipcRenderer.invoke('sync:changed', { projectPath }),
+    onStatus: (callback) => {
+      const handler = (_event, status) => callback(status)
+      ipcRenderer.on('sync:status', handler)
+      return () => ipcRenderer.removeListener('sync:status', handler)
+    },
     exportRecoveryKey: () => ipcRenderer.invoke('sync:exportRecoveryKey'),
     importRecoveryKey: () => ipcRenderer.invoke('sync:importRecoveryKey'),
     now: () => ipcRenderer.invoke('sync:now'),
@@ -170,8 +185,8 @@ const api = {
     approveOutline: (projectId, outline) =>
       ipcRenderer.invoke('memory:outline', { projectId, outline, approve: true }),
     saveStyle: (projectId, style) => ipcRenderer.invoke('memory:style', { projectId, style }),
-    writingContext: (projectId, chapterIndex, writing) =>
-      ipcRenderer.invoke('memory:writingContext', { projectId, chapterIndex, writing }),
+    writingContext: (projectId, chapterIndex, writing, scope) =>
+      ipcRenderer.invoke('memory:writingContext', { projectId, chapterIndex, writing, scope }),
     tool: (projectId, tool, scope) => ipcRenderer.invoke('memory:tool', { projectId, tool, scope })
   },
   chat: {
@@ -191,8 +206,9 @@ const api = {
       ipcRenderer.invoke('rules:cache', { projectId, chapterId, sourceHash, cache }),
     decide: (projectId, expectedRevision, action) =>
       ipcRenderer.invoke('rules:decide', { projectId, expectedRevision, action }),
-    propose: (projectId, expectedRevision, candidate) =>
-      ipcRenderer.invoke('rules:propose', { projectId, expectedRevision, candidate }),
+    propose: (projectId, expectedRevision, candidate, options = {}) =>
+      ipcRenderer.invoke('rules:propose', { projectId, expectedRevision, candidate, ...options }),
+    cancel: (projectId, requestId) => ipcRenderer.invoke('rules:cancel', { projectId, requestId }),
     stage: (projectId, evaluation, chapterId) =>
       ipcRenderer.invoke('rules:stage', { projectId, evaluation, chapterId })
   },
@@ -203,7 +219,8 @@ const api = {
         projectId,
         startIndex,
         resume: options.resume === true,
-        setupCount: options.setupCount || 0
+        setupCount: options.setupCount || 0,
+        requestId: options.requestId
       }),
     finishAnalysis: (jobId, commit, options = {}) =>
       ipcRenderer.invoke('consistency:finishAnalysis', {
@@ -212,6 +229,8 @@ const api = {
         keepProgress: options.keepProgress === true
       }),
     wipe: (projectId) => ipcRenderer.invoke('consistency:wipe', { projectId }),
+    readEvidence: (projectId, chapterIndex, draft = '') =>
+      ipcRenderer.invoke('consistency:readEvidence', { projectId, chapterIndex, draft }),
     readState: (projectId, chapterIndex = null) =>
       ipcRenderer.invoke('consistency:readState', { projectId, chapterIndex }),
     writeState: (projectId, state) =>

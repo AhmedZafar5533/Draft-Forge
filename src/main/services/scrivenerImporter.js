@@ -1,751 +1,293 @@
-/**
- * Scrivener Importer Service
- * Selectively imports content from .scriv projects into Zen Writer.
- *
- * What gets imported:
- *   - Draft/Manuscript → Chapters (files) inside a "Manuscript" folder (icon: book)
- *   - Research items   → Mapped to Characters/Places/Notes based on folder names
- *   - Snapshots        → Imported into Zen Writer's .snapshots system
- *   - Synopsis/Notes   → Story Bible notes (children of the parent file)
- *
- * What is skipped:
- *   - Trash folder, Templates, Settings, internal Scrivener metadata
- */
-
-import { XMLParser } from 'fast-xml-parser'
-import rtfToHTML from '@iarna/rtf-to-html'
-import { existsSync, readdirSync, readFileSync, mkdirSync, writeFileSync } from 'fs'
-import { join, basename } from 'path'
+/** Scrivener 2/3 importer. Original files and metadata accompany every import. */
+import { XMLParser, XMLValidator } from 'fast-xml-parser'
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  mkdirSync,
+  writeFileSync,
+  statSync,
+  lstatSync,
+  cpSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  realpathSync
+} from 'fs'
+import { join, basename, dirname, extname, resolve, relative, isAbsolute, sep } from 'path'
 import crypto from 'crypto'
 import { gzipSync } from 'zlib'
-import { jsonToDocx } from './docxService.js'
+import { jsonToDocx, docxToHtml } from './docxService.js'
+import { normalizeManuscript } from './manuscriptHtml.js'
+import { scrivenerRtfToJson } from './scrivenerRtf.js'
+import { resolveWithin } from './projectPaths.js'
+import { validateProjectTree } from '../../shared/projectTree.js'
 
-// ─── Helpers ───────────────────────────────────────────────
-
-const generateId = () => crypto.randomBytes(8).toString('hex')
-function findScrivxFile(scrivPath) {
-  const entries = readdirSync(scrivPath)
-  const scrivx = entries.find((f) => f.endsWith('.scrivx'))
-  if (!scrivx) throw new Error('No .scrivx file found inside the .scriv folder')
-  return join(scrivPath, scrivx)
+const parser = new XMLParser({
+  ignoreAttributes: false,
+  attributeNamePrefix: '@_',
+  parseTagValue: false,
+  parseAttributeValue: false,
+  trimValues: false,
+  isArray: (name) => ['BinderItem', 'Snapshot'].includes(name)
+})
+const array = (value) => (value == null ? [] : Array.isArray(value) ? value : [value])
+const value = (input) => String(input?.['#text'] ?? input ?? '')
+const childrenOf = (item) => array(item.Children).flatMap((entry) => array(entry.BinderItem))
+const emptyDoc = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
+const textDoc = (text) => ({
+  type: 'doc',
+  content: text.split(/\r\n|\r|\n/).map((line) => ({
+    type: 'paragraph',
+    ...(line ? { content: [{ type: 'text', text: line }] } : {})
+  }))
+})
+function plainText(node) {
+  if (node.type === 'text') return node.text
+  if (node.type === 'hardBreak') return '\n'
+  return (node.content || [])
+    .map(plainText)
+    .join(['paragraph', 'heading', 'codeBlock'].includes(node.type) ? '' : '\n')
 }
-function parseScrivx(scrivxPath) {
-  const xml = readFileSync(scrivxPath, 'utf-8')
-  const parser = new XMLParser({
-    ignoreAttributes: false,
-    attributeNamePrefix: '@_',
-    isArray: (name) => name === 'BinderItem'
-  })
+function readXml(path) {
+  const xml = readFileSync(path, 'utf8')
+  const valid = XMLValidator.validate(xml)
+  if (valid !== true) throw new Error(`Invalid XML in ${basename(path)}: ${valid.err.msg}`)
   return parser.parse(xml)
 }
-function rtfBufferToHtml(rtfBuffer) {
-  return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => {
-      reject(new Error('RTF conversion timed out'))
-    }, 10000)
-    try {
-      rtfToHTML.fromString(rtfBuffer.toString('utf-8'), {}, (err, html) => {
-        clearTimeout(timeout)
-        if (err) reject(err)
-        else resolve(html || '')
-      })
-    } catch (e) {
-      clearTimeout(timeout)
-      reject(e)
-    }
-  })
+function safeId(id) {
+  if (id && (!/^[\w{}-]+$/.test(id) || id === '.' || id === '..'))
+    throw new Error('Invalid Scrivener document identifier')
+  return id
 }
-
-/**
- * State-machine RTF text extractor.
- * Properly handles Scrivener's nested font groups like {\\f1\\fs24 actual text}.
- * Parses character-by-character rather than using regex (which strips text WITH groups).
- */
-function rawTextFromRtf(rtfStr) {
-  const paragraphs = []
-  let currentPara = ''
-  let i = 0
-  let depth = 0
-  const skipGroups = new Set() // Track depths of metadata-only groups to skip
-
-  while (i < rtfStr.length) {
-    const ch = rtfStr[i]
-    if (ch === '{') {
-      depth++
-      i++
-      // Check if this group starts with a metadata keyword we should skip entirely
-      if (rtfStr[i] === '\\') {
-        const peekWord = rtfStr.substring(i, i + 20)
-        if (
-          /^\\(fonttbl|colortbl|stylesheet|info|pict|object|listtable|listoverridetable|pgdsctbl|rsidtbl)\b/.test(
-            peekWord
-          )
-        ) {
-          skipGroups.add(depth)
-        }
-      }
-      // Also skip {\*\... } destination groups
-      if (rtfStr[i] === '\\' && rtfStr[i + 1] === '*') {
-        skipGroups.add(depth)
-      }
-      continue
-    }
-    if (ch === '}') {
-      skipGroups.delete(depth)
-      depth--
-      i++
-      continue
-    }
-
-    // Skip content inside metadata groups
-    if (skipGroups.size > 0) {
-      let shouldSkip = false
-      for (const skipDepth of skipGroups) {
-        if (depth >= skipDepth) {
-          shouldSkip = true
-          break
-        }
-      }
-      if (shouldSkip) {
-        i++
-        continue
-      }
-    }
-
-    // RTF control word
-    if (ch === '\\') {
-      i++
-      if (i >= rtfStr.length) break
-      const nextCh = rtfStr[i]
-
-      // Escaped characters
-      if (nextCh === '\\' || nextCh === '{' || nextCh === '}') {
-        currentPara += nextCh
-        i++
-        continue
-      }
-
-      // Newlines
-      if (nextCh === '\r' || nextCh === '\n') {
-        i++
-        if (i < rtfStr.length && rtfStr[i] === '\n') i++
-        continue
-      }
-
-      // Unicode: \uNNNN followed by a replacement char
-      if (nextCh === 'u' && /\d/.test(rtfStr[i + 1] || '')) {
-        i++ // skip 'u'
-        let numStr = ''
-        while (i < rtfStr.length && /[\d-]/.test(rtfStr[i])) {
-          numStr += rtfStr[i]
-          i++
-        }
-        const code = parseInt(numStr, 10)
-        if (!isNaN(code)) {
-          currentPara += code < 0 ? String.fromCharCode(code + 65536) : String.fromCharCode(code)
-        }
-        // Skip replacement character(s)
-        if (i < rtfStr.length && rtfStr[i] === '?') i++
-        else if (i < rtfStr.length && rtfStr[i] === ' ') i++
-        continue
-      }
-
-      // Hex escape: \'XX
-      if (nextCh === "'") {
-        i++ // skip '
-        const hex = rtfStr.substring(i, i + 2)
-        i += 2
-        const code = parseInt(hex, 16)
-        if (!isNaN(code)) currentPara += String.fromCharCode(code)
-        continue
-      }
-
-      // Named control word
-      let word = ''
-      while (i < rtfStr.length && /[a-zA-Z]/.test(rtfStr[i])) {
-        word += rtfStr[i]
-        i++
-      }
-      // Optional numeric parameter
-      while (i < rtfStr.length && /[\d-]/.test(rtfStr[i])) {
-        i++
-      }
-      // Trailing space delimiter
-      if (i < rtfStr.length && rtfStr[i] === ' ') i++
-
-      // Act on meaningful control words
-      if (word === 'par' || word === 'pard') {
-        if (currentPara.trim()) {
-          paragraphs.push(currentPara.trim())
-          currentPara = ''
-        }
-      } else if (word === 'line') {
-        currentPara += '\n'
-      } else if (word === 'tab') {
-        currentPara += '\t'
-      } else if (word === 'emdash') {
-        currentPara += '—'
-      } else if (word === 'endash') {
-        currentPara += '–'
-      } else if (word === 'lquote') {
-        currentPara += '\u2018'
-      } else if (word === 'rquote') {
-        currentPara += '\u2019'
-      } else if (word === 'ldblquote') {
-        currentPara += '\u201C'
-      } else if (word === 'rdblquote') {
-        currentPara += '\u201D'
-      } else if (word === 'bullet') {
-        currentPara += '\u2022'
-      }
-      // All other control words (font, size, color, etc.) are silently skipped
-      continue
-    }
-
-    // Regular character - but skip \r and \n that aren't in control words
-    if (ch === '\r' || ch === '\n') {
-      i++
-      continue
-    }
-
-    // Actual text character!
-    currentPara += ch
-    i++
+// Windows projects also arrive on case-sensitive filesystems. Resolve actual
+// names one component at a time, keeping every lookup inside the source package.
+function locate(root, ...parts) {
+  let current = root
+  for (const part of parts) {
+    if (!existsSync(current) || !statSync(current).isDirectory()) return null
+    const names = readdirSync(current)
+    const name = names.includes(part)
+      ? part
+      : names.find((entry) => entry.toLowerCase() === part.toLowerCase())
+    if (!name) return null
+    current = resolveWithin(root, relative(root, join(current, name)))
   }
-
-  // Flush last paragraph
-  if (currentPara.trim()) {
-    paragraphs.push(currentPara.trim())
-  }
-  return paragraphs.join('\n\n')
+  return current
 }
-function sanitizeFileName(name) {
-  return (
-    name
-      .replace(/[<>:"/\\|?*]/g, '')
-      .split('')
-      .filter((char) => char.charCodeAt(0) >= 32)
-      .join('')
-      .replace(/\s+/g, ' ')
-      .trim() || 'Untitled'
+function sourceProject(input) {
+  const selected = resolve(input)
+  if (!existsSync(selected)) throw new Error(`Scrivener project not found: ${input}`)
+  if (statSync(selected).isFile()) {
+    if (!/\.scrivx$/i.test(selected))
+      throw new Error('Select a .scriv folder or .scrivx project file')
+    return { root: realpathSync(dirname(selected)), scrivx: selected }
+  }
+  const root = realpathSync(selected)
+  const names = readdirSync(root).filter(
+    (entry) => /\.scrivx$/i.test(entry) && statSync(join(root, entry)).isFile()
   )
+  const expected = basename(root)
+    .replace(/\.scriv$/i, '')
+    .toLowerCase()
+  const match = names.find((entry) => entry.slice(0, -7).toLowerCase() === expected)
+  if (!names.length) throw new Error('No .scrivx project file found inside the selected folder')
+  if (names.length > 1 && !match)
+    throw new Error('Several .scrivx files found; select the project file to import')
+  return { root, scrivx: join(root, match || names[0]) }
 }
-function getUniqueFilePath(dir, baseName, ext) {
-  let fileName = `${baseName}${ext}`
-  let filePath = join(dir, fileName)
-  let counter = 1
-  while (existsSync(filePath)) {
-    fileName = `${baseName} (${counter})${ext}`
-    filePath = join(dir, fileName)
-    counter++
-  }
-  return {
-    fileName,
-    filePath
-  }
+function contained(root, target) {
+  const child = relative(root, target)
+  return !child || (child !== '..' && !child.startsWith(`..${sep}`) && !isAbsolute(child))
 }
-
-// ─── RTF / HTML → TipTap Conversion ───────────────────────
-
-function htmlToTipTapJson(html) {
-  if (!html || !html.trim()) {
-    return {
-      type: 'doc',
-      content: [
-        {
-          type: 'paragraph'
-        }
-      ]
-    }
-  }
-  const content = []
-  let body = html
-  const bodyMatch = html.match(/<body[^>]*>([\s\S]*)<\/body>/i)
-  if (bodyMatch) body = bodyMatch[1]
-
-  // First try: standard block-level tags
-  const blockRegex = /<(p|h[1-6]|ul|ol|blockquote|pre|div)[^>]*>([\s\S]*?)<\/\1>/gi
-  let match
-  while ((match = blockRegex.exec(body)) !== null) {
-    const tag = match[1].toLowerCase()
-    const inner = match[2]
-    if (tag.startsWith('h') && tag.length === 2) {
-      const level = parseInt(tag[1], 10)
-      const runs = parseInlineContent(inner)
-      content.push({
-        type: 'heading',
-        attrs: {
-          level
-        },
-        content: runs.length
-          ? runs
-          : [
-              {
-                type: 'text',
-                text: ' '
-              }
-            ]
-      })
-    } else if (tag === 'ul' || tag === 'ol') {
-      const listType = tag === 'ul' ? 'bulletList' : 'orderedList'
-      const items = parseListItems(inner)
-      if (items.length)
-        content.push({
-          type: listType,
-          content: items
-        })
-    } else if (tag === 'blockquote') {
-      const runs = parseInlineContent(inner)
-      content.push({
-        type: 'blockquote',
-        content: [
-          {
-            type: 'paragraph',
-            content: runs.length
-              ? runs
-              : [
-                  {
-                    type: 'text',
-                    text: ' '
-                  }
-                ]
-          }
-        ]
-      })
-    } else if (tag === 'pre') {
-      const text = stripTags(inner)
-      content.push({
-        type: 'codeBlock',
-        content: text
-          ? [
-              {
-                type: 'text',
-                text
-              }
-            ]
-          : []
-      })
-    } else {
-      const runs = parseInlineContent(inner)
-      content.push(
-        runs.length
-          ? {
-              type: 'paragraph',
-              content: runs
-            }
-          : {
-              type: 'paragraph'
-            }
+function payload(root, item) {
+  const uuid = safeId(value(item['@_UUID'] || item.UUID))
+  const id = safeId(value(item['@_ID'] || item.ID))
+  const data = uuid && locate(root, 'Files', 'Data', uuid)
+  const legacy = locate(root, 'Files', 'Docs')
+  const extension = value(item.MetaData?.FileExtension || item.FileExtension).replace(/^\./, '')
+  let body = null
+  if (data) {
+    if (extension && /^[\w-]+$/.test(extension)) body = locate(data, `content.${extension}`)
+    body ||= locate(data, 'content.rtf') || locate(data, 'content.txt')
+    if (!body) {
+      const candidate = readdirSync(data).find(
+        (name) => /^content\./i.test(name) && !/\.(comments|styles|links)$/i.test(name)
       )
+      if (candidate) body = locate(data, candidate)
     }
   }
-
-  // Fallback: if no block-level tags found, try splitting on double-newline or <br> pairs
-  // This handles the @iarna/rtf-to-html output which sometimes uses bare text with <br> or <font>/<span>
-  if (content.length === 0) {
-    const stripped = stripTags(body).trim()
-    if (stripped) {
-      // Split on double newlines or paragraph-like breaks
-      const paragraphs = stripped.split(/\n\s*\n|\r\n\s*\r\n/)
-      for (const para of paragraphs) {
-        const lines = para.trim()
-        if (lines) {
-          // Each paragraph may contain single newlines — join them as text
-          const text = lines.replace(/\n/g, ' ').replace(/\s+/g, ' ').trim()
-          if (text)
-            content.push({
-              type: 'paragraph',
-              content: [
-                {
-                  type: 'text',
-                  text
-                }
-              ]
-            })
-          else
-            content.push({
-              type: 'paragraph'
-            })
-        }
-      }
-    }
-
-    // If STILL nothing, try line-by-line as ultimate fallback
-    if (content.length === 0) {
-      const lines = stripped ? stripped.split(/\n/) : []
-      if (lines.length > 0) {
-        for (const line of lines) {
-          const t = line.trim()
-          content.push(
-            t
-              ? {
-                  type: 'paragraph',
-                  content: [
-                    {
-                      type: 'text',
-                      text: t
-                    }
-                  ]
-                }
-              : {
-                  type: 'paragraph'
-                }
-          )
-        }
-      } else {
-        content.push({
-          type: 'paragraph'
-        })
+  if (!body && legacy) {
+    for (const identifier of [...new Set([id, uuid].filter(Boolean))]) {
+      for (const ext of [...new Set([extension, 'rtf', 'txt'].filter(Boolean))]) {
+        if (!/^[\w-]+$/.test(ext)) continue
+        body ||= locate(legacy, `${identifier}.${ext}`)
       }
     }
   }
-  return {
-    type: 'doc',
-    content
-  }
+  const synopsis =
+    (data && locate(data, 'synopsis.txt')) || (legacy && id && locate(legacy, `${id}_synopsis.txt`))
+  const notes =
+    (data && (locate(data, 'notes.rtf') || locate(data, 'notes.txt'))) ||
+    (legacy && id && (locate(legacy, `${id}_notes.rtf`) || locate(legacy, `${id}_notes.txt`)))
+  return { uuid, id, data, body, synopsis, notes }
 }
-function parseInlineContent(html) {
-  if (!html) return []
-  const runs = []
-  let processed = html.replace(/<br\s*\/?>/gi, '\n')
-  const segments = extractTextSegments(processed)
-  for (const seg of segments) {
-    if (!seg.text) continue
-    const node = {
-      type: 'text',
-      text: seg.text
-    }
-    if (seg.marks.length > 0)
-      node.marks = seg.marks.map((m) => ({
-        type: m
-      }))
-    runs.push(node)
-  }
-  return runs
-}
-function extractTextSegments(html) {
-  const segments = []
-  const markStack = []
-  const tokenRegex = /(<\/?(?:b|strong|i|em|u|a|span|sub|sup|s|strike|del)[^>]*>)|([^<]+)/gi
-  let token
-  while ((token = tokenRegex.exec(html)) !== null) {
-    if (token[1]) {
-      const tag = token[1]
-      const isClosing = tag.startsWith('</')
-      const tagName = (tag.match(/<\/?(\w+)/i) || [])[1]?.toLowerCase()
-      const mark = tagToMark(tagName)
-      if (mark) {
-        if (!isClosing) markStack.push(mark)
-        else {
-          const idx = markStack.lastIndexOf(mark)
-          if (idx >= 0) markStack.splice(idx, 1)
-        }
-      }
-    } else if (token[2]) {
-      const text = decodeHtmlEntities(token[2])
-      if (text)
-        segments.push({
-          text,
-          marks: [...markStack]
-        })
-    }
-  }
-  return segments
-}
-function tagToMark(tagName) {
-  const map = {
-    b: 'bold',
-    strong: 'bold',
-    i: 'italic',
-    em: 'italic',
-    u: 'underline',
-    s: 'strike',
-    strike: 'strike',
-    del: 'strike',
-    sub: 'subscript',
-    sup: 'superscript'
-  }
-  return map[tagName] || null
-}
-function parseListItems(html) {
-  const items = []
-  const liRegex = /<li[^>]*>([\s\S]*?)<\/li>/gi
-  let match
-  while ((match = liRegex.exec(html)) !== null) {
-    const runs = parseInlineContent(match[1])
-    items.push({
-      type: 'listItem',
-      content: [
-        {
-          type: 'paragraph',
-          content: runs.length
-            ? runs
-            : [
-                {
-                  type: 'text',
-                  text: ' '
-                }
-              ]
-        }
-      ]
-    })
-  }
-  return items
-}
-function stripTags(html) {
-  return decodeHtmlEntities(html.replace(/<[^>]+>/g, ''))
-}
-function decodeHtmlEntities(text) {
-  return text
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#039;/g, "'")
-    .replace(/&apos;/g, "'")
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(parseInt(n, 10)))
-}
-function extractPlainText(doc) {
-  if (!doc) return ''
-  function walk(node) {
-    if (node.text) return node.text
-    if (node.content && Array.isArray(node.content))
-      return node.content.map(walk).join(node.type === 'paragraph' ? '\n' : '')
-    return ''
-  }
-  return walk(doc).trim()
-}
-
-// ─── Scrivener Content Locators ────────────────────────────
-
-function findDocumentContent(scrivPath, uuid) {
-  if (!uuid) return null
-  // Scrivener 3: Files/Data/<UUID>/content.rtf
-  const s3rtf = join(scrivPath, 'Files', 'Data', uuid, 'content.rtf')
-  if (existsSync(s3rtf)) return s3rtf
-  const s3txt = join(scrivPath, 'Files', 'Data', uuid, 'content.txt')
-  if (existsSync(s3txt)) return s3txt
-  // Scrivener 2: Files/Docs/<number>.rtf
-  const s2dir = join(scrivPath, 'Files', 'Docs')
-  if (existsSync(s2dir)) {
-    const f = join(s2dir, `${uuid}.rtf`)
-    if (existsSync(f)) return f
-  }
-  return null
-}
-function findSynopsis(scrivPath, uuid) {
-  if (!uuid) return null
-  // Scrivener 3: Files/Data/<UUID>/synopsis.txt
-  const synPath = join(scrivPath, 'Files', 'Data', uuid, 'synopsis.txt')
-  if (existsSync(synPath)) return readFileSync(synPath, 'utf-8').trim()
-  return null
-}
-function findNotes(scrivPath, uuid) {
-  if (!uuid) return null
-  // Scrivener 3: Files/Data/<UUID>/notes.rtf
-  const notesPath = join(scrivPath, 'Files', 'Data', uuid, 'notes.rtf')
-  if (existsSync(notesPath)) return notesPath
-  return null
-}
-function findSnapshots(scrivPath, uuid) {
-  if (!uuid) return []
-  // Scrivener 3: Files/Data/<UUID>/Snapshots/
-  const snapDir = join(scrivPath, 'Files', 'Data', uuid, 'Snapshots')
-  if (!existsSync(snapDir)) return []
-  try {
-    return readdirSync(snapDir)
-      .filter((f) => f.endsWith('.rtf'))
-      .map((f) => ({
-        path: join(snapDir, f),
-        name: f.replace('.rtf', '')
-      }))
-  } catch {
-    return []
-  }
-}
-
-// ─── Binder Tree Helpers ───────────────────────────────────
-
-function getChildren(item) {
-  let children = item.Children
-  if (!children) return []
-  if (Array.isArray(children)) {
-    const result = []
-    for (const child of children) {
-      if (child.BinderItem) {
-        const bi = child.BinderItem
-        if (Array.isArray(bi)) result.push(...bi)
-        else result.push(bi)
-      } else if (child['@_Type'] || child.Title || child['@_UUID']) {
-        result.push(child)
-      }
-    }
-    return result
-  }
-  if (children.BinderItem) {
-    const bi = children.BinderItem
-    return Array.isArray(bi) ? bi : [bi]
-  }
-  return []
-}
-function countBinderItems(items) {
-  let count = 0
-  for (const item of items) {
-    count++
-    count += countBinderItems(getChildren(item))
-  }
-  return count
-}
-
-/**
- * Guess the semantic category of a folder from its name
- * Returns a Zen Writer icon id
- */
-function guessIconFromName(name) {
-  const lower = name.toLowerCase()
-  if (/character|cast|people|person/i.test(lower)) return 'users'
-  if (/location|place|setting|world/i.test(lower)) return 'map'
-  if (/idea|brainstorm|concept/i.test(lower)) return 'idea'
-  if (/resource|reference|research/i.test(lower)) return 'box'
-  if (/manuscript|draft|chapter/i.test(lower)) return 'book'
-  return 'folder'
-}
-
-// ─── Content Converter ─────────────────────────────────────
-
-async function convertContentFile(contentPath) {
-  const buffer = readFileSync(contentPath)
-  const fullText = buffer.toString('utf-8')
-  const header = fullText.substring(0, 10)
-  if (header.startsWith('{\\rtf')) {
-    try {
-      const html = await rtfBufferToHtml(buffer)
-      const result = htmlToTipTapJson(html)
-
-      // Validate the result actually has content
-      const hasContent =
-        result.content &&
-        result.content.some((node) => {
-          if (node.content && node.content.length > 0) {
-            return node.content.some((c) => c.text && c.text.trim())
-          }
-          return false
-        })
-      if (hasContent) return result
-
-      // HTML conversion produced empty result - fall back to raw RTF parsing
-      console.warn(
-        '[ScrivImport] HTML conversion empty, trying raw RTF extraction for:',
-        contentPath
+function snapshotDate(input) {
+  const text = value(input).trim()
+  // Scrivener's macOS filename: YYYY-MM-DD-HH-MM-SS-SSS, optionally a zone.
+  const match = text.match(/^(\d{4})-(\d\d)-(\d\d)-(\d\d)-(\d\d)-(\d\d)(?:-(\d{3,4}))?$/)
+  const parsed = match
+    ? Date.UTC(
+        +match[1],
+        +match[2] - 1,
+        +match[3],
+        +match[4],
+        +match[5],
+        +match[6],
+        +(match[7] || 0)
       )
-      const rawText = rawTextFromRtf(fullText)
-      if (rawText) return plainTextToTipTap(rawText)
-      return result
-    } catch (err) {
-      console.warn('[ScrivImport] RTF conversion failed, using raw text fallback:', err.message)
-      const rawText = rawTextFromRtf(fullText)
-      if (rawText) return plainTextToTipTap(rawText)
-      return {
-        type: 'doc',
-        content: [
-          {
-            type: 'paragraph'
-          }
-        ]
+    : Date.parse(text.replace(/ ([+-]\d{4})$/, '$1'))
+  return Number.isFinite(parsed) ? Math.max(0, parsed) : null
+}
+function snapshotsFor(root, source, warn) {
+  const directories = new Set()
+  for (const identifier of [...new Set([source.uuid, source.id].filter(Boolean))]) {
+    for (const name of [`${identifier}.snapshots`, identifier]) {
+      const directory = locate(root, 'Snapshots', name)
+      if (directory) directories.add(directory)
+    }
+  }
+  if (source.data) {
+    const directory = locate(source.data, 'Snapshots')
+    if (directory) directories.add(directory)
+  }
+  const result = []
+  for (const directory of directories) {
+    const paths = readdirSync(directory)
+      .filter((name) => /\.rtf$/i.test(name))
+      .sort()
+    let entries = []
+    const index = locate(directory, 'index.xml')
+    if (index) {
+      try {
+        entries = array(readXml(index).Snapshots?.Snapshot)
+      } catch (error) {
+        warn(error.message)
       }
     }
-  }
-  if (header.startsWith('<?xml') || header.startsWith('<html')) {
-    return htmlToTipTapJson(fullText)
-  }
-  return plainTextToTipTap(fullText)
-}
-function plainTextToTipTap(text) {
-  const trimmed = text.trim()
-  if (!trimmed)
-    return {
-      type: 'doc',
-      content: [
-        {
-          type: 'paragraph'
-        }
-      ]
+    for (let i = 0; i < paths.length; i++) {
+      const name = paths[i],
+        stem = name.replace(/\.rtf$/i, '')
+      const metadata =
+        entries.find((entry) =>
+          [
+            entry['@_ID'],
+            entry['@_UUID'],
+            entry['@_FileName'],
+            entry.FileName,
+            entry.Filename,
+            entry.ID
+          ].some((id) => [name, stem].includes(value(id)))
+        ) || entries[i]
+      const path = locate(directory, name)
+      result.push({
+        path,
+        title: value(metadata?.Title || metadata?.['@_Title']) || stem,
+        timestamp:
+          snapshotDate(metadata?.Date || metadata?.['@_Date']) ??
+          snapshotDate(stem) ??
+          Math.max(0, Math.floor(statSync(path).mtimeMs))
+      })
     }
-  return {
-    type: 'doc',
-    content: trimmed.split('\n').map((line) =>
-      line.trim()
-        ? {
-            type: 'paragraph',
-            content: [
-              {
-                type: 'text',
-                text: line
-              }
-            ]
-          }
-        : {
-            type: 'paragraph'
-          }
-    )
   }
+  return result.sort((a, b) => a.timestamp - b.timestamp || a.path.localeCompare(b.path))
 }
 
-// ─── Main Importer ─────────────────────────────────────────
-
-/**
- * Import a Scrivener .scriv project into a Zen Writer project.
- * Selectively imports: chapters, notes, snapshots, characters, places.
- * Skips: trash, templates, internal metadata.
- */
+/** Build in an isolated directory and publish only a complete, validated project. */
 export async function importScrivenerProject(scrivPath, destPath, onProgress = () => {}) {
   const stats = {
     folders: 0,
     files: 0,
     notes: 0,
     snapshots: 0,
-    errors: []
+    binderItems: 0,
+    attachments: 0,
+    errors: [],
+    warnings: []
+  }
+  let staging = null
+  const warn = (message) => {
+    if (!stats.warnings.includes(message)) stats.warnings.push(message)
+  }
+  const progress = (data) => {
+    try {
+      onProgress(data)
+    } catch {
+      /* A closed window cannot interrupt a disk import. */
+    }
   }
   try {
-    if (!existsSync(scrivPath)) throw new Error(`Scrivener project not found: ${scrivPath}`)
-    onProgress({
-      phase: 'parsing',
+    progress({ phase: 'parsing', current: 0, total: 0, currentFile: 'Reading project structure…' })
+    const { root: sourceRoot, scrivx } = sourceProject(scrivPath)
+    const project = readXml(scrivx).ScrivenerProject
+    if (!project?.Binder) throw new Error('Invalid .scrivx: missing ScrivenerProject or Binder')
+    const binderItems = array(project.Binder.BinderItem)
+    const destination = resolve(destPath)
+    let ancestor = dirname(destination)
+    while (!existsSync(ancestor)) ancestor = dirname(ancestor)
+    const realDestination = resolve(realpathSync(ancestor), relative(ancestor, destination))
+    if (contained(sourceRoot, realDestination) || contained(realDestination, sourceRoot))
+      throw new Error('The destination must be separate from the Scrivener project')
+    if (
+      existsSync(destination) &&
+      (!lstatSync(destination).isDirectory() || readdirSync(destination).length)
+    )
+      throw new Error(
+        'Choose a new or empty destination folder; existing files will not be overwritten'
+      )
+    mkdirSync(dirname(destination), { recursive: true })
+    staging = mkdtempSync(join(dirname(destination), '.scrivener-import-'))
+    const archive = join(staging, '.scrivener', 'source')
+    progress({
+      phase: 'preserving',
       current: 0,
       total: 0,
-      currentFile: 'Reading project structure...'
+      currentFile: 'Preserving original project files…'
     })
-
-    // ── 1. Parse .scrivx ──
-    const scrivxPath = findScrivxFile(scrivPath)
-    const parsed = parseScrivx(scrivxPath)
-    const project = parsed.ScrivenerProject
-    if (!project) throw new Error('Invalid .scrivx: missing ScrivenerProject root')
-    const binder = project.Binder
-    if (!binder) throw new Error('Invalid .scrivx: missing Binder element')
-    let binderItems = binder.BinderItem
-    if (!Array.isArray(binderItems)) binderItems = binderItems ? [binderItems] : []
-    const totalItems = countBinderItems(binderItems)
-
-    // ── 2. Project name ──
+    cpSync(sourceRoot, archive, {
+      recursive: true,
+      preserveTimestamps: true,
+      filter: (path) => {
+        if (lstatSync(path).isSymbolicLink())
+          throw new Error(
+            'Scrivener project contains a symbolic link; import a local copy with regular files'
+          )
+        return true
+      }
+    })
+    // Convert the archived copy so all output corresponds to preserved bytes.
+    const root = archive
+    const filesDir = join(staging, 'Documents'),
+      notesDir = join(staging, 'Notes')
+    mkdirSync(filesDir)
+    mkdirSync(notesDir)
     const projectName =
-      project['@_Title'] || basename(scrivPath).replace(/\.scriv$/i, '') || 'Imported Project'
-
-    // ── 3. Create Zen Writer project ──
-    const filesDir = join(destPath, 'Documents')
-    const notesDir = join(destPath, 'Notes')
-    mkdirSync(filesDir, {
-      recursive: true
-    })
-    mkdirSync(notesDir, {
-      recursive: true
-    })
+      value(project.ProjectSettings?.ProjectTitle || project['@_Title']) ||
+      basename(sourceRoot).replace(/\.scriv$/i, '') ||
+      'Imported Project'
+    const now = new Date().toISOString()
     const manifest = {
+      id: crypto.randomUUID(),
       name: projectName,
       version: '1.0',
-      projectPath: destPath,
-      created: new Date().toISOString(),
-      lastModified: new Date().toISOString(),
+      projectPath: destination,
+      created: now,
+      lastModified: now,
+      scrivener: {
+        identifier: value(project['@_Identifier']),
+        sourceArchive: '.scrivener/source',
+        reportPath: '.scrivener/import-report.json'
+      },
       tree: {
         root: {
           id: 'root',
@@ -756,326 +298,274 @@ export async function importScrivenerProject(scrivPath, destPath, onProgress = (
         }
       }
     }
-
-    // ── 4. Walk binder and selectively import ──
-    let processedCount = 0
-
-    /**
-     * Process a binder item and its children
-     * @param {Object} item     - The BinderItem from the scrivx
-     * @param {string} parentId - The Zen Writer parent ID
-     * @param {string} context  - 'draft' | 'research' | 'skip'
-     */
-    async function processBinderItem(item, parentId, context) {
-      const title = item.Title || item['@_Title'] || 'Untitled'
-      const uuid = item['@_UUID'] || item.UUID || ''
-      const type = item['@_Type'] || item.Type || ''
-      processedCount++
-      onProgress({
-        phase: 'importing',
-        current: processedCount,
-        total: totalItems,
-        currentFile: title
-      })
-
-      // ── SKIP these types entirely ──
-      if (type === 'TrashFolder' || type === 'TemplateFolder') return
-
-      // ── DETERMINE CONTEXT ──
-      let itemContext = context
-      if (type === 'DraftFolder') itemContext = 'draft'
-      else if (type === 'ResearchFolder') itemContext = 'research'
-      const children = getChildren(item)
-
-      // ── ROOT-LEVEL SPECIAL FOLDERS ──
-      if (type === 'DraftFolder' || type === 'ResearchFolder') {
-        // Create a top-level folder
-        const icon = type === 'DraftFolder' ? 'book' : 'box'
-        const folderName = type === 'DraftFolder' ? title || 'Manuscript' : title || 'Research'
-        const folderId = `folder-${generateId()}`
-        manifest.tree[folderId] = {
-          id: folderId,
-          type: 'folder',
-          name: folderName,
-          icon,
-          children: []
-        }
-        manifest.tree[parentId].children.push(folderId)
-        stats.folders++
-        for (const child of children) {
-          await processBinderItem(child, folderId, itemContext)
-        }
-        return
-      }
-
-      // ── FOLDER (sub-folder) ──
-      if (type === 'Folder') {
-        const icon = guessIconFromName(title)
-        const folderId = `folder-${generateId()}`
-        manifest.tree[folderId] = {
-          id: folderId,
-          type: 'folder',
-          name: title,
-          icon,
-          children: []
-        }
-        if (!manifest.tree[parentId].children) manifest.tree[parentId].children = []
-        manifest.tree[parentId].children.push(folderId)
-        stats.folders++
-
-        // Folder might have its own content too (Scrivener allows this)
-        const contentPath = findDocumentContent(scrivPath, uuid)
-        if (contentPath) {
-          await importAsFile(title, uuid, contentPath, folderId)
-        }
-        for (const child of children) {
-          await processBinderItem(child, folderId, itemContext)
-        }
-        return
-      }
-
-      // ── TEXT DOCUMENT ──
-      if (type === 'Text' || !type) {
-        const contentPath = findDocumentContent(scrivPath, uuid)
-        if (itemContext === 'draft') {
-          // Draft text → Zen Writer file (chapter/scene)
-          await importAsFile(title, uuid, contentPath, parentId)
-        } else if (itemContext === 'research') {
-          // Research text → Zen Writer note (Story Bible)
-          await importAsNote(title, uuid, contentPath, parentId)
-        } else {
-          // Unknown context → import as file by default
-          await importAsFile(title, uuid, contentPath, parentId)
-        }
-
-        // Process nested text documents (Scrivener allows sub-documents)
-        for (const child of children) {
-          await processBinderItem(child, parentId, itemContext)
-        }
-      }
+    const report = {
+      source: basename(sourceRoot),
+      importedAt: now,
+      sourceArchive: '.scrivener/source',
+      representation: {
+        documentContainers:
+          'A folder contains its own text document first, followed by its original children.',
+        inspectorNotes:
+          'Synopsis and notes are displayed as plain-text child notes; richContent and original source files retain their formatting.',
+        projectMetadata:
+          'Original labels, statuses, keywords, collections, comments, compile settings and other Scrivener-specific data are retained in the source archive. Item metadata is also attached to imported tree items.',
+        attachments:
+          'Images appear in documents. Other media retain a binder entry referencing the archived original.'
+      },
+      items: [],
+      stats
     }
-
-    /**
-     * Import a Scrivener document as a Zen Writer file (.docx + .json)
-     */
-    async function importAsFile(title, uuid, contentPath, parentId) {
-      try {
-        let tiptapJson = {
+    const pending = [...binderItems]
+    let total = 0
+    while (pending.length) {
+      const item = pending.pop()
+      total++
+      pending.push(...childrenOf(item))
+    }
+    let processed = 0
+    const sourcePath = (path) =>
+      path ? `.scrivener/source/${relative(root, path).split(sep).join('/')}` : null
+    const convert = async (path, title) => {
+      if (!path) return emptyDoc()
+      const buffer = readFileSync(path)
+      if (/^\s*(?:\u00ef\u00bb\u00bf)?\{\\rtf/.test(buffer.toString('latin1', 0, 32)))
+        return scrivenerRtfToJson(buffer, (message) => warn(`${title}: ${message}`))
+      const extension = extname(path).toLowerCase()
+      if (extension === '.rtf') throw new Error(`${title}: invalid RTF document`)
+      if (extension === '.docx') return normalizeManuscript(await docxToHtml(buffer))
+      if (['.txt', '.md', '.text', '.csv'].includes(extension)) {
+        const text =
+          buffer[0] === 0xff && buffer[1] === 0xfe
+            ? buffer.subarray(2).toString('utf16le')
+            : buffer.toString('utf8').replace(/^\uFEFF/, '')
+        return textDoc(text)
+      }
+      if (['.html', '.htm'].includes(extension)) return normalizeManuscript(buffer.toString('utf8'))
+      if (['.png', '.jpg', '.jpeg', '.gif', '.webp'].includes(extension)) {
+        const mime =
+          extension === '.jpg' || extension === '.jpeg'
+            ? 'image/jpeg'
+            : `image/${extension.slice(1)}`
+        stats.attachments++
+        return {
           type: 'doc',
           content: [
             {
-              type: 'paragraph'
+              type: 'image',
+              attrs: { src: `data:${mime};base64,${buffer.toString('base64')}`, alt: title }
             }
           ]
         }
-        if (contentPath) {
-          tiptapJson = await convertContentFile(contentPath)
-        }
-        const fileId = `file-${generateId()}`
-        const sanitized = sanitizeFileName(title)
-        const { fileName } = getUniqueFilePath(filesDir, sanitized, '.docx')
-        const jsonName = fileName.replace('.docx', '.json')
-
-        // Write JSON cache
-        writeFileSync(join(filesDir, jsonName), JSON.stringify(tiptapJson), 'utf-8')
-
-        // Generate DOCX
-        try {
-          const docxBuffer = await jsonToDocx(tiptapJson, destPath)
-          writeFileSync(join(filesDir, fileName), docxBuffer)
-        } catch (docxErr) {
-          console.warn(`[ScrivImport] DOCX generation failed for "${title}":`, docxErr.message)
-        }
-        const fileItem = {
-          id: fileId,
-          type: 'file',
-          name: title,
-          filePath: `Documents/${fileName}`,
-          icon: 'file',
-          children: []
-        }
-        manifest.tree[fileId] = fileItem
-        if (!manifest.tree[parentId].children) manifest.tree[parentId].children = []
-        manifest.tree[parentId].children.push(fileId)
-        stats.files++
-
-        // ── Import synopsis as a child note ──
-        const synopsis = findSynopsis(scrivPath, uuid)
-        if (synopsis) {
-          await createChildNote(fileId, `${title} — Synopsis`, synopsis)
-        }
-
-        // ── Import notes.rtf as a child note ──
-        const notesRtfPath = findNotes(scrivPath, uuid)
-        if (notesRtfPath) {
-          try {
-            const notesHtml = await rtfBufferToHtml(readFileSync(notesRtfPath))
-            const notesJson = htmlToTipTapJson(notesHtml)
-            const notesText = extractPlainText(notesJson)
-            if (notesText) {
-              await createChildNote(fileId, `${title} — Notes`, notesText)
-            }
-          } catch (e) {
-            console.warn(`[ScrivImport] Notes RTF failed for "${title}":`, e.message)
-          }
-        }
-
-        // ── Import snapshots ──
-        const snapshots = findSnapshots(scrivPath, uuid)
-        if (snapshots.length > 0) {
-          await importSnapshots(fileId, snapshots)
-        }
-      } catch (err) {
-        console.error(`[ScrivImport] Failed to import file "${title}":`, err.message)
-        stats.errors.push(`${title}: ${err.message}`)
       }
+      stats.attachments++
+      warn(
+        `${title}: ${extension || 'unknown'} attachment preserved in ${sourcePath(path)}; it cannot be edited as text`
+      )
+      return textDoc(`Original attachment: ${sourcePath(path)}`)
     }
-
-    /**
-     * Import a Scrivener document as a Zen Writer note
-     */
-    async function importAsNote(title, uuid, contentPath, parentId) {
-      try {
-        let text = ''
-        if (contentPath) {
-          const tiptapJson = await convertContentFile(contentPath)
-          text = extractPlainText(tiptapJson)
-        }
-        const noteId = `note-${generateId()}`
-        const sanitized = sanitizeFileName(title)
-        const { fileName } = getUniqueFilePath(notesDir, sanitized, '.json')
-        const noteData = {
-          id: noteId,
-          content: text,
+    const add = (parent, type, name, extra = {}) => {
+      const id = `${type}-${crypto.randomBytes(8).toString('hex')}`
+      manifest.tree[id] = {
+        id,
+        type,
+        name,
+        ...(['folder', 'file'].includes(type) ? { children: [] } : {}),
+        ...extra
+      }
+      manifest.tree[parent].children.push(id)
+      stats[{ file: 'files', folder: 'folders', note: 'notes' }[type]]++
+      return id
+    }
+    const writeDocument = async (parent, title, doc, metadata) => {
+      const id = add(parent, 'file', title, { icon: 'file', scrivener: metadata })
+      const name = `${id}.docx`
+      // Both files must exist before the manifest can reference this document.
+      const docx = await jsonToDocx(doc, staging)
+      writeFileSync(join(filesDir, name), docx)
+      writeFileSync(join(filesDir, `${id}.json`), JSON.stringify(doc))
+      manifest.tree[id].filePath = `Documents/${name}`
+      return id
+    }
+    const note = (parent, title, doc, kind) => {
+      if (kind === 'notes' && JSON.stringify(doc).includes('"marks"'))
+        warn(
+          `${title}: inspector notes display as plain text; rich formatting is retained in richContent and the source archive`
+        )
+      const id = add(parent, 'note', title, {
+        icon: 'sticky-note',
+        priority: 'low',
+        scrivener: { kind }
+      })
+      const path = `Notes/${id}.json`
+      writeFileSync(
+        join(staging, path),
+        JSON.stringify({
+          id,
+          content: plainText(doc),
+          richContent: doc,
           priority: 'low',
-          created: new Date().toISOString(),
-          lastModified: new Date().toISOString()
-        }
-        writeFileSync(join(notesDir, fileName), JSON.stringify(noteData, null, 2), 'utf-8')
-        const noteItem = {
-          id: noteId,
-          type: 'note',
-          name: title,
-          filePath: `Notes/${fileName}`,
-          icon: 'sticky-note',
-          priority: 'low'
-        }
-        manifest.tree[noteId] = noteItem
-        if (!manifest.tree[parentId].children) manifest.tree[parentId].children = []
-        manifest.tree[parentId].children.push(noteId)
-        stats.notes++
-      } catch (err) {
-        console.error(`[ScrivImport] Failed to import note "${title}":`, err.message)
-        stats.errors.push(`${title}: ${err.message}`)
-      }
-    }
-
-    /**
-     * Create a child note (Story Bible) for a file
-     */
-    async function createChildNote(parentFileId, title, text) {
-      try {
-        const noteId = `note-${generateId()}`
-        const sanitized = sanitizeFileName(title)
-        const { fileName } = getUniqueFilePath(notesDir, sanitized, '.json')
-        const noteData = {
-          id: noteId,
-          content: text,
-          priority: 'low',
-          created: new Date().toISOString(),
-          lastModified: new Date().toISOString()
-        }
-        writeFileSync(join(notesDir, fileName), JSON.stringify(noteData, null, 2), 'utf-8')
-        const noteItem = {
-          id: noteId,
-          type: 'note',
-          name: title,
-          filePath: `Notes/${fileName}`,
-          icon: 'sticky-note',
-          priority: 'low'
-        }
-        manifest.tree[noteId] = noteItem
-        if (!manifest.tree[parentFileId].children) manifest.tree[parentFileId].children = []
-        manifest.tree[parentFileId].children.push(noteId)
-        stats.notes++
-      } catch (err) {
-        console.warn(`[ScrivImport] Failed to create child note "${title}":`, err.message)
-      }
-    }
-
-    /**
-     * Import Scrivener snapshots into Zen Writer's .snapshots system
-     */
-    async function importSnapshots(fileId, snapshots) {
-      try {
-        const snapshotDir = join(destPath, '.snapshots', fileId)
-        mkdirSync(snapshotDir, {
-          recursive: true
+          created: now,
+          lastModified: now
         })
+      )
+      manifest.tree[id].filePath = path
+    }
+    async function importItem(item, parent) {
+      const title = value(item.Title ?? item['@_Title']) || 'Untitled'
+      progress({ phase: 'importing', current: ++processed, total, currentFile: title })
+      const type = value(item['@_Type'] || item.Type) || 'Text'
+      const source = payload(root, item),
+        children = childrenOf(item)
+      const metadata = { ...item }
+      delete metadata.Children
+      const provenance = {
+        uuid: source.uuid,
+        legacyId: source.id,
+        type,
+        metadata,
+        originalContent: sourcePath(source.body)
+      }
+      const entry = {
+        title,
+        uuid: source.uuid,
+        legacyId: source.id,
+        type,
+        parentId: parent,
+        contentId: null,
+        itemId: null,
+        originalContent: sourcePath(source.body)
+      }
+      report.items.push(entry)
+      const isFolder = /Folder$/i.test(type) || children.length > 0
+      const container = isFolder
+        ? add(parent, 'folder', title, {
+            icon: type === 'DraftFolder' ? 'book' : type === 'ResearchFolder' ? 'box' : 'folder',
+            scrivener: provenance
+          })
+        : parent
+      entry.itemId = isFolder ? container : null
+      if (children.length && !/Folder$/i.test(type))
+        warn(
+          `${title}: nested document represented by a folder with its own text first, followed by its children`
+        )
+      const snapshots = snapshotsFor(root, source, (message) => warn(`${title}: ${message}`))
+      const hasMetadata = !!(
+        source.synopsis ||
+        source.notes ||
+        item.MetaData?.Synopsis ||
+        item.MetaData?.Notes ||
+        item.Synopsis ||
+        item.Notes
+      )
+      // Empty leaf documents are real binder items too. Containers get a text
+      // document only when they have a body or inspector/history content.
+      const needDocument = !isFolder || source.body || !/Folder$/i.test(type) || snapshots.length
+      let fileId = null
+      if (needDocument) {
+        fileId = await writeDocument(
+          container,
+          title,
+          await convert(source.body, title),
+          provenance
+        )
+        entry.contentId = fileId
+        entry.itemId ||= fileId
+      }
+      if (!source.body && !/Folder$/i.test(type)) {
+        if (type !== 'Text') throw new Error(`${title}: missing ${type} attachment payload`)
+        warn(`${title}: no saved body found; imported as an empty document`)
+      }
+      const inspectorParent = fileId || container
+      if (hasMetadata) {
+        const synopsis = source.synopsis
+          ? readFileSync(source.synopsis, 'utf8')
+          : value(item.MetaData?.Synopsis || item.Synopsis)
+        if (synopsis) note(inspectorParent, `${title} — Synopsis`, textDoc(synopsis), 'synopsis')
+        const inlineNotes = value(item.MetaData?.Notes || item.Notes)
+        if (source.notes || inlineNotes) {
+          const notesDoc = source.notes
+            ? await convert(source.notes, `${title} — Notes`)
+            : inlineNotes.startsWith('{\\rtf')
+              ? scrivenerRtfToJson(Buffer.from(inlineNotes), (message) =>
+                  warn(`${title} — Notes: ${message}`)
+                )
+              : textDoc(inlineNotes)
+          note(inspectorParent, `${title} — Notes`, notesDoc, 'notes')
+        }
+      }
+      if (fileId && snapshots.length) {
+        const directory = join(staging, '.snapshots', fileId)
+        mkdirSync(directory, { recursive: true })
         const index = []
-        for (let i = 0; i < snapshots.length; i++) {
-          const snap = snapshots[i]
-          try {
-            const tiptapJson = await convertContentFile(snap.path)
-            const jsonStr = JSON.stringify(tiptapJson)
-            const compressed = gzipSync(Buffer.from(jsonStr, 'utf-8'))
-            const timestamp = Date.now() - (snapshots.length - i) * 60000 // Space them out
-            const versionId = i + 1
-            const snapshotId = `snap-${versionId}-${timestamp}`
-            writeFileSync(join(snapshotDir, `${snapshotId}.json.gz`), compressed)
-            index.push({
-              snapshotId,
-              versionId,
-              timestamp,
-              label: snap.name || `Snapshot ${versionId}`,
-              isManual: true,
-              charCount: jsonStr.length
-            })
-            stats.snapshots++
-          } catch (e) {
-            console.warn(`[ScrivImport] Snapshot import failed:`, e.message)
-          }
+        for (const snapshot of snapshots) {
+          const versionId = index.length + 1,
+            timestamp = snapshot.timestamp
+          const id = `snap-${versionId}-${timestamp}`
+          const compressed = gzipSync(
+            Buffer.from(
+              JSON.stringify(await convert(snapshot.path, `${title} — ${snapshot.title}`))
+            )
+          )
+          writeFileSync(join(directory, `${id}.json.gz`), compressed)
+          index.push({
+            id,
+            versionId,
+            timestamp,
+            label: snapshot.title,
+            type: 'manual',
+            size: compressed.length,
+            compressed: true,
+            scrivenerSource: sourcePath(snapshot.path)
+          })
+          stats.snapshots++
         }
-        if (index.length > 0) {
-          writeFileSync(join(snapshotDir, 'index.json'), JSON.stringify(index, null, 2))
-        }
-      } catch (err) {
-        console.warn(`[ScrivImport] Snapshots import failed for ${fileId}:`, err.message)
+        writeFileSync(join(directory, 'index.json'), JSON.stringify(index, null, 2))
+      }
+      stats.binderItems++
+      for (const child of children) await importItem(child, container)
+    }
+    for (const item of binderItems) await importItem(item, 'root')
+    validateProjectTree(manifest.tree)
+    if (stats.binderItems !== total) throw new Error('Import did not account for every binder item')
+    progress({
+      phase: 'saving',
+      current: total,
+      total,
+      currentFile: 'Saving project and import report…'
+    })
+    writeFileSync(
+      join(staging, '.scrivener', 'import-report.json'),
+      JSON.stringify(report, null, 2)
+    )
+    writeFileSync(join(staging, 'manifest.json'), JSON.stringify(manifest, null, 2))
+    // Recheck just before publishing in case another process created files while
+    // conversion was running. Never replace a project or an occupied directory.
+    if (existsSync(destination)) {
+      if (!lstatSync(destination).isDirectory() || readdirSync(destination).length)
+        throw new Error('Destination is no longer empty; imported files were not published')
+      // rename replaces an empty directory atomically on POSIX. Windows requires
+      // removing the empty directory first (rmdir cannot remove occupied folders).
+      if (process.platform === 'win32') {
+        const { rmdirSync } = await import('fs')
+        rmdirSync(destination)
       }
     }
-
-    // ── Process all top-level binder items ──
-    for (const item of binderItems) {
-      await processBinderItem(item, 'root', 'unknown')
-    }
-
-    // ── 5. Save manifest ──
-    onProgress({
-      phase: 'saving',
-      current: totalItems,
-      total: totalItems,
-      currentFile: 'Saving project...'
-    })
-    manifest.lastModified = new Date().toISOString()
-    writeFileSync(join(destPath, 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf-8')
-    console.log(
-      `[ScrivImport] Complete: ${stats.files} files, ${stats.folders} folders, ${stats.notes} notes, ${stats.snapshots} snapshots`
-    )
+    renameSync(staging, destination)
+    staging = null
+    progress({ phase: 'done', current: total, total, currentFile: 'Import complete' })
     return {
       success: true,
-      path: destPath,
+      path: destination,
       manifest,
-      stats
+      stats,
+      reportPath: join(destination, '.scrivener', 'import-report.json')
     }
   } catch (error) {
-    console.error('[ScrivImport] Import failed:', error)
-    return {
-      success: false,
-      error: error.message,
-      stats
-    }
+    stats.errors.push(error.message)
+    return { success: false, error: error.message, stats }
+  } finally {
+    if (staging) rmSync(staging, { recursive: true, force: true })
   }
 }
-export default {
-  importScrivenerProject
-}
+
+export default { importScrivenerProject }

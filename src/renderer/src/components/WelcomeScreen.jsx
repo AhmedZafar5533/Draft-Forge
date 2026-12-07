@@ -235,7 +235,7 @@ const WelcomeScreen = () => {
     removeFromRecentProjects,
     clearError
   } = useProjectStore()
-  const { theme, openImportModal } = useStore()
+  const { theme, openImportModal, addNotification } = useStore()
   const [newProjectName, setNewProjectName] = useState('')
   const [showNewProjectInput, setShowNewProjectInput] = useState(false)
   const [isClosingModal, setIsClosingModal] = useState(false)
@@ -243,6 +243,7 @@ const WelcomeScreen = () => {
   const [isClosingImportOptions, setIsClosingImportOptions] = useState(false)
   const [scrivImporting, setScrivImporting] = useState(false)
   const [scrivProgress, setScrivProgress] = useState(null)
+  const [scrivError, setScrivError] = useState(null)
   const progressHandlerRef = useRef(null)
   const inputRef = useRef(null)
   useEffect(() => {
@@ -288,6 +289,7 @@ const WelcomeScreen = () => {
     if (scrivImporting) return
     setScrivImporting(true)
     setScrivProgress(null)
+    setScrivError(null)
     const handler = window.api.import.onScrivenerProgress((data) => {
       setScrivProgress(data)
     })
@@ -295,12 +297,24 @@ const WelcomeScreen = () => {
     try {
       const result = await window.api.import.scrivener()
       if (result.success) {
-        loadRecentProjects()
+        const opened = await openProject(result.path)
+        if (!opened.success) {
+          setScrivError(
+            `Project imported to ${result.path}, but could not be opened: ${opened.error}`
+          )
+        } else if (result.stats?.warnings?.length) {
+          addNotification(
+            'warning',
+            `Imported with ${result.stats.warnings.length} compatibility notes. Original files and details are saved in the project's .scrivener folder.`
+          )
+        } else {
+          addNotification('success', 'Scrivener project imported successfully.')
+        }
       } else if (result.error) {
-        console.error('Scrivener import error:', result.error)
+        setScrivError(result.error)
       }
     } catch (err) {
-      console.error('Scrivener import failed:', err)
+      setScrivError(err.message)
     } finally {
       if (progressHandlerRef.current) {
         window.api.import.offScrivenerProgress(progressHandlerRef.current)
@@ -397,8 +411,9 @@ const WelcomeScreen = () => {
         </div>
 
         {/* ── Error ── */}
-        {error && (
+        {(scrivError || error) && (
           <div
+            role="alert"
             className="
               mb-5 px-4 py-3 rounded-lg
               flex items-center justify-between gap-3
@@ -410,9 +425,12 @@ const WelcomeScreen = () => {
               animate-slide-up
             "
           >
-            <span>{error}</span>
+            <span>{scrivError || error}</span>
             <button
-              onClick={clearError}
+              onClick={() => {
+                setScrivError(null)
+                clearError()
+              }}
               className="
                 p-1 rounded-md flex-shrink-0
                 text-red-400 hover:text-red-600

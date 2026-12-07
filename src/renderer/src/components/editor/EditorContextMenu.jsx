@@ -124,18 +124,7 @@ const EditorContextMenu = ({ editor, position, onClose, spellCheckData, grammarC
             <button
               key={index}
               onClick={() => {
-                const { from, to } = editor.state.selection
-                editor
-                  .chain()
-                  .focus()
-                  .insertContentAt(
-                    {
-                      from,
-                      to
-                    },
-                    suggestion
-                  )
-                  .run()
+                spellCheckData.onApply?.(suggestion)
                 handleClose()
               }}
               className="w-full text-left px-3 py-1.5 text-sm font-medium text-gray-900 dark:text-gray-100 hover:bg-blue-50 dark:hover:bg-blue-900/30 hover:text-blue-600 dark:hover:text-blue-400"

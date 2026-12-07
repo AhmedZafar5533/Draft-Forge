@@ -1,592 +1,812 @@
-<!DOCTYPE html>
+<!doctype html>
 
 <html lang="en">
-<head>
-<meta charset="utf-8"/>
-<meta content="width=device-width, initial-scale=1" name="viewport"/>
-<meta content="#171c1a" name="theme-color"/>
-<meta content="Zen Writer brings your manuscript, story bible, and Muse story companion together in one calm desktop workspace. Write locally. Keep your story connected." name="description"/>
-<title>Zen Writer — Your next chapter starts here.</title>
-<link href="assets/mark.svg" rel="icon" type="image/svg+xml"/>
-<link href="styles.css" rel="stylesheet"/>
-<script type="module" src="script.js"></script>
-</head>
-<body>
-<a class="skip-link" href="#main">Skip to content</a>
-<header class="site-header">
-  <a aria-label="Zen Writer home" class="brand" href="index.html">
-    <img alt="" height="30" src="assets/mark.svg" width="30"/>zen writer
-  </a>
-  <nav aria-label="Main navigation" id="site-nav">
-    <a class="nav-link-active" href="index.html">Home</a>
-    <a href="pricing.html">Pricing</a>
-    <a href="support.html">Support</a>
-    <a href="privacy.html">Privacy</a>
-    <a href="terms.html">Terms</a>
-  </nav>
-  <div class="header-actions">
-    <a class="button button-small" href="#get-app">Download free <span aria-hidden="true">↗</span></a>
-    <button type="button" class="nav-toggle" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="site-nav">
-      <span class="nav-toggle-icon"></span>
-    </button>
-  </div>
-</header>
-<main id="main">
-<section class="hero" id="top"><div class="hero-top"><div class="hero-copy"><h1>Big ideas.<br/>Beautifully<br/><span>put into words.</span></h1></div><div class="hero-side"><div aria-hidden="true" class="chapter-emblem"><svg viewbox="0 0 80 80"><path d="M18 19h21c9 0 15 4 15 11v34c-2-8-9-11-17-11H18zM62 19H41c-9 0-15 4-15 11v34c2-8 9-11 17-11h19z"></path></svg><span>WRITE YOUR OWN WAY</span></div><p class="hero-description">A focused space for your manuscript.<br/>A memory for your world.<br/>More room for the writer in you.</p><div class="hero-actions"><a class="button" href="#workspace">Find your writing flow <span aria-hidden="true">↗</span></a><a class="text-link" href="#story">Meet your story companion <span aria-hidden="true">↓</span></a></div><p class="hero-note">Your words. Your world. Your creative direction.</p></div></div>
+  <head>
+    <meta charset="utf-8" />
+    <meta content="width=device-width, initial-scale=1" name="viewport" />
+    <meta content="#171c1a" name="theme-color" />
+    <meta
+      content="Zen Writer brings your manuscript, story bible, and Muse story companion together in one calm desktop workspace. Write locally. Keep your story connected."
+      name="description"
+    />
+    <title>Zen Writer — Your next chapter starts here.</title>
+    <link href="assets/mark.svg" rel="icon" type="image/svg+xml" />
+    <link href="styles.css" rel="stylesheet" />
+    <script type="module" src="script.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-header">
+      <a aria-label="Zen Writer home" class="brand" href="index.html">
+        <img alt="" height="30" src="assets/mark.svg" width="30" />zen writer
+      </a>
+      <nav aria-label="Main navigation" id="site-nav">
+        <a class="nav-link-active" href="index.html">Home</a>
+        <a href="pricing.html">Pricing</a>
+        <a href="support.html">Support</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="terms.html">Terms</a>
+      </nav>
+      <div class="header-actions">
+        <a class="button button-small" href="#get-app"
+          >Download free <span aria-hidden="true">↗</span></a
+        >
+        <button
+          type="button"
+          class="nav-toggle"
+          aria-label="Toggle navigation menu"
+          aria-expanded="false"
+          aria-controls="site-nav"
+        >
+          <span class="nav-toggle-icon"></span>
+        </button>
+      </div>
+    </header>
+    <main id="main">
+      <section class="hero" id="top">
+        <div class="hero-top">
+          <div class="hero-copy">
+            <h1>Big ideas.<br />Beautifully<br /><span>put into words.</span></h1>
+          </div>
+          <div class="hero-side">
+            <div aria-hidden="true" class="chapter-emblem">
+              <svg viewbox="0 0 80 80">
+                <path
+                  d="M18 19h21c9 0 15 4 15 11v34c-2-8-9-11-17-11H18zM62 19H41c-9 0-15 4-15 11v34c2-8 9-11 17-11h19z"
+                ></path></svg
+              ><span>WRITE YOUR OWN WAY</span>
+            </div>
+            <p class="hero-description">
+              A focused space for your manuscript.<br />A memory for your world.<br />More room for
+              the writer in you.
+            </p>
+            <div class="hero-actions">
+              <a class="button" href="#workspace"
+                >Find your writing flow <span aria-hidden="true">↗</span></a
+              ><a class="text-link" href="#story"
+                >Meet your story companion <span aria-hidden="true">↓</span></a
+              >
+            </div>
+            <p class="hero-note">Your words. Your world. Your creative direction.</p>
+          </div>
+        </div>
 
-
-
-
-
-<div class="workspace-stage" id="workspace">
-<div class="preview-controls">
-<span class="preview-caption">YOUR STORY, ALL IN ONE PLACE</span>
-<div aria-label="Workspace preview" class="preview-tabs" role="tablist">
-<button aria-controls="panel-write" aria-selected="true" data-view="write" id="tab-write" role="tab">
-                Write</button><button aria-controls="panel-story" aria-selected="false" data-view="story" id="tab-story" role="tab" tabindex="-1">
-                Story bible</button><button aria-controls="panel-check" aria-selected="false" data-view="check" id="tab-check" role="tab" tabindex="-1">
+        <div class="workspace-stage" id="workspace">
+          <div class="preview-controls">
+            <span class="preview-caption">YOUR STORY, ALL IN ONE PLACE</span>
+            <div aria-label="Workspace preview" class="preview-tabs" role="tablist">
+              <button
+                aria-controls="panel-write"
+                aria-selected="true"
+                data-view="write"
+                id="tab-write"
+                role="tab"
+              >
+                Write</button
+              ><button
+                aria-controls="panel-story"
+                aria-selected="false"
+                data-view="story"
+                id="tab-story"
+                role="tab"
+                tabindex="-1"
+              >
+                Story bible</button
+              ><button
+                aria-controls="panel-check"
+                aria-selected="false"
+                data-view="check"
+                id="tab-check"
+                role="tab"
+                tabindex="-1"
+              >
                 Continuity
               </button>
-</div>
-<button aria-label="Switch preview to dark theme" class="theme-toggle" title="Switch preview theme"><span aria-hidden="true">◐</span> <span class="theme-label">Dark preview</span></button></div>
-<div class="app-window" data-theme="paper">
-<div class="window-bar">
-<div aria-hidden="true" class="window-dots"><i></i><i></i><i></i></div>
-<span>The Cartographer’s Daughter</span><span class="window-save">Saved locally <span aria-hidden="true">✓</span></span>
-</div>
-<div class="app-body">
-<aside class="binder">
-<div class="binder-heading">YOUR MANUSCRIPT <span aria-hidden="true">+</span></div>
-<div class="book-name">
-<span aria-hidden="true">▤</span> The Cartographer’s Daughter
+            </div>
+            <button
+              aria-label="Switch preview to dark theme"
+              class="theme-toggle"
+              title="Switch preview theme"
+            >
+              <span aria-hidden="true">◐</span> <span class="theme-label">Dark preview</span>
+            </button>
+          </div>
+          <div class="app-window" data-theme="paper">
+            <div class="window-bar">
+              <div aria-hidden="true" class="window-dots"><i></i><i></i><i></i></div>
+              <span>The Cartographer’s Daughter</span
+              ><span class="window-save">Saved locally <span aria-hidden="true">✓</span></span>
+            </div>
+            <div class="app-body">
+              <aside class="binder">
+                <div class="binder-heading">YOUR MANUSCRIPT <span aria-hidden="true">+</span></div>
+                <div class="book-name">
+                  <span aria-hidden="true">▤</span> The Cartographer’s Daughter
                 </div>
-<div class="binder-section">⌄   Manuscript</div>
-<div class="chapter"><span>01</span> The last map</div>
-<div class="chapter selected"><span>02</span> A familiar stranger</div>
-<div class="chapter"><span>03</span> Beyond the harbor</div>
-<div class="chapter"><span>04</span> The northern road</div>
-<div class="chapter"><span>05</span> What the tide kept</div>
-<div class="binder-divider"></div>
-<div class="binder-extra">◇   Story bible</div>
-<div class="binder-extra">◷   Snapshots</div>
-<div class="binder-extra">▧   Research &amp; notes</div>
-<div class="binder-bottom">
-<span class="status-dot"></span> One chapter at a time.
+                <div class="binder-section">⌄   Manuscript</div>
+                <div class="chapter"><span>01</span> The last map</div>
+                <div class="chapter selected"><span>02</span> A familiar stranger</div>
+                <div class="chapter"><span>03</span> Beyond the harbor</div>
+                <div class="chapter"><span>04</span> The northern road</div>
+                <div class="chapter"><span>05</span> What the tide kept</div>
+                <div class="binder-divider"></div>
+                <div class="binder-extra">◇   Story bible</div>
+                <div class="binder-extra">◷   Snapshots</div>
+                <div class="binder-extra">▧   Research &amp; notes</div>
+                <div class="binder-bottom">
+                  <span class="status-dot"></span> One chapter at a time.
                 </div>
-</aside>
-<div class="editor-area">
-<section aria-labelledby="tab-write" class="demo-panel" id="panel-write" role="tabpanel" tabindex="0">
-<div class="editor-toolbar">
-<span>Manuscript   /   Chapter 02</span>
-<div>
-<span aria-hidden="true">B   <em>I</em>   ≡</span>
-</div>
-</div>
-<article class="manuscript">
-<div class="chapter-kicker">CHAPTER TWO</div>
-<h2>A familiar stranger</h2>
-<p>
+              </aside>
+              <div class="editor-area">
+                <section
+                  aria-labelledby="tab-write"
+                  class="demo-panel"
+                  id="panel-write"
+                  role="tabpanel"
+                  tabindex="0"
+                >
+                  <div class="editor-toolbar">
+                    <span>Manuscript   /   Chapter 02</span>
+                    <div>
+                      <span aria-hidden="true">B   <em>I</em>   ≡</span>
+                    </div>
+                  </div>
+                  <article class="manuscript">
+                    <div class="chapter-kicker">CHAPTER TWO</div>
+                    <h2>A familiar stranger</h2>
+                    <p>
                       By the time Elara reached the harbor, the boats were already leaving. She
                       counted seven sails against the pale morning sky, each one carrying someone
                       who had decided not to stay.
                     </p>
-<p>
+                    <p>
                       Her father’s map lay folded in her coat pocket. Three days ago, it had shown a
                       coastline she knew by heart. This morning, there was an island where the open
                       sea should have been.
                     </p>
-<p>“You’re late,” said a voice behind her.</p>
-<p>
+                    <p>“You’re late,” said a voice behind her.</p>
+                    <p>
                       She turned. The stranger wore her father’s compass on a chain around his neck.
                     </p>
-<p>
-                      “And you,” she said, “have something that belongs to me.”<span aria-hidden="true" class="writing-caret"></span>
-</p>
-</article>
-<div class="editor-status">
-<span>Chapter 02</span><span>124 words   ·   A story taking shape</span>
-</div>
-</section>
-<section aria-labelledby="tab-story" class="demo-panel alternate-panel" hidden="" id="panel-story" role="tabpanel" tabindex="0">
-<div class="editor-toolbar">
-<span>Your world   /   Story bible</span><span>Approved canon</span>
-</div>
-<article class="bible-preview">
-<div class="chapter-kicker">THE PEOPLE BEHIND THE PAGES</div>
-<h2>Elara Venn</h2>
-<div class="character-tags">
-<span>Protagonist</span><span>Cartographer</span>
-</div>
-<dl>
-<div>
-<dt>What she wants</dt>
-<dd>Find her father and understand the island on his last map.</dd>
-</div>
-<div>
-<dt>What she carries</dt>
-<dd>A changing map. A letter she hasn’t opened.</dd>
-</div>
-<div>
-<dt>What she believes</dt>
-<dd>Every place can be understood, if you look closely enough.</dd>
-</div>
-</dl>
-<div class="canon-note">
-<span aria-hidden="true">◇</span> Your approved facts give the story a
+                    <p>
+                      “And you,” she said, “have something that belongs to me.”<span
+                        aria-hidden="true"
+                        class="writing-caret"
+                      ></span>
+                    </p>
+                  </article>
+                  <div class="editor-status">
+                    <span>Chapter 02</span><span>124 words   ·   A story taking shape</span>
+                  </div>
+                </section>
+                <section
+                  aria-labelledby="tab-story"
+                  class="demo-panel alternate-panel"
+                  hidden=""
+                  id="panel-story"
+                  role="tabpanel"
+                  tabindex="0"
+                >
+                  <div class="editor-toolbar">
+                    <span>Your world   /   Story bible</span><span>Approved canon</span>
+                  </div>
+                  <article class="bible-preview">
+                    <div class="chapter-kicker">THE PEOPLE BEHIND THE PAGES</div>
+                    <h2>Elara Venn</h2>
+                    <div class="character-tags">
+                      <span>Protagonist</span><span>Cartographer</span>
+                    </div>
+                    <dl>
+                      <div>
+                        <dt>What she wants</dt>
+                        <dd>Find her father and understand the island on his last map.</dd>
+                      </div>
+                      <div>
+                        <dt>What she carries</dt>
+                        <dd>A changing map. A letter she hasn’t opened.</dd>
+                      </div>
+                      <div>
+                        <dt>What she believes</dt>
+                        <dd>Every place can be understood, if you look closely enough.</dd>
+                      </div>
+                    </dl>
+                    <div class="canon-note">
+                      <span aria-hidden="true">◇</span> Your approved facts give the story a
                       foundation.
                     </div>
-</article>
-</section>
-<section aria-labelledby="tab-check" class="demo-panel alternate-panel" hidden="" id="panel-check" role="tabpanel" tabindex="0">
-<div class="editor-toolbar">
-<span>Story intelligence   /   Continuity</span><span>For your review</span>
-</div>
-<article class="check-preview">
-<div class="chapter-kicker">KEEP THE SMALL DETAILS CONNECTED</div>
-<h2>A second pair of eyes.</h2>
-<p class="check-intro">
+                  </article>
+                </section>
+                <section
+                  aria-labelledby="tab-check"
+                  class="demo-panel alternate-panel"
+                  hidden=""
+                  id="panel-check"
+                  role="tabpanel"
+                  tabindex="0"
+                >
+                  <div class="editor-toolbar">
+                    <span>Story intelligence   /   Continuity</span><span>For your review</span>
+                  </div>
+                  <article class="check-preview">
+                    <div class="chapter-kicker">KEEP THE SMALL DETAILS CONNECTED</div>
+                    <h2>A second pair of eyes.</h2>
+                    <p class="check-intro">
                       Review possible inconsistencies against established story facts.
                     </p>
-<div class="review-card">
-<span class="review-tag">POSSIBLE CONTINUITY ISSUE</span>
-<h3>One compass. Two places.</h3>
-<p>
+                    <div class="review-card">
+                      <span class="review-tag">POSSIBLE CONTINUITY ISSUE</span>
+                      <h3>One compass. Two places.</h3>
+                      <p>
                         In Chapter 1, Elara places her father’s compass in a locked drawer. In
                         Chapter 2, the stranger is wearing it.
                       </p>
-<div class="review-evidence">
-<span>Chapter 01 → Chapter 02</span><strong>Intentional mystery, or a detail to revisit?</strong>
-</div>
-</div>
-<p class="review-footnote">
+                      <div class="review-evidence">
+                        <span>Chapter 01 → Chapter 02</span
+                        ><strong>Intentional mystery, or a detail to revisit?</strong>
+                      </div>
+                    </div>
+                    <p class="review-footnote">
                       Illustrative example. Muse observations are suggestions for you to review.
                     </p>
-</article>
-</section>
-</div>
-<aside class="companion">
-<div class="companion-heading">
-<span aria-hidden="true">✳</span> Your story companion
+                  </article>
+                </section>
+              </div>
+              <aside class="companion">
+                <div class="companion-heading">
+                  <span aria-hidden="true">✳</span> Your story companion
                   <span aria-hidden="true" class="companion-menu">···</span>
-</div>
-<div class="context-badge">
-<span class="status-dot"></span> Story facts + chapter summaries
                 </div>
-<div class="companion-question">What’s driving Elara in this scene?</div>
-<div class="companion-answer">
-<span aria-hidden="true" class="ai-mark">✳</span>
-<p>She’s looking for answers, but the compass makes this personal.</p>
-<p>
+                <div class="context-badge">
+                  <span class="status-dot"></span> Story facts + chapter summaries
+                </div>
+                <div class="companion-question">What’s driving Elara in this scene?</div>
+                <div class="companion-answer">
+                  <span aria-hidden="true" class="ai-mark">✳</span>
+                  <p>She’s looking for answers, but the compass makes this personal.</p>
+                  <p>
                     The stranger connects her father’s disappearance to the changing map. Her
                     curiosity becomes a reason to act.
                   </p>
-<div class="source-pill">◇   Chapter 02 · Story bible</div>
-</div>
-<div class="companion-bottom">
-<span>Ask about your story…</span><span aria-hidden="true" class="send-mark">↑</span>
-</div>
-</aside>
-</div>
-</div>
-<div class="preview-bottom"><span><span class="status-dot"></span> An interactive look inside Zen Writer</span><span>01 — THE WORKSPACE</span></div>
-</div>
-</section>
-<div class="promise-strip section-shell"><span>Built around your words.</span><span>↳   Write without distractions</span><span>◇   Keep your world connected</span><span>↗   Stay in creative control</span></div>
-<section class="features section-shell" id="features">
-<div class="section-intro">
-<div>
-<h2>Less managing.<br/><em>More making.</em></h2>
-</div>
-<p>
+                  <div class="source-pill">◇   Chapter 02 · Story bible</div>
+                </div>
+                <div class="companion-bottom">
+                  <span>Ask about your story…</span
+                  ><span aria-hidden="true" class="send-mark">↑</span>
+                </div>
+              </aside>
+            </div>
+          </div>
+          <div class="preview-bottom">
+            <span><span class="status-dot"></span> An interactive look inside Zen Writer</span
+            ><span>01 — THE WORKSPACE</span>
+          </div>
+        </div>
+      </section>
+      <div class="promise-strip section-shell">
+        <span>Built around your words.</span><span>↳   Write without distractions</span
+        ><span>◇   Keep your world connected</span><span>↗   Stay in creative control</span>
+      </div>
+      <section class="features section-shell" id="features">
+        <div class="section-intro">
+          <div>
+            <h2>Less managing.<br /><em>More making.</em></h2>
+          </div>
+          <p>
             From a first line to a sprawling world, keep the pieces close and the writing at the
             center.
           </p>
-</div>
-<div class="feature-grid">
-<article class="feature-card">
-<span class="feature-number">01 / FOCUS</span>
-<div aria-hidden="true" class="feature-art focus-art">
-<div class="mini-page">
-<span>Chapter one</span><i></i><i></i><i></i><i></i><b>Keep going.</b>
-</div>
-<div class="focus-label">Just you and the next sentence.</div>
-</div>
-<h3>Find your flow.</h3>
-<p>
+        </div>
+        <div class="feature-grid">
+          <article class="feature-card">
+            <span class="feature-number">01 / FOCUS</span>
+            <div aria-hidden="true" class="feature-art focus-art">
+              <div class="mini-page">
+                <span>Chapter one</span><i></i><i></i><i></i><i></i><b>Keep going.</b>
+              </div>
+              <div class="focus-label">Just you and the next sentence.</div>
+            </div>
+            <h3>Find your flow.</h3>
+            <p>
               Organize chapters, keep notes nearby, and settle into an editor made for long
               stretches of writing.
             </p>
-</article>
-<article class="feature-card">
-<span class="feature-number">02 / CONTEXT</span>
-<div aria-hidden="true" class="feature-art context-art">
-<div class="connection-line"></div>
-<span class="context-node node-one">The manuscript</span><span class="context-node node-two">Story facts</span><span class="context-node node-three">Chapter summaries</span><span class="context-center">✳</span>
-</div>
-<h3>Keep the whole story close.</h3>
-<p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-number">02 / CONTEXT</span>
+            <div aria-hidden="true" class="feature-art context-art">
+              <div class="connection-line"></div>
+              <span class="context-node node-one">The manuscript</span
+              ><span class="context-node node-two">Story facts</span
+              ><span class="context-node node-three">Chapter summaries</span
+              ><span class="context-center">✳</span>
+            </div>
+            <h3>Keep the whole story close.</h3>
+            <p>
               Bring approved facts and narrative summaries into Muse conversations. Choose what
               context you share, and keep your creative decisions yours.
             </p>
-</article>
-<article class="feature-card">
-<span class="feature-number">03 / PEACE OF MIND</span>
-<div aria-hidden="true" class="feature-art snapshots-art">
-<div class="snapshot"><span>Yesterday’s draft</span><i></i><i></i></div>
-<div class="snapshot"><span>A new direction</span><i></i><i></i></div>
-<div class="snapshot">
-<span><b>✓</b> Your current draft</span><i></i><i></i>
-</div>
-</div>
-<h3>Follow a new possibility.</h3>
-<p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-number">03 / PEACE OF MIND</span>
+            <div aria-hidden="true" class="feature-art snapshots-art">
+              <div class="snapshot"><span>Yesterday’s draft</span><i></i><i></i></div>
+              <div class="snapshot"><span>A new direction</span><i></i><i></i></div>
+              <div class="snapshot">
+                <span><b>✓</b> Your current draft</span><i></i><i></i>
+              </div>
+            </div>
+            <h3>Follow a new possibility.</h3>
+            <p>
               Keep version snapshots, revisit earlier drafts, and create encrypted cloud backups
               when you’re ready.
             </p>
-</article>
-</div>
-</section>
-<section class="story-section" id="story">
-<div class="story-inner section-shell">
-<div class="story-copy">
-<h2>A big world.<br/><em>No loose ends.</em></h2>
-<p>
+          </article>
+        </div>
+      </section>
+      <section class="story-section" id="story">
+        <div class="story-inner section-shell">
+          <div class="story-copy">
+            <h2>A big world.<br /><em>No loose ends.</em></h2>
+            <p>
               Characters change. Threads cross. Small details become big revelations. Zen Writer
               helps keep the narrative within reach as the chapters add up.
             </p>
-<ul class="story-list">
-<li>
-<span>01</span>
-<div>
-<h3>Build a foundation.</h3>
-<p>
+            <ul class="story-list">
+              <li>
+                <span>01</span>
+                <div>
+                  <h3>Build a foundation.</h3>
+                  <p>
                     Keep characters, world rules, and story facts in your story bible. You decide
                     what becomes approved canon.
                   </p>
-</div>
-</li>
-<li>
-<span>02</span>
-<div>
-<h3>Keep the throughline.</h3>
-<p>
+                </div>
+              </li>
+              <li>
+                <span>02</span>
+                <div>
+                  <h3>Keep the throughline.</h3>
+                  <p>
                     Chapter summaries build into broader story arcs, with original summaries kept
                     for looking back.
                   </p>
-</div>
-</li>
-<li>
-<span>03</span>
-<div>
-<h3>Revisit with perspective.</h3>
-<p>
+                </div>
+              </li>
+              <li>
+                <span>03</span>
+                <div>
+                  <h3>Revisit with perspective.</h3>
+                  <p>
                     Check continuity, ask about motivations, or get critique. When chapters change,
                     outdated context is marked for rebuilding.
                   </p>
-</div>
-</li>
-</ul>
-</div>
-<div class="story-visual">
-<div class="story-map-caption">
-<span>THE BIG PICTURE</span><span aria-hidden="true">↗</span>
-</div>
-<div class="chapter-stack">
-<div>
-<span>01</span><strong>The last map</strong><small>A disappearance. A first clue.</small>
-</div>
-<div>
-<span>02</span><strong>A familiar stranger</strong><small>The mystery becomes personal.</small>
-</div>
-<div>
-<span>03</span><strong>Beyond the harbor</strong><small>A choice with no easy return.</small>
-</div>
-</div>
-<div aria-hidden="true" class="map-connector"><i></i><span>↓</span><i></i></div>
-<div class="arc-card">
-<div aria-hidden="true" class="arc-icon">✳</div>
-<span>STORY ARC</span>
-<h3>A map to somewhere new.</h3>
-<p>Elara’s search for her father becomes a journey beyond the world she knows.</p>
-<div class="arc-footer">
-<span>Chapters → summaries → arcs</span><span aria-hidden="true">◇</span>
-</div>
-</div>
-<span class="visual-note">An illustrative view of connected story context.</span>
-</div>
-</div>
-</section>
-<section class="details section-shell">
-<h2>Your process.<br/><em>On your terms.</em></h2>
-<div class="detail-grid">
-<article>
-<span aria-hidden="true">▤</span>
-<h3>Keep your manuscript local.</h3>
-<p>
+                </div>
+              </li>
+            </ul>
+          </div>
+          <div class="story-visual">
+            <div class="story-map-caption">
+              <span>THE BIG PICTURE</span><span aria-hidden="true">↗</span>
+            </div>
+            <div class="chapter-stack">
+              <div>
+                <span>01</span><strong>The last map</strong
+                ><small>A disappearance. A first clue.</small>
+              </div>
+              <div>
+                <span>02</span><strong>A familiar stranger</strong
+                ><small>The mystery becomes personal.</small>
+              </div>
+              <div>
+                <span>03</span><strong>Beyond the harbor</strong
+                ><small>A choice with no easy return.</small>
+              </div>
+            </div>
+            <div aria-hidden="true" class="map-connector"><i></i><span>↓</span><i></i></div>
+            <div class="arc-card">
+              <div aria-hidden="true" class="arc-icon">✳</div>
+              <span>STORY ARC</span>
+              <h3>A map to somewhere new.</h3>
+              <p>Elara’s search for her father becomes a journey beyond the world she knows.</p>
+              <div class="arc-footer">
+                <span>Chapters → summaries → arcs</span><span aria-hidden="true">◇</span>
+              </div>
+            </div>
+            <span class="visual-note">An illustrative view of connected story context.</span>
+          </div>
+        </div>
+      </section>
+      <section class="details section-shell">
+        <h2>Your process.<br /><em>On your terms.</em></h2>
+        <div class="detail-grid">
+          <article>
+            <span aria-hidden="true">▤</span>
+            <h3>Keep your manuscript local.</h3>
+            <p>
               Write and organize on your desktop. Your writing workspace doesn’t need an internet
               connection.
             </p>
-</article>
-<article>
-<span aria-hidden="true">◇</span>
-<h3>Take your work with you.</h3>
-<p>
+          </article>
+          <article>
+            <span aria-hidden="true">◇</span>
+            <h3>Take your work with you.</h3>
+            <p>
               Export to DOCX or PDF when it’s time to share a draft, gather feedback, or move to the
               next stage.
             </p>
-</article>
-<article>
-<span aria-hidden="true">◐</span>
-<h3>Find your own atmosphere.</h3>
-<p>
+          </article>
+          <article>
+            <span aria-hidden="true">◐</span>
+            <h3>Find your own atmosphere.</h3>
+            <p>
               Choose a theme that feels right for the session, from a light writing space to a
               quieter dark view.
             </p>
-</article>
-<article>
-<span aria-hidden="true">↗</span>
-<h3>Back up with intention.</h3>
-<p>
+          </article>
+          <article>
+            <span aria-hidden="true">↗</span>
+            <h3>Back up with intention.</h3>
+            <p>
               Encrypted cloud backups help protect your projects. A recovery key lets you restore on
               another device.
             </p>
-</article>
-</div>
-</section>
-
-<!-- Pricing Preview Section -->
-<section class="pricing-preview-section section-shell" id="pricing">
-  <div class="pricing-preview-header">
-    <h2>Simple plans.<br/><em>Priced for real writers.</em></h2>
-    <p class="pricing-preview-sub">
-      Start writing locally for free. Upgrade when you need Muse for multi-chapter continuity checks, deep canon memory, and whole-manuscript audits.
-    </p>
-  </div>
-
-  <div class="pricing-grid">
-    <!-- Plan 1: Local Writer (Free) -->
-    <article class="pricing-card">
-      <div class="card-header">
-        <span class="plan-badge">STARTER · FREE FOREVER</span>
-        <h3 class="plan-name">Local Writer</h3>
-        <p class="plan-tagline">Distraction-free desktop writing. 100% private, local-first, and yours forever.</p>
-      </div>
-      <div class="card-pricing">
-        <div class="price-row">
-          <span class="price-currency">$</span>
-          <span class="plan-amount">0</span>
-          <span class="price-frequency">/ forever</span>
+          </article>
         </div>
-        <div class="plan-billing-note">No credit card or account required</div>
-      </div>
-      <div class="card-action">
-        <a class="button button-outline" href="#get-app">Download Free <span aria-hidden="true">↓</span></a>
-        <div class="action-subtext">For macOS, Windows &amp; Linux</div>
-      </div>
-      <div class="card-features-block">
-        <div class="features-label">Key Highlights:</div>
-        <ul class="features-list">
-          <li class="feature-item">
-            <span class="feature-check"><svg viewBox="0 0 16 16" fill="none"><path d="M13.2 4.2L6.2 11.2L2.8 7.8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-            <div class="feature-detail">
-              <span class="feature-title">Distraction-Free Editor</span>
-              <span class="feature-desc">Focus mode, typography controls &amp; dark themes</span>
-            </div>
-          </li>
-          <li class="feature-item">
-            <span class="feature-check"><svg viewBox="0 0 16 16" fill="none"><path d="M13.2 4.2L6.2 11.2L2.8 7.8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-            <div class="feature-detail">
-              <span class="feature-title">100% Local-First Storage</span>
-              <span class="feature-desc">Draft and save entirely offline on your computer</span>
-            </div>
-          </li>
-          <li class="feature-item">
-            <span class="feature-check"><svg viewBox="0 0 16 16" fill="none"><path d="M13.2 4.2L6.2 11.2L2.8 7.8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-            <div class="feature-detail">
-              <span class="feature-title">Chapter Binder &amp; Story Bible</span>
-              <span class="feature-desc">Drag-and-drop scenes &amp; manual character notes</span>
-            </div>
-          </li>
-        </ul>
-      </div>
-    </article>
+      </section>
 
-    <!-- Plan 2: Novelist Pro (Featured) -->
-    <article class="pricing-card pricing-card-featured">
-      <span class="featured-pill">★ MOST POPULAR FOR AUTHORS</span>
-      <div class="card-header">
-        <span class="plan-badge">CONTINUITY &amp; CANON</span>
-        <h3 class="plan-name">Novelist Pro</h3>
-        <p class="plan-tagline">For authors building cohesive novels who want Muse to catch plot holes and preserve canon.</p>
-      </div>
-      <div class="card-pricing">
-        <div class="price-row">
-          <span class="price-currency">$</span>
-          <span class="plan-amount">12</span>
-          <span class="price-frequency">/ month</span>
+      <!-- Pricing Preview Section -->
+      <section class="pricing-preview-section section-shell" id="pricing">
+        <div class="pricing-preview-header">
+          <h2>Simple plans.<br /><em>Priced for real writers.</em></h2>
+          <p class="pricing-preview-sub">
+            Start writing locally for free. Upgrade when you need Muse for multi-chapter continuity
+            checks, deep canon memory, and whole-manuscript audits.
+          </p>
         </div>
-        <div class="plan-billing-note">Billed monthly ($12/mo) · 14-day free trial</div>
-      </div>
-      <div class="card-action">
-        <a class="button" href="pricing.html">Explore Novelist Pro <span aria-hidden="true">↗</span></a>
-        <div class="action-subtext">Includes 14-day free trial · No upfront fee</div>
-      </div>
-      <div class="card-features-block">
-        <div class="features-label">Key Highlights:</div>
-        <ul class="features-list">
-          <li class="feature-item">
-            <span class="feature-check"><svg viewBox="0 0 16 16" fill="none"><path d="M13.2 4.2L6.2 11.2L2.8 7.8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-            <div class="feature-detail">
-              <span class="feature-title">Full Access to Muse</span>
-              <span class="feature-desc">Scene dialogue feedback, tone &amp; pacing critique</span>
-            </div>
-          </li>
-          <li class="feature-item">
-            <span class="feature-check"><svg viewBox="0 0 16 16" fill="none"><path d="M13.2 4.2L6.2 11.2L2.8 7.8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-            <div class="feature-detail">
-              <span class="feature-title">Muse Continuity Engine</span>
-              <span class="feature-desc">Detects plot holes &amp; timeline discrepancies across chapters</span>
-            </div>
-          </li>
-          <li class="feature-item">
-            <span class="feature-check"><svg viewBox="0 0 16 16" fill="none"><path d="M13.2 4.2L6.2 11.2L2.8 7.8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-            <div class="feature-detail">
-              <span class="feature-title">Automated Canon Extraction</span>
-              <span class="feature-desc">Builds characters &amp; lore directly as you draft</span>
-            </div>
-          </li>
-        </ul>
-      </div>
-    </article>
 
-    <!-- Plan 3: Masterwork Studio -->
-    <article class="pricing-card">
-      <div class="card-header">
-        <span class="plan-badge">SERIES &amp; PUBLISHING</span>
-        <h3 class="plan-name">Masterwork Studio</h3>
-        <p class="plan-tagline">For prolific novelists and series authors requiring deep audits across whole manuscripts.</p>
-      </div>
-      <div class="card-pricing">
-        <div class="price-row">
-          <span class="price-currency">$</span>
-          <span class="plan-amount">29</span>
-          <span class="price-frequency">/ month</span>
+        <div class="pricing-grid">
+          <!-- Plan 1: Local Writer (Free) -->
+          <article class="pricing-card">
+            <div class="card-header">
+              <span class="plan-badge">STARTER · FREE FOREVER</span>
+              <h3 class="plan-name">Local Writer</h3>
+              <p class="plan-tagline">
+                Distraction-free desktop writing. 100% private, local-first, and yours forever.
+              </p>
+            </div>
+            <div class="card-pricing">
+              <div class="price-row">
+                <span class="price-currency">$</span>
+                <span class="plan-amount">0</span>
+                <span class="price-frequency">/ forever</span>
+              </div>
+              <div class="plan-billing-note">No credit card or account required</div>
+            </div>
+            <div class="card-action">
+              <a class="button button-outline" href="#get-app"
+                >Download Free <span aria-hidden="true">↓</span></a
+              >
+              <div class="action-subtext">For macOS, Windows &amp; Linux</div>
+            </div>
+            <div class="card-features-block">
+              <div class="features-label">Key Highlights:</div>
+              <ul class="features-list">
+                <li class="feature-item">
+                  <span class="feature-check"
+                    ><svg viewBox="0 0 16 16" fill="none">
+                      <path
+                        d="M13.2 4.2L6.2 11.2L2.8 7.8"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      /></svg
+                  ></span>
+                  <div class="feature-detail">
+                    <span class="feature-title">Distraction-Free Editor</span>
+                    <span class="feature-desc"
+                      >Focus mode, typography controls &amp; dark themes</span
+                    >
+                  </div>
+                </li>
+                <li class="feature-item">
+                  <span class="feature-check"
+                    ><svg viewBox="0 0 16 16" fill="none">
+                      <path
+                        d="M13.2 4.2L6.2 11.2L2.8 7.8"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      /></svg
+                  ></span>
+                  <div class="feature-detail">
+                    <span class="feature-title">100% Local-First Storage</span>
+                    <span class="feature-desc"
+                      >Draft and save entirely offline on your computer</span
+                    >
+                  </div>
+                </li>
+                <li class="feature-item">
+                  <span class="feature-check"
+                    ><svg viewBox="0 0 16 16" fill="none">
+                      <path
+                        d="M13.2 4.2L6.2 11.2L2.8 7.8"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      /></svg
+                  ></span>
+                  <div class="feature-detail">
+                    <span class="feature-title">Chapter Binder &amp; Story Bible</span>
+                    <span class="feature-desc"
+                      >Drag-and-drop scenes &amp; manual character notes</span
+                    >
+                  </div>
+                </li>
+              </ul>
+            </div>
+          </article>
+
+          <!-- Plan 2: Novelist Pro (Featured) -->
+          <article class="pricing-card pricing-card-featured">
+            <span class="featured-pill">★ MOST POPULAR FOR AUTHORS</span>
+            <div class="card-header">
+              <span class="plan-badge">CONTINUITY &amp; CANON</span>
+              <h3 class="plan-name">Novelist Pro</h3>
+              <p class="plan-tagline">
+                For authors building cohesive novels who want Muse to catch plot holes and preserve
+                canon.
+              </p>
+            </div>
+            <div class="card-pricing">
+              <div class="price-row">
+                <span class="price-currency">$</span>
+                <span class="plan-amount">12</span>
+                <span class="price-frequency">/ month</span>
+              </div>
+              <div class="plan-billing-note">Billed monthly ($12/mo) · 14-day free trial</div>
+            </div>
+            <div class="card-action">
+              <a class="button" href="pricing.html"
+                >Explore Novelist Pro <span aria-hidden="true">↗</span></a
+              >
+              <div class="action-subtext">Includes 14-day free trial · No upfront fee</div>
+            </div>
+            <div class="card-features-block">
+              <div class="features-label">Key Highlights:</div>
+              <ul class="features-list">
+                <li class="feature-item">
+                  <span class="feature-check"
+                    ><svg viewBox="0 0 16 16" fill="none">
+                      <path
+                        d="M13.2 4.2L6.2 11.2L2.8 7.8"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      /></svg
+                  ></span>
+                  <div class="feature-detail">
+                    <span class="feature-title">Full Access to Muse</span>
+                    <span class="feature-desc"
+                      >Scene dialogue feedback, tone &amp; pacing critique</span
+                    >
+                  </div>
+                </li>
+                <li class="feature-item">
+                  <span class="feature-check"
+                    ><svg viewBox="0 0 16 16" fill="none">
+                      <path
+                        d="M13.2 4.2L6.2 11.2L2.8 7.8"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      /></svg
+                  ></span>
+                  <div class="feature-detail">
+                    <span class="feature-title">Muse Continuity Engine</span>
+                    <span class="feature-desc"
+                      >Detects plot holes &amp; timeline discrepancies across chapters</span
+                    >
+                  </div>
+                </li>
+                <li class="feature-item">
+                  <span class="feature-check"
+                    ><svg viewBox="0 0 16 16" fill="none">
+                      <path
+                        d="M13.2 4.2L6.2 11.2L2.8 7.8"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      /></svg
+                  ></span>
+                  <div class="feature-detail">
+                    <span class="feature-title">Automated Canon Extraction</span>
+                    <span class="feature-desc"
+                      >Builds characters &amp; lore directly as you draft</span
+                    >
+                  </div>
+                </li>
+              </ul>
+            </div>
+          </article>
+
+          <!-- Plan 3: Masterwork Studio -->
+          <article class="pricing-card">
+            <div class="card-header">
+              <span class="plan-badge">SERIES &amp; PUBLISHING</span>
+              <h3 class="plan-name">Masterwork Studio</h3>
+              <p class="plan-tagline">
+                For prolific novelists and series authors requiring deep audits across whole
+                manuscripts.
+              </p>
+            </div>
+            <div class="card-pricing">
+              <div class="price-row">
+                <span class="price-currency">$</span>
+                <span class="plan-amount">29</span>
+                <span class="price-frequency">/ month</span>
+              </div>
+              <div class="plan-billing-note">Billed monthly ($29/mo) · Priority processing</div>
+            </div>
+            <div class="card-action">
+              <a class="button button-studio" href="pricing.html"
+                >Explore Masterwork Studio <span aria-hidden="true">↗</span></a
+              >
+              <div class="action-subtext">Priority queue &amp; 1-on-1 author support</div>
+            </div>
+            <div class="card-features-block">
+              <div class="features-label">Key Highlights:</div>
+              <ul class="features-list">
+                <li class="feature-item">
+                  <span class="feature-check"
+                    ><svg viewBox="0 0 16 16" fill="none">
+                      <path
+                        d="M13.2 4.2L6.2 11.2L2.8 7.8"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      /></svg
+                  ></span>
+                  <div class="feature-detail">
+                    <span class="feature-title">Whole-Manuscript Audits</span>
+                    <span class="feature-desc"
+                      >End-to-end Muse scans across 50–60+ chapter books</span
+                    >
+                  </div>
+                </li>
+                <li class="feature-item">
+                  <span class="feature-check"
+                    ><svg viewBox="0 0 16 16" fill="none">
+                      <path
+                        d="M13.2 4.2L6.2 11.2L2.8 7.8"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      /></svg
+                  ></span>
+                  <div class="feature-detail">
+                    <span class="feature-title">Priority Muse Processing</span>
+                    <span class="feature-desc"
+                      >Dedicated instant response during intensive drafts</span
+                    >
+                  </div>
+                </li>
+                <li class="feature-item">
+                  <span class="feature-check"
+                    ><svg viewBox="0 0 16 16" fill="none">
+                      <path
+                        d="M13.2 4.2L6.2 11.2L2.8 7.8"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      /></svg
+                  ></span>
+                  <div class="feature-detail">
+                    <span class="feature-title">Multi-Book Universe Canon</span>
+                    <span class="feature-desc"
+                      >Share Story Bibles &amp; lore across entire series</span
+                    >
+                  </div>
+                </li>
+              </ul>
+            </div>
+          </article>
         </div>
-        <div class="plan-billing-note">Billed monthly ($29/mo) · Priority processing</div>
-      </div>
-      <div class="card-action">
-        <a class="button button-studio" href="pricing.html">Explore Masterwork Studio <span aria-hidden="true">↗</span></a>
-        <div class="action-subtext">Priority queue &amp; 1-on-1 author support</div>
-      </div>
-      <div class="card-features-block">
-        <div class="features-label">Key Highlights:</div>
-        <ul class="features-list">
-          <li class="feature-item">
-            <span class="feature-check"><svg viewBox="0 0 16 16" fill="none"><path d="M13.2 4.2L6.2 11.2L2.8 7.8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-            <div class="feature-detail">
-              <span class="feature-title">Whole-Manuscript Audits</span>
-              <span class="feature-desc">End-to-end Muse scans across 50–60+ chapter books</span>
-            </div>
-          </li>
-          <li class="feature-item">
-            <span class="feature-check"><svg viewBox="0 0 16 16" fill="none"><path d="M13.2 4.2L6.2 11.2L2.8 7.8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-            <div class="feature-detail">
-              <span class="feature-title">Priority Muse Processing</span>
-              <span class="feature-desc">Dedicated instant response during intensive drafts</span>
-            </div>
-          </li>
-          <li class="feature-item">
-            <span class="feature-check"><svg viewBox="0 0 16 16" fill="none"><path d="M13.2 4.2L6.2 11.2L2.8 7.8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-            <div class="feature-detail">
-              <span class="feature-title">Multi-Book Universe Canon</span>
-              <span class="feature-desc">Share Story Bibles &amp; lore across entire series</span>
-            </div>
-          </li>
-        </ul>
-      </div>
-    </article>
-  </div>
 
-  <div class="pricing-preview-footer">
-    <div class="pricing-preview-guarantee">
-      <span class="status-dot"></span>
-      <strong>Zero Model Training:</strong> Zen Writer &amp; Muse do not train on your writing whatsoever.
-    </div>
-    <a class="button button-outline pricing-compare-btn" href="pricing.html">
-      View Full Comparison Table &amp; FAQs <span>→</span>
-    </a>
-  </div>
-</section>
+        <div class="pricing-preview-footer">
+          <div class="pricing-preview-guarantee">
+            <span class="status-dot"></span>
+            <strong>Zero Model Training:</strong> Zen Writer &amp; Muse do not train on your writing
+            whatsoever.
+          </div>
+          <a class="button button-outline pricing-compare-btn" href="pricing.html">
+            View Full Comparison Table &amp; FAQs <span>→</span>
+          </a>
+        </div>
+      </section>
 
-<section class="faq section-shell" id="questions">
-<div>
-<h2>Good questions.<br/><em>Clear answers.</em></h2>
-<p>Clear expectations. More room to write.</p>
-</div>
-<div class="faq-list">
-<details open="">
-<summary>
+      <section class="faq section-shell" id="questions">
+        <div>
+          <h2>Good questions.<br /><em>Clear answers.</em></h2>
+          <p>Clear expectations. More room to write.</p>
+        </div>
+        <div class="faq-list">
+          <details open="">
+            <summary>
               Is Zen Writer an AI that writes my book?<span aria-hidden="true">+</span>
-</summary>
-<p>
-              No. Zen Writer is your writing workspace, with Muse—a thoughtful story companion available for conversation,
-              critique, and continuity checks. You choose when to consult Muse, what story context to
-              include, and which suggestions to keep.
+            </summary>
+            <p>
+              No. Zen Writer is your writing workspace, with Muse—a thoughtful story companion
+              available for conversation, critique, and continuity checks. You choose when to
+              consult Muse, what story context to include, and which suggestions to keep.
             </p>
-</details>
-<details>
-<summary>Can I write offline?<span aria-hidden="true">+</span></summary>
-<p>
+          </details>
+          <details>
+            <summary>Can I write offline?<span aria-hidden="true">+</span></summary>
+            <p>
               Yes. Manuscripts, chapter organization, and the desktop editor work locally. Muse
-              consultations and cloud backups require an internet connection and a signed-in account.
+              consultations and cloud backups require an internet connection and a signed-in
+              account.
             </p>
-</details>
-<details>
-<summary>
+          </details>
+          <details>
+            <summary>
               What happens when I have lots of chapters?<span aria-hidden="true">+</span>
-</summary>
-<p>
+            </summary>
+            <p>
               Zen Writer keeps individual chapter summaries and consolidates older summaries into
               story arcs. Relevant older summaries can be brought back into a conversation, so every
               request doesn’t have to include the entire manuscript.
             </p>
-</details>
-<details>
-<summary>
-              Who decides what’s true in my story?<span aria-hidden="true">+</span>
-</summary>
-<p>
+          </details>
+          <details>
+            <summary>Who decides what’s true in my story?<span aria-hidden="true">+</span></summary>
+            <p>
               You do. Approved canon stays separate from Muse-extracted observations. Continuity
               findings need your review, and you can control story facts, narrative summaries, and
               draft attachment independently in each conversation.
             </p>
-</details>
-<details>
-<summary>
+          </details>
+          <details>
+            <summary>
               Which desktop platforms are available?<span aria-hidden="true">+</span>
-</summary>
-<p>
+            </summary>
+            <p>
               A local Linux build has been verified. The project includes Windows and macOS
               packaging configurations, but those installers still need platform testing and release
               preparation. Public downloads are not available on this page yet.
             </p>
-</details>
-</div>
-</section>
-<section class="get-app section-shell" id="get-app">
-<h2>Every story starts<br/>with <em>a little space.</em></h2>
-<p>
-          For the first draft, the fifth revision,<br/>and the story you can’t stop thinking about.
+          </details>
+        </div>
+      </section>
+      <section class="get-app section-shell" id="get-app">
+        <h2>Every story starts<br />with <em>a little space.</em></h2>
+        <p>
+          For the first draft, the fifth revision,<br />and the story you can’t stop thinking about.
         </p>
-<a class="button" href="#workspace">Explore Zen Writer <span aria-hidden="true">↑</span></a>
-<div class="availability"><span class="status-dot"></span> In development · Public downloads coming later</div>
-</section>
-</main>
-<footer class="site-footer section-shell">
-<a class="brand" href="#top"><img alt="" height="26" src="assets/mark.svg" width="26"/>zen writer</a><span>Make space for something great.</span>
-<div>
-<a href="index.html">Home</a><a href="pricing.html">Pricing</a><a href="support.html">Support</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><span>© <span id="year">2026</span> Zen Writer</span>
-</div>
-</footer>
-</body>
+        <a class="button" href="#workspace">Explore Zen Writer <span aria-hidden="true">↑</span></a>
+        <div class="availability">
+          <span class="status-dot"></span> In development · Public downloads coming later
+        </div>
+      </section>
+    </main>
+    <footer class="site-footer section-shell">
+      <a class="brand" href="#top"
+        ><img alt="" height="26" src="assets/mark.svg" width="26" />zen writer</a
+      ><span>Make space for something great.</span>
+      <div>
+        <a href="index.html">Home</a><a href="pricing.html">Pricing</a
+        ><a href="support.html">Support</a><a href="privacy.html">Privacy</a
+        ><a href="terms.html">Terms</a><span>© <span id="year">2026</span> Zen Writer</span>
+      </div>
+    </footer>
+  </body>
 </html>

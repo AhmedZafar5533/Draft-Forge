@@ -1,11 +1,12 @@
 import PropTypes from 'prop-types'
 import React from 'react'
 import { AlertTriangle, RotateCw, ChevronDown } from 'lucide-react'
+import { resetWorkspacePreferences, exportRecoveryCopies } from '../../utils/crashRecovery'
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
     super(props)
-    this.state = { hasError: false, error: null, showDetails: false }
+    this.state = { hasError: false, error: null, showDetails: false, recoveryError: '' }
   }
 
   static getDerivedStateFromError(error) {
@@ -27,12 +28,26 @@ class ErrorBoundary extends React.Component {
 
   handleClearCacheAndReload = () => {
     try {
-      localStorage.clear()
-      sessionStorage.clear()
+      resetWorkspacePreferences(localStorage)
     } catch {
       /* Optional operation; failure leaves the current state unchanged. */
     }
     window.location.reload()
+  }
+
+  handleExportRecovery = () => {
+    try {
+      const url = URL.createObjectURL(
+        new Blob([exportRecoveryCopies(localStorage)], { type: 'application/json' })
+      )
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'writing-recovery.json'
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (error) {
+      this.setState({ recoveryError: `Recovery export failed: ${error.message}` })
+    }
   }
 
   render() {
@@ -85,8 +100,8 @@ class ErrorBoundary extends React.Component {
               className="text-[12.5px] leading-relaxed mb-6"
               style={{ color: 'var(--color-notion-text-dim)' }}
             >
-              The app hit an unexpected error. Your writing was saved before we stopped — reloading
-              should bring you right back.
+              The app hit an unexpected error. We could not verify that every edit was saved.
+              Reloading preserves local recovery copies; you can also export them before continuing.
             </p>
 
             {/* ── Actions ── */}
@@ -123,8 +138,12 @@ class ErrorBoundary extends React.Component {
                 }
                 onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
               >
-                Reset cache and reload
+                Reset appearance and reload
               </button>
+              <button onClick={this.handleExportRecovery} className="py-2 text-xs underline">
+                Export recovery copies
+              </button>
+              {this.state.recoveryError && <p role="alert">{this.state.recoveryError}</p>}
             </div>
 
             {/* ── Technical details — matches disclosure pattern elsewhere ── */}

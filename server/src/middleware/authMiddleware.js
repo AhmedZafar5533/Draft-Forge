@@ -4,25 +4,61 @@ const { syncUserToMongo } = require('../services/mongoSyncService')
 const mirrorSyncs = new Map()
 const CLIENT_APP_SECRET = (process.env.CLIENT_APP_SECRET || '').trim()
 
+function parseCookies(cookieHeader) {
+  if (!cookieHeader || typeof cookieHeader !== 'string') return {}
+  const cookies = {}
+  cookieHeader.split(';').forEach((part) => {
+    const [rawKey, ...rest] = part.split('=')
+    if (!rawKey) return
+    const key = rawKey.trim()
+    const val = rest.join('=').trim()
+    try {
+      cookies[key] = decodeURIComponent(val)
+    } catch {
+      cookies[key] = val
+    }
+  })
+  return cookies
+}
+
 /**
- * Soft token verification: tries to decode the Supabase JWT but doesn't throw 401 if missing.
+ * Soft token verification: tries to decode the Supabase JWT from headers or cookies but doesn't throw 401 if missing.
  */
 async function authMiddleware(req, res, next) {
   try {
+    let token = null
+    let tokenSource = null
+
     const authHeader = req.headers.authorization
     if (authHeader && authHeader.startsWith('Bearer ')) {
-      const token = authHeader.split(' ')[1]
-      const user = await verifyToken(token)
-      req.user = user
+      token = authHeader.split(' ')[1]
+      tokenSource = 'header'
+    } else if (req.headers.cookie) {
+      const cookies = parseCookies(req.headers.cookie)
+      token = cookies.zen_access_token || cookies.access_token || null
+      if (token) tokenSource = 'cookie'
+    }
 
-      // Self-healing: Sync user to MongoDB in background
-      if (user && user.id && (mirrorSyncs.get(user.id) || 0) < Date.now()) {
-        if (mirrorSyncs.size >= 1000) mirrorSyncs.delete(mirrorSyncs.keys().next().value)
-        mirrorSyncs.set(user.id, Date.now() + 300000)
-        syncUserToMongo(user).catch((syncErr) => {
-          mirrorSyncs.set(user.id, Date.now() + 30000)
-          console.error('[AuthMiddleware] MongoDB user sync failed:', syncErr.message)
-        })
+    if (token) {
+      try {
+        const user = await verifyToken(token)
+        req.user = user
+
+        // Self-healing: Sync user to MongoDB in background
+        if (user && user.id && (mirrorSyncs.get(user.id) || 0) < Date.now()) {
+          if (mirrorSyncs.size >= 1000) mirrorSyncs.delete(mirrorSyncs.keys().next().value)
+          mirrorSyncs.set(user.id, Date.now() + 300000)
+          syncUserToMongo(user).catch((syncErr) => {
+            mirrorSyncs.set(user.id, Date.now() + 30000)
+            console.error('[AuthMiddleware] MongoDB user sync failed:', syncErr.message)
+          })
+        }
+      } catch (tokenErr) {
+        if (tokenSource === 'header') {
+          throw tokenErr
+        }
+        // If from cookie and expired/invalid, do not crash public page loads; leave req.user null
+        console.warn('[AuthMiddleware] Cookie token verification skipped:', tokenErr.message)
       }
     }
     next()
@@ -33,7 +69,8 @@ async function authMiddleware(req, res, next) {
         .status(503)
         .json({ error: 'Authentication service temporarily unreachable: ' + err.message })
     }
-    // If a token is provided but is invalid, we return 401 immediately
+    // If a header token is provided but is invalid, we return 401 immediately
+    res.setHeader('X-Auth-Rejected', 'before-execution')
     return res.status(401).json({ error: 'Unauthorized: ' + err.message })
   }
 }
@@ -60,6 +97,7 @@ function requireClientSecret(req, res, next) {
  */
 function requireAuth(req, res, next) {
   if (!req.user || !req.user.id) {
+    res.setHeader('X-Auth-Rejected', 'before-execution')
     return res.status(401).json({ error: 'Unauthorized: authentication required' })
   }
   next()

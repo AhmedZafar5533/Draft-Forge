@@ -1,204 +1,172 @@
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from 'prosemirror-state'
 import { DecorationSet, Decoration } from 'prosemirror-view'
-import { checkText } from '../extensions/GrammerChecker'
+import { checkText } from './GrammerChecker.js'
+import { grammarSidebarType, isGrammarIgnored } from '../utils/grammarIssues.js'
 
 export const grammarPluginKey = new PluginKey('grammarHighlight')
-
-// ── WeakMap cache ──────────────────────────────────────────────
-// Keyed by the exact ProseMirror Node object reference.
-//
-// ProseMirror is a persistent data structure: when a transaction
-// only modifies one paragraph, every other paragraph node keeps
-// the SAME JavaScript object identity. A WeakMap hit therefore
-// means "this node's content hasn't changed — reuse the issues
-// array we already computed", skipping checkText() entirely for
-// the untouched nodes.
-//
-// Declared outside the Plugin so the cache persists across all
-// state updates for the lifetime of the editor.
 const grammarCache = new WeakMap()
+
+// Keep one character per inline atom so issues after images and hard breaks
+// retain their actual ProseMirror positions. Code and links are not prose.
+export function grammarBlockText(node, protect = true) {
+  let text = ''
+  node.forEach((child) => {
+    if (child.isText) {
+      const protectedText =
+        protect && child.marks.some((mark) => ['code', 'link'].includes(mark.type.name))
+      text += protectedText ? '\uFFFC'.repeat(child.text.length) : child.text
+    } else {
+      text += child.type.name === 'hardBreak' ? '\n' : '\uFFFC'.repeat(child.nodeSize)
+    }
+  })
+  return text
+}
+
+export function buildGrammarDecorations(
+  doc,
+  ignoredIssues = [],
+  ignoredIssuesAll = [],
+  options = {}
+) {
+  const decos = []
+  const rawIssues = []
+  const once = new Set(ignoredIssues)
+  const all = new Set(ignoredIssuesAll)
+  doc.descendants((node, pos) => {
+    if (!node.isTextblock) return true
+    if (node.type.spec.code || node.type.name === 'codeBlock') return false
+    let cached = grammarCache.get(node)
+    if (!cached || cached.includeOptional !== !!options.includeOptional) {
+      const text = grammarBlockText(node)
+      cached = {
+        text,
+        actualText: grammarBlockText(node, false),
+        issues: checkText(text, options),
+        includeOptional: !!options.includeOptional
+      }
+      grammarCache.set(node, cached)
+    }
+    for (const issue of cached.issues) {
+      if (once.size || all.size) {
+        const text = cached.actualText.replace(/\uFFFC/g, '')
+        const from = cached.actualText.slice(0, issue.from).replace(/\uFFFC/g, '').length
+        if (isGrammarIgnored({ ...issue, from, to: from + issue.match.length }, text, once, all))
+          continue
+      }
+      const from = pos + 1 + issue.from
+      const to = pos + 1 + issue.to
+      if (from >= to || to > pos + 1 + node.content.size) continue
+      const type = grammarSidebarType(issue)
+      decos.push(
+        Decoration.inline(from, to, {
+          class: `grammar-squiggle-${type}`,
+          'data-grammar-msg': issue.message,
+          'data-grammar-rule': issue.ruleId,
+          'data-grammar-fixes': JSON.stringify(
+            typeof issue.suggestion === 'string' ? [issue.suggestion] : []
+          )
+        })
+      )
+      rawIssues.push({ ...issue, pmFrom: from, pmTo: to })
+    }
+    return false
+  })
+  return { decos: DecorationSet.create(doc, decos), rawIssues, checkedDoc: doc, pending: false }
+}
 
 export const GrammarHighlight = Extension.create({
   name: 'grammarHighlight',
-
   addProseMirrorPlugins() {
     return [
       new Plugin({
         key: grammarPluginKey,
         state: {
-          init(_, { doc }) {
-            const { decos, rawIssues } = buildDecorationSet(doc, [], [])
-            return {
-              decos,
-              rawIssues,
-              ignoredIssues: [],
-              ignoredIssuesAll: []
-            }
-          },
-          apply(tr, prevState) {
+          init: (_, { doc }) => ({
+            ...buildGrammarDecorations(doc),
+            ignoredIssues: [],
+            ignoredIssuesAll: [],
+            options: {}
+          }),
+          apply(tr, previous) {
             const meta = tr.getMeta(grammarPluginKey)
-            let { decos, rawIssues, ignoredIssues, ignoredIssuesAll } = prevState
-
-            let ignoredChanged = false
-            if (meta && meta.ignoredIssues !== undefined) {
-              ignoredIssues = meta.ignoredIssues
-              ignoredChanged = true
+            const options = meta?.options ?? previous.options
+            const ignoredIssues = meta?.ignoredIssues ?? previous.ignoredIssues
+            const ignoredIssuesAll = meta?.ignoredIssuesAll ?? previous.ignoredIssuesAll
+            if (meta?.type === 'refresh' && meta.checkedDoc === tr.doc) {
+              return { ...previous, ...meta, ignoredIssues, ignoredIssuesAll, options }
             }
-            if (meta && meta.ignoredIssuesAll !== undefined) {
-              ignoredIssuesAll = meta.ignoredIssuesAll
-              ignoredChanged = true
+            if (
+              meta?.options ||
+              meta?.forceRefresh ||
+              meta?.ignoredIssues !== undefined ||
+              meta?.ignoredIssuesAll !== undefined
+            ) {
+              return {
+                ...buildGrammarDecorations(tr.doc, ignoredIssues, ignoredIssuesAll, options),
+                ignoredIssues,
+                ignoredIssuesAll,
+                options
+              }
             }
-
-            if (meta && meta.type === 'refresh') {
-              decos = meta.decos
-              rawIssues = meta.rawIssues
-            } else if (meta && (meta.forceRefresh || ignoredChanged)) {
-              // Synchronous refresh for explicit user actions (like clicking Ignore)
-              const result = buildDecorationSet(tr.doc, ignoredIssues, ignoredIssuesAll)
-              decos = result.decos
-              rawIssues = result.rawIssues
-            } else if (tr.docChanged) {
-              // Map decorations immediately so they don't break/flicker during typing
-              decos = decos.map(tr.mapping, tr.doc)
+            if (tr.docChanged) {
+              // Keep unaffected underlines steady while removing every touched
+              // range. Pending cards cannot be applied against a changed document.
+              let decos = previous.decos.map(tr.mapping, tr.doc)
+              const touched = new Set()
+              tr.mapping.maps.forEach((stepMap, index) => {
+                const remaining = tr.mapping.slice(index + 1)
+                stepMap.forEach((_oldFrom, _oldTo, from, to) => {
+                  for (const decoration of decos.find(
+                    remaining.map(from, -1),
+                    remaining.map(to, 1)
+                  ))
+                    touched.add(decoration)
+                })
+              })
+              decos = decos.remove([...touched])
+              return {
+                ...previous,
+                decos,
+                rawIssues: [],
+                checkedDoc: null,
+                pending: true
+              }
             }
-
-            return { decos, rawIssues, ignoredIssues, ignoredIssuesAll }
+            return previous
           }
         },
         props: {
-          decorations(state) {
-            const pluginState = grammarPluginKey.getState(state)
-            return pluginState ? pluginState.decos : DecorationSet.empty
-          }
+          decorations: (state) => grammarPluginKey.getState(state)?.decos || DecorationSet.empty
         },
         view(editorView) {
-          let debounceTimer = null
-
-          const scheduleRefresh = () => {
-            if (debounceTimer) clearTimeout(debounceTimer)
-            debounceTimer = setTimeout(() => {
-              if (editorView.isDestroyed) return
-              const state = editorView.state
-              const pluginState = grammarPluginKey.getState(state)
-              if (!pluginState) return
-
-              const { ignoredIssues, ignoredIssuesAll } = pluginState
-              const result = buildDecorationSet(state.doc, ignoredIssues, ignoredIssuesAll)
-
-              // Dispatch transaction asynchronously to apply newly computed squiggles
-              editorView.dispatch(
-                state.tr.setMeta(grammarPluginKey, {
-                  type: 'refresh',
-                  decos: result.decos,
-                  rawIssues: result.rawIssues
-                })
-              )
-            }, 300) // 300ms typing pause debounce
-          }
-
-          return {
-            update(view, prevState) {
-              // Only schedule check if document has structurally changed
-              if (view.state.doc !== prevState.doc) {
-                scheduleRefresh()
-              }
-            },
-            destroy() {
-              if (debounceTimer) clearTimeout(debounceTimer)
+          let timer
+          const refresh = () => {
+            if (editorView.isDestroyed) return
+            if (editorView.composing) {
+              timer = setTimeout(refresh, 100)
+              return
             }
+            const state = editorView.state
+            const current = grammarPluginKey.getState(state)
+            const result = buildGrammarDecorations(
+              state.doc,
+              current.ignoredIssues,
+              current.ignoredIssuesAll,
+              current.options
+            )
+            editorView.dispatch(state.tr.setMeta(grammarPluginKey, { type: 'refresh', ...result }))
+          }
+          return {
+            update(view, previous) {
+              if (view.state.doc === previous.doc) return
+              clearTimeout(timer)
+              timer = setTimeout(refresh, 300)
+            },
+            destroy: () => clearTimeout(timer)
           }
         }
       })
     ]
   }
 })
-
-// ── Node-level cached decoration builder ──────────────────────
-// Iterates every node in the document once via doc.descendants().
-// For each text block:
-//   Cache HIT  → reuse the previously computed issues array (free)
-//   Cache MISS → call checkText() and store the result
-// Issue positions are mapped to absolute document positions:
-//   from = pos + 1 + issue.from
-//   to   = pos + 1 + issue.to
-// (pos + 1 skips the opening token of the textblock node itself)
-function buildDecorationSet(doc, ignoredIssues = [], ignoredIssuesAll = []) {
-  const decos = []
-  const rawIssues = []
-
-  doc.descendants((node, pos) => {
-    if (!node.isTextblock) return
-
-    // ── Cache check ──────────────────────────────────────
-    let issues
-    if (grammarCache.has(node)) {
-      // Cache hit: this node is structurally identical to the last
-      // time we saw it — reuse the issues without calling checkText.
-      issues = grammarCache.get(node)
-    } else {
-      // Cache miss: new or modified node — run the grammar engine.
-      issues = checkText(node.textContent)
-      grammarCache.set(node, issues)
-    }
-
-    // ── Map issues → absolute PM positions ───────────────
-    for (const issue of issues) {
-      if (ignoredIssues.length > 0 || ignoredIssuesAll.length > 0) {
-        const ruleId = issue.category || issue.type || null
-        const actual = issue.match || node.textContent.slice(issue.from, issue.to)
-
-        const hashAll = `${ruleId}|${actual}`
-        if (ignoredIssuesAll.includes(hashAll)) continue
-
-        // Ensure context also clips at newlines if they exist within a textblock (e.g. hardBreak)
-        // for absolute consistency with useGrammarCheck's newline clipping.
-        const contextBeforeFull = node.textContent.slice(Math.max(0, issue.from - 30), issue.from)
-        const lastNewline = contextBeforeFull.lastIndexOf('\n')
-        const contextBefore =
-          lastNewline !== -1 ? contextBeforeFull.slice(lastNewline + 1) : contextBeforeFull
-
-        const contextAfterFull = node.textContent.slice(
-          issue.to,
-          Math.min(node.textContent.length, issue.to + 30)
-        )
-        const firstNewline = contextAfterFull.indexOf('\n')
-        const contextAfter =
-          firstNewline !== -1 ? contextAfterFull.slice(0, firstNewline) : contextAfterFull
-
-        const hashOnce = `${ruleId}|${actual}|${contextBefore}|${contextAfter}`
-        if (ignoredIssues.includes(hashOnce)) continue
-      }
-
-      const from = pos + 1 + issue.from
-      const to = pos + 1 + issue.to
-
-      // Skip malformed ranges
-      if (from >= to || to > doc.content.size) continue
-
-      const isGrammar = issue.type === 'grammar'
-
-      decos.push(
-        Decoration.inline(from, to, {
-          class: isGrammar ? 'grammar-squiggle-grammar' : 'grammar-squiggle-style',
-          'data-grammar-msg': issue.message,
-          'data-grammar-rule': issue.category ?? null,
-          'data-grammar-fixes': JSON.stringify(issue.suggestion ? [issue.suggestion] : [])
-        })
-      )
-
-      // Collect raw issues with absolute text offsets for the sidebar.
-      // These offsets are plain-text positions relative to the node,
-      // mapped to the full-document plain-text offset later by useGrammarCheck.
-      rawIssues.push({
-        ...issue,
-        // Store the absolute PM positions so useGrammarCheck can
-        // compute plain-text offsets from the document separately.
-        pmFrom: from,
-        pmTo: to
-      })
-    }
-  })
-
-  return { decos: DecorationSet.create(doc, decos), rawIssues }
-}

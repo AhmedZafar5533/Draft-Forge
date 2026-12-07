@@ -1,4 +1,6 @@
 import PropTypes from 'prop-types'
+import { flushPendingSaves } from '../../utils/pendingSaves'
+import { backupSavedWorkspace } from '../../utils/cloudBackup'
 import { useState, useCallback, useRef, useEffect } from 'react'
 import {
   Bold,
@@ -556,15 +558,31 @@ const UnifiedToolbar = ({ editor }) => {
       openAuthModal()
     } else {
       setSyncStatus('syncing')
-      const result = await window.api.sync.now()
-      if (result.status === 'success') {
-        setSyncStatus('success')
-        addNotification('success', 'Synced to cloud backup')
-      } else {
-        setSyncStatus('error')
-        addNotification('error', `Sync failed: ${result.message}`)
+      try {
+        const result = await backupSavedWorkspace({
+          flush: flushPendingSaves,
+          sync: () => window.api.sync.now()
+        })
+        if (result.status === 'success') {
+          setSyncStatus(result.pending ? 'pending' : 'success')
+          addNotification(
+            'success',
+            result.pending
+              ? 'Backup saved. Newer changes are waiting for backup.'
+              : 'Synced to cloud backup'
+          )
+        } else {
+          throw new Error(result.message || 'Cloud backup did not finish')
+        }
+      } catch (error) {
+        useStore.getState().setBackupStatus({
+          ...useStore.getState().syncDetails,
+          status: 'error',
+          pending: true,
+          message: error.message
+        })
+        addNotification('error', `Backup failed: ${error.message}`)
       }
-      setTimeout(() => setSyncStatus('idle'), 3000)
     }
   }
   const handleLogout = async () => {

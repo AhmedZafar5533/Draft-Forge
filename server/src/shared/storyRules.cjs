@@ -4,7 +4,7 @@
 const { createHash } = require('node:crypto')
 const VERSION = 'story-rules-v2'
 const TEXT_VERSION = 'plain-text-v1'
-const EXTRACTION_VERSION = 'chapter-extraction-v3'
+const EXTRACTION_VERSION = 'chapter-extraction-v4'
 const MAX_CANDIDATES = 80
 const hash = (value) =>
   createHash('sha256')
@@ -683,7 +683,9 @@ function authorDecision(input, action) {
     if (typeof action.shadow === 'boolean') r.shadow = action.shadow
     r.coverage = {}
     record(r, {
-      action: 'settings', actor: 'author', before,
+      action: 'settings',
+      actor: 'author',
+      before,
       after: { enabled: r.enabled, automatic: r.automatic, shadow: !!r.shadow }
     })
   } else if (action.type === 'completeSetup') {

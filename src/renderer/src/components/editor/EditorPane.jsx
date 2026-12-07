@@ -1,4 +1,4 @@
-import { flushPendingSaves, persistDocument } from '../../utils/pendingSaves'
+import { flushPendingSaves, persistDocument, isDocumentLocked } from '../../utils/pendingSaves'
 import PropTypes from 'prop-types'
 import React, { useRef, Suspense, lazy, useCallback } from 'react'
 import { FileText } from 'lucide-react'
@@ -30,6 +30,15 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
   const titleTimeoutRef = useRef(null)
   const titleDraftRef = useRef('')
   const titleVersionRef = useRef(0)
+  const [draftLocked, setDraftLocked] = React.useState(false)
+  React.useEffect(() => {
+    setDraftLocked(isDocumentLocked(fileId))
+    const onLock = (event) => {
+      if (event.detail?.id === fileId) setDraftLocked(event.detail.locked)
+    }
+    window.addEventListener('writing:lock', onLock)
+    return () => window.removeEventListener('writing:lock', onLock)
+  }, [fileId])
 
   const contentTitle = useStore((state) => state.items[fileId]?.content?.title)
   const itemName = useStore((state) => state.items[fileId]?.name)
@@ -81,6 +90,7 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
   }, [saveTitle])
 
   const handleTitleChange = (e) => {
+    if (isDocumentLocked(fileId)) return
     const val = e.target.value
     e.target.style.height = 'auto'
     e.target.style.height = e.target.scrollHeight + 'px'
@@ -121,10 +131,27 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
         await flushPendingSaves()
         const currentTitle = useStore.getState().items[fileId]?.content?.title || title
         const restoredContent = { ...activeSnapshot.content, title: currentTitle }
-        const saved = await persistDocument(fileId, () =>
-          window.api.file.write(fileId, restoredContent, { isRestore: true, allowEmpty: true })
+        const projectId = useStore.getState().fileSystemProjectId
+        const saved = await persistDocument(
+          fileId,
+          () =>
+            window.api.file.write(fileId, restoredContent, {
+              isRestore: true,
+              allowEmpty: true,
+              projectId
+            }),
+          { retryOnFlush: false }
         )
         if (!saved.success) throw new Error(saved.error || 'Unable to save restored snapshot')
+        if (useStore.getState().fileSystemProjectId !== projectId)
+          throw new Error('The project changed after restoring the manuscript')
+        if (saved.wordCopy?.success === false)
+          useStore
+            .getState()
+            .addNotification(
+              'error',
+              `Manuscript restored, but the Word copy could not update: ${saved.wordCopy.error}`
+            )
         useStore.getState().setItemContentInMemory(fileId, restoredContent)
         closeSnapshotView()
         setShowSuccess(true)
@@ -211,6 +238,7 @@ const EditorPane = ({ fileId, isActive = true, onEditorReady }) => {
           <textarea
             ref={titleRef}
             value={title}
+            disabled={draftLocked}
             onChange={handleTitleChange}
             onBlur={handleTitleBlur}
             onKeyDown={handleTitleKeyDown}

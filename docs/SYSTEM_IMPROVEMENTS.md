@@ -1,5 +1,7 @@
 # System review and implementation record
 
+Historical implementation record. For the 11 October 2026 working-tree review and subsequent milestone results, see [the application review](APP_REVIEW_2026-10-11.md) and [milestone status](milestones/STATUS.md). Test counts and earlier audit results below describe their original runs.
+
 This review covers the desktop editor, local persistence, authentication, cloud backup and restore, and the AI chat, canon, continuity and critique pipelines. The changes preserve existing project data and the work already present in the checkout. No deployment, live account migration or publishing was performed.
 
 ## Fixes implemented

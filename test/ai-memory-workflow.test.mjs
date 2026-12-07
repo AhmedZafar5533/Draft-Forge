@@ -254,9 +254,22 @@ test('manuscript tools honor chapter boundaries, return source revisions and rej
   assert.ok(search.matches.length > 0)
   assert.ok(search.matches.every((m) => m.fileId === 'a'))
   assert.equal(search.matches[0].sourceRevision, chapterSourceHash('Mira keeps the brass key.'))
-  assert.deepEqual(search.coverage, { permittedChapters: 1, searchedChapters: 1, unavailableChapters: 0 })
-  const expanded = await execute({ name: 'read_manuscript_passage',
-    arguments: { fileId: search.matches[0].fileId, start: search.matches[0].start } })
+  assert.deepEqual(search.coverage, {
+    permittedChapters: 1,
+    searchedChapters: 1,
+    unavailableChapters: 0,
+    rawChaptersSearched: 1,
+    freshnessChaptersChecked: 0,
+    summariesSearched: 0,
+    arcsSearched: 0,
+    stateRecordsSearched: 0,
+    stateUnavailable: null,
+    rawSearchComplete: true
+  })
+  const expanded = await execute({
+    name: 'read_manuscript_passage',
+    arguments: { fileId: search.matches[0].fileId, start: search.matches[0].start }
+  })
   assert.equal(expanded.chapter, 1)
   assert.equal(expanded.sourceRevision, search.matches[0].sourceRevision)
   assert.ok(expanded.text.includes(search.matches[0].text))
@@ -270,18 +283,25 @@ test('manuscript tools honor chapter boundaries, return source revisions and rej
 })
 test('manuscript searches disclose unreadable chapters and disabled session access', async (t) => {
   const project = temporary(t)
-  const execute = scope => executeContextTool({ project, tree, sessions: {},
-    readFile: async file => file.id === 'a'
-      ? { success: true, content: 'Mira keeps the brass key.' }
-      : { success: false, error: 'Unreadable chapter' },
-    tool: { name: 'search_manuscript', arguments: { query: 'Mira' } }, scope })
+  const execute = (scope) =>
+    executeContextTool({
+      project,
+      tree,
+      sessions: {},
+      readFile: async (file) =>
+        file.id === 'a'
+          ? { success: true, content: 'Mira keeps the brass key.' }
+          : { success: false, error: 'Unreadable chapter' },
+      tool: { name: 'search_manuscript', arguments: { query: 'Mira' } },
+      scope
+    })
   const result = await execute({ useNarrativeSummaries: true })
   assert.equal(result.coverage.permittedChapters, 2)
   assert.equal(result.coverage.searchedChapters, 1)
   assert.equal(result.coverage.unavailableChapters, 1)
-  assert.ok(result.matches.every(match => match.fileId === 'a'))
+  assert.ok(result.matches.every((match) => match.fileId === 'a'))
   assert.match(result.note, /Unavailable chapters were not searched/)
-  assert.ok((await execute({ useNarrativeSummaries: false })).unavailable)
+  assert.ok((await execute({ useNarrativeSummaries: false, useStoryFacts: false })).unavailable)
 })
 test('outlining gets brief style; writing gets live examples; edited sources invalidate inferred style', async (t) => {
   const project = temporary(t)
@@ -738,25 +758,54 @@ test('malformed text tool requests fail without showing protocol or reporting a 
   )
 })
 test('review findings require an exact draft passage and supporting source', async (t) => {
-  t.mock.method(ai, 'getChatCompletion', async () => ({
-    content: JSON.stringify({
-      findings: [
-        {
-          passage: 'Mira drew her knife.',
-          source: 'Mira has no weapons.',
-          explanation: 'Inventory contradiction.',
-          suggestedFix: 'Use her hands.'
-        },
-        {
-          passage: 'Mira drew her knife.',
-          source: 'Invented evidence.',
-          explanation: 'Unsupported.',
-          suggestedFix: 'Delete.'
-        }
-      ]
-    })
-  }))
-  const findings = await workflow.review('Mira drew her knife.', null, ['Mira has no weapons.'])
+  t.mock.method(ai, 'getChatCompletion', async (messages, task) => {
+    if (task === 'chapter-review-verification') {
+      const { candidates } = JSON.parse(messages[1].content)
+      assert.equal(candidates.length, 1)
+      return {
+        content: JSON.stringify({
+          verifications: [
+            require('./fixtures/continuity-verification.cjs').verificationFor(
+              candidates[0].finding,
+              0,
+              { sourceId: candidates[0].sourceId }
+            )
+          ]
+        })
+      }
+    }
+    return {
+      content: JSON.stringify({
+        findings: [
+          {
+            category: 'continuity',
+            relation: 'incompatible',
+            certainty: 'supported',
+            authorDecision: 'none',
+            sourceId: 'source-1',
+            passage: 'Mira drew her knife.',
+            source: 'Mira has no weapons.',
+            explanation: 'Inventory contradiction.',
+            suggestedFix: 'Use her hands.'
+          },
+          {
+            category: 'continuity',
+            relation: 'incompatible',
+            certainty: 'supported',
+            authorDecision: 'none',
+            sourceId: 'source-1',
+            passage: 'Mira drew her knife.',
+            source: 'Invented evidence.',
+            explanation: 'Unsupported.',
+            suggestedFix: 'Delete.'
+          }
+        ]
+      })
+    }
+  })
+  const findings = await workflow.review('Mira drew her knife.', null, [
+    { sourceType: 'manuscript', sourceId: 'chapter-1', text: 'Mira has no weapons.' }
+  ])
   assert.equal(findings.length, 1)
 })
 test('chapter review uses selected evidence instead of reloading the entire open manuscript', async (t) => {

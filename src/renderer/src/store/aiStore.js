@@ -1,4 +1,6 @@
 import { flushPendingSaves } from '../utils/pendingSaves'
+import { projectAISettings } from '../../../shared/projectAISettings.js'
+import { abortProjectAI } from '../utils/projectAIControl'
 import { memoryPreferences, scopeSummaries, retrieveChapterPassages } from '../utils/storyContext'
 import {
   selectWorkflow,
@@ -21,6 +23,8 @@ import { create } from 'zustand'
 import useStore from './store'
 import { useProjectStore } from './projectStore'
 import { aiRequest } from '../utils/aiRequest'
+import { authorEvidence } from '../../../shared/authorEvidence.js'
+import { requireResponseCompletion } from '../../../shared/responseCompletion.js'
 import { extractPlainText, getOrderedManuscriptFiles } from '../utils/textUtils'
 
 let generationController = null
@@ -40,20 +44,6 @@ const getAuthHeaders = (extraHeaders = {}) => {
     headers['Authorization'] = `Bearer ${token}`
   }
   return headers
-}
-
-const handle401Response = async () => {
-  if (window.api?.auth?.refreshSession) {
-    const res = await window.api.auth.refreshSession()
-    if (res && res.success && res.token) {
-      useStore.getState().setToken(res.token)
-      return true
-    }
-  }
-  if (window.api?.auth?.logout) {
-    window.api.auth.logout()
-  }
-  return false
 }
 
 let saveTimeout = null
@@ -174,7 +164,8 @@ export const useAIStore = create((set, get) => ({
       storyBible: null,
       bibleProjectId: null,
       contradictionWarnings: [],
-      contextCoverage: null
+      contextCoverage: null,
+      storyRefreshNotice: null
     })
   },
 
@@ -507,7 +498,8 @@ export const useAIStore = create((set, get) => ({
   _extractProjectMemory: (sessionId, turnIndex) => {
     const session = get().chatSessions[sessionId]
     if (!session || session.useCrossChatMemory === false || !window.api?.memory) return
-    const user = session.messageHistory?.[turnIndex * 2]?.content || ''
+    const turn = session.messageHistory?.[turnIndex * 2]
+    const user = authorEvidence(turn?.authorInstructions ?? turn?.content ?? '')
     if (
       !/\b(?:remember|prefer|always|never|decided|decision|let'?s (?:use|go|keep)|instead|actually|change|approved|approve|looks good|write it|is|has)\b/i.test(
         user
@@ -585,7 +577,7 @@ export const useAIStore = create((set, get) => ({
             text.length > 20000
               ? text.slice(0, 10000) + '\n[Middle omitted]\n' + text.slice(-10000)
               : text,
-          previous: previous.style?.guidance || ''
+          previous: previous.style?.sources?.length ? previous.style.guidance || '' : ''
         })
       })
       const style = await response.json()
@@ -593,7 +585,10 @@ export const useAIStore = create((set, get) => ({
       await window.api.memory.saveStyle(project.path, {
         guidance: style.guidance,
         planning: style.planning,
-        sources: [{ fileId, revision: result.sourceHash }],
+        sources: [
+          ...(previous.style?.sources || []).filter((source) => source.fileId !== fileId),
+          { fileId, revision: result.sourceHash }
+        ],
         inferred: true
       })
       useStore
@@ -609,44 +604,103 @@ export const useAIStore = create((set, get) => ({
     }
   },
 
+  storyRefreshStatus: null,
+  storyRefreshNotice: null,
+
+  setProjectAISettings: async (changes) => {
+    const project = useProjectStore.getState().currentProject
+    if (!project) throw new Error('Open a project first')
+    const settings = projectAISettings({
+      ...projectAISettings(project.manifest.aiSettings),
+      ...changes
+    })
+    const result = await window.api.project.updateAISettings(project.manifest.id, settings)
+    if (!result.success) throw new Error(result.error || 'AI settings could not be saved')
+    if (useProjectStore.getState().currentProject?.path !== project.path) return
+    useProjectStore.setState((state) => ({
+      currentProject: {
+        ...state.currentProject,
+        manifest: { ...state.currentProject.manifest, aiSettings: result.settings }
+      }
+    }))
+    if (settings.paused) {
+      abortProjectAI()
+      generationController?.abort()
+    }
+    if (settings.paused || !settings.automaticRefresh) get().cancelStoryRefresh()
+  },
+
   scheduleStoryRefresh: (projectPath) => {
-    if (!projectPath) return
+    const project = useProjectStore.getState().currentProject
+    const settings = projectAISettings(project?.manifest?.aiSettings)
+    if (
+      !projectPath ||
+      project?.path !== projectPath ||
+      settings.paused ||
+      !settings.automaticRefresh
+    )
+      return
     if (storyRefreshTimer) clearTimeout(storyRefreshTimer)
-    storyRefreshTimer = setTimeout(async () => {
+    storyRefreshTimer = setTimeout(() => {
       storyRefreshTimer = null
-      const project = useProjectStore.getState().currentProject
-      if (project?.path !== projectPath || !useStore.getState().isAuth) return
-      if (storyRefreshController) {
+      if (storyRefreshController || get().isGenerating) {
         get().scheduleStoryRefresh(projectPath)
         return
       }
-      const controller = new AbortController()
-      storyRefreshController = controller
-      set({ storyRefreshStatus: { current: 0, chapter: 'Preparing story context' } })
-      try {
-        await flushPendingSaves()
-        await refreshStoryContext({
-          projectPath,
-          files: getOrderedManuscriptFiles(useStore.getState().items),
-          api: window.api,
-          signal: controller.signal,
-          request: (url, options) =>
-            aiRequest(url, { ...options, token: useStore.getState().token }),
-          onProgress: (progress) => set({ storyRefreshStatus: progress })
-        })
-      } catch (error) {
-        if (!controller.signal.aborted)
-          useStore
-            .getState()
-            .addNotification(
-              'info',
-              `Story context refresh could not finish: ${error.message}. Previous context and chapter progress are preserved.`
-            )
-      } finally {
-        storyRefreshController = null
-        set({ storyRefreshStatus: null })
-      }
+      void get().refreshStoryContextNow(projectPath)
     }, 30000)
+  },
+
+  refreshStoryContextNow: async (projectPath, { manual = false } = {}) => {
+    const project = useProjectStore.getState().currentProject
+    const settings = projectAISettings(project?.manifest?.aiSettings)
+    if (manual && !useStore.getState().isAuth) {
+      set({ storyRefreshNotice: 'Sign in to refresh story context.' })
+      return
+    }
+    if (
+      project?.path !== projectPath ||
+      !useStore.getState().isAuth ||
+      settings.paused ||
+      (!manual && !settings.automaticRefresh) ||
+      storyRefreshController
+    )
+      return
+    if (storyRefreshTimer) clearTimeout(storyRefreshTimer)
+    storyRefreshTimer = null
+    const controller = new AbortController()
+    storyRefreshController = controller
+    set({
+      storyRefreshStatus: { current: 0, chapter: 'Preparing story context' },
+      storyRefreshNotice: null
+    })
+    try {
+      await flushPendingSaves()
+      if (
+        controller.signal.aborted ||
+        useProjectStore.getState().currentProject?.path !== projectPath
+      )
+        return
+      const result = await refreshStoryContext({
+        projectPath,
+        files: getOrderedManuscriptFiles(useStore.getState().items),
+        api: window.api,
+        signal: controller.signal,
+        maxChapters: manual ? Infinity : settings.maxAutomaticChapters,
+        request: (url, options) => aiRequest(url, { ...options, token: useStore.getState().token }),
+        onProgress: (progress) => set({ storyRefreshStatus: progress })
+      })
+      if (result.deferred) set({ storyRefreshNotice: result.reason })
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        set({
+          storyRefreshNotice: `Story context refresh could not finish: ${error.message}. Previous context and chapter progress are preserved.`
+        })
+      }
+    } finally {
+      storyRefreshController = null
+      set({ storyRefreshStatus: null })
+    }
   },
 
   cancelStoryRefresh: () => {
@@ -695,7 +749,7 @@ export const useAIStore = create((set, get) => ({
             storyBibleChangeLog: changeLog || []
           })
       } else if (response.status === 401) {
-        await handle401Response()
+        useStore.getState().addNotification('error', 'Please sign in again to use AI.')
       }
     } catch (err) {
       console.error('[aiStore] fetchStoryBible error:', err)
@@ -762,7 +816,7 @@ export const useAIStore = create((set, get) => ({
       })
 
       if (response.status === 401) {
-        await handle401Response()
+        useStore.getState().addNotification('error', 'Please sign in again to use AI.')
         return
       }
 
@@ -823,6 +877,8 @@ export const useAIStore = create((set, get) => ({
     generationController = controller
     let fullContent = ''
     let receivedDone = false
+    let responseStatus = null
+    let requestStage = 'chat'
     const { addChatMessage, updateChatMessage, chatSessions } = get()
     const session = chatSessions[sessionId]
 
@@ -857,6 +913,10 @@ export const useAIStore = create((set, get) => ({
 
     try {
       const freshSession = get().chatSessions[sessionId] || session
+      const draftProject = useProjectStore.getState().currentProject
+      if (!draftProject || draftProject.path !== freshSession.project_id)
+        throw new Error('Open the conversation project before generating a draft')
+      await flushPendingSaves()
 
       // ── Compute isReturningSession dynamically at send-time ──────────────────
       // This is more reliable than the stored flag, which could be stale if the
@@ -892,6 +952,22 @@ export const useAIStore = create((set, get) => ({
         }
 
         contextChapterId = activeDocId
+        if (mainStore.items?.[activeDocId]?.type === 'file') {
+          const source = await window.api.file.read(activeDocId, draftProject.manifest.id)
+          if (!source?.success || !source.revision)
+            throw new Error(source?.error || 'Could not establish the chapter version')
+          get().updateChatMessageCustom(
+            assistantMsgId,
+            {
+              manuscriptSource: {
+                projectId: draftProject.manifest.id,
+                fileId: activeDocId,
+                expectedRevision: source.revision
+              }
+            },
+            sessionId
+          )
+        }
         if (
           freshSession.attachActiveDocument !== false &&
           activeDocId &&
@@ -913,6 +989,7 @@ export const useAIStore = create((set, get) => ({
         }
       } catch (docErr) {
         console.warn('[aiStore] Failed to resolve active document context:', docErr)
+        throw docErr
       }
 
       const project = useProjectStore.getState().currentProject
@@ -1053,8 +1130,12 @@ export const useAIStore = create((set, get) => ({
         : ''
       const writingStyle =
         stage !== 'chat' && preferences.useNarrativeSummaries && window.api?.memory
-          ? await window.api.memory.writingContext(project.path, chapterIndex, stage === 'write')
+          ? await window.api.memory.writingContext(project.path, chapterIndex, stage === 'write', {
+              ...preferences,
+              useCrossChatMemory
+            })
           : null
+      requestStage = stage
       const requestBody = {
         userMessage: userMessageContent,
         mode,
@@ -1070,9 +1151,11 @@ export const useAIStore = create((set, get) => ({
         includeProjectMemory: preferences.useStoryFacts || preferences.useNarrativeSummaries,
         includeStoryFacts: preferences.useStoryFacts,
         includeNarrativeSummaries: preferences.useNarrativeSummaries,
+        attachActiveDocument: freshSession.attachActiveDocument !== false,
         useCrossChatMemory,
         contextTools,
-        projectMemoryContext: [projectMemoryContext, contextIndex].filter(Boolean).join('\n'),
+        projectMemoryContext,
+        projectIndexContext: contextIndex,
         workflow: {
           stage,
           outline,
@@ -1103,7 +1186,7 @@ export const useAIStore = create((set, get) => ({
 
       if (!response.ok) {
         if (response.status === 401) {
-          await handle401Response()
+          useStore.getState().addNotification('error', 'Please sign in again to use AI.')
           throw new Error(
             'Authentication required. Please connect your account or sign in to use the AI Assistant.'
           )
@@ -1129,11 +1212,17 @@ export const useAIStore = create((set, get) => ({
       let sseBuffer = ''
       let contextRequest = null
       let chapterReview = []
+      let evidenceSources = []
+      let reviewCoverage = null
 
       const processSseLine = (line) => {
         if (!line.startsWith('data: ')) return
         const data = line.slice(6).trim()
         if (data === '[DONE]') {
+          if (responseStatus !== 'complete')
+            throw Object.assign(new Error('Missing response completion status'), {
+              responseStatus: 'interrupted'
+            })
           receivedDone = true
           return
         }
@@ -1161,6 +1250,8 @@ export const useAIStore = create((set, get) => ({
           } = parsed
 
           if (type === 'context_request') {
+            receivedDone = false
+            responseStatus = null
             contextRequest = parsed
             fullContent = ''
             fullReasoning = ''
@@ -1168,13 +1259,19 @@ export const useAIStore = create((set, get) => ({
             get().updateChatMessageCustom(assistantMsgId, { responseStarted: false }, sessionId)
           }
           if (type === 'metadata' && parsed.chapterReview) chapterReview = parsed.chapterReview
+          if (Array.isArray(parsed.evidenceSources)) evidenceSources = parsed.evidenceSources
+          if (parsed.reviewCoverage) reviewCoverage = parsed.reviewCoverage
 
           // Status updates
           if (status && status !== 'done') {
             set({ activeStatus: status })
             if (status !== 'retrieving_context') progress(statusStep(status, contextRound))
           }
-          if (error) throw new Error(error)
+          if (parsed.responseStatus) responseStatus = parsed.responseStatus
+          if (error)
+            throw Object.assign(new Error(error), {
+              responseStatus: parsed.responseStatus || 'failed'
+            })
           if (type === 'warning') useStore.getState().addNotification('error', parsed.warning)
           if (parsed.contextCoverage) {
             set({ contextCoverage: parsed.contextCoverage })
@@ -1292,6 +1389,8 @@ export const useAIStore = create((set, get) => ({
         if (!contextRequest) break
         if (round >= 2) throw new Error('Context lookup limit reached')
         const toolScope = {
+          userMessage: userMessageContent,
+          expectedCanonRevision: contextRequest.canonRevision,
           sessionId,
           chapterIndex,
           useCrossChatMemory,
@@ -1363,7 +1462,7 @@ export const useAIStore = create((set, get) => ({
         }
       }
 
-      if (!receivedDone) throw new Error('The response connection ended before completion')
+      requireResponseCompletion(receivedDone, responseStatus)
 
       let savedOutline = null
       const outlineContent = stage === 'outline' ? parseOutline(fullContent) : null
@@ -1379,6 +1478,9 @@ export const useAIStore = create((set, get) => ({
         assistantMsgId,
         {
           chapterReview,
+          evidenceSources,
+          reviewCoverage,
+          status: 'complete',
           workflowStage: stage,
           ...(savedOutline
             ? { outlineId: savedOutline.id, outlineVersion: savedOutline.version }
@@ -1418,7 +1520,11 @@ export const useAIStore = create((set, get) => ({
         const historyUserContent = receivedFinalUserContent || userMessageContent
 
         newMessageHistory.push(
-          { role: 'user', content: historyUserContent },
+          {
+            role: 'user',
+            content: historyUserContent,
+            authorInstructions: authorEvidence(userMessageContent)
+          },
           { role: 'assistant', content: finalAssistantContent }
         )
 
@@ -1494,7 +1600,12 @@ export const useAIStore = create((set, get) => ({
       get().updateChatMessageCustom(
         assistantMsgId,
         {
-          status: controller.signal.aborted ? 'cancelled' : 'failed',
+          status: controller.signal.aborted
+            ? 'cancelled'
+            : err.responseStatus || (fullContent ? 'interrupted' : 'failed'),
+          partialContent: fullContent,
+          continuationRequest: userMessageContent,
+          workflowStage: requestStage,
           processSteps: finishProgress(
             get().chatSessions[sessionId]?.messages.find((item) => item.id === assistantMsgId)
               ?.processSteps,
@@ -1524,7 +1635,7 @@ export const useAIStore = create((set, get) => ({
    * This keeps the most recent ~10 turns raw in the context window and
    * compresses only the history that is well past the LLM's rolling window.
    */
-  _generateBackgroundSnapshot: async (sessionId, turnCount) => {
+  _generateBackgroundSnapshot: async (sessionId) => {
     const session = get().chatSessions[sessionId]
     if (!session) return
 
@@ -1579,7 +1690,7 @@ export const useAIStore = create((set, get) => ({
 
       if (!response.ok) {
         if (response.status === 401) {
-          await handle401Response()
+          useStore.getState().addNotification('error', 'Please sign in again to use AI.')
         }
         throw new Error(`Failed to generate snapshot: ${response.statusText}`)
       }

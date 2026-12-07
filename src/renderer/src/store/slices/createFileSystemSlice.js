@@ -1,4 +1,6 @@
-import { persistDocument } from '../../utils/pendingSaves'
+import { persistDocument, isDocumentLocked, flushPendingSaves } from '../../utils/pendingSaves.js'
+import { serializeManuscript } from '../../../../shared/manuscriptContent.js'
+import { assertMove } from '../../../../shared/projectTree.js'
 /**
  * File System Slice - Manages file tree structure
  * Now integrated with project system for persistence
@@ -18,6 +20,8 @@ const mergeManifest = (currentItems, newItems) => {
 export const createFileSystemSlice = (set, get) => ({
   // File Tree Structure - starts empty, loaded from project manifest
   items: {},
+  fileSystemProjectId: null,
+  unsavedDocuments: {},
 
   // Folder Expansion State
   expandedFolders: { root: true },
@@ -61,7 +65,10 @@ export const createFileSystemSlice = (set, get) => ({
   // Load items from project manifest
   loadItemsFromManifest: (manifest) =>
     set((state) => {
-      const newItems = manifest?.tree || {}
+      const newItems =
+        state.fileSystemProjectId === manifest?.id
+          ? mergeManifest(state.items, manifest?.tree || {})
+          : manifest?.tree || {}
       // Preserve selection and tabs if they still exist in the new tree
       const newSelectedId =
         newItems[state.selectedItemId] || state.selectedItemId === 'ai-chat'
@@ -86,6 +93,7 @@ export const createFileSystemSlice = (set, get) => ({
 
       return {
         items: newItems,
+        fileSystemProjectId: manifest?.id || null,
         selectedItemId: newSelectedId,
         openTabs: newOpenTabs,
         activeTabId: newActiveTab,
@@ -97,6 +105,8 @@ export const createFileSystemSlice = (set, get) => ({
   clearItems: () =>
     set({
       items: {},
+      fileSystemProjectId: null,
+      unsavedDocuments: {},
       selectedItemId: null,
       lastActiveDocumentId: null,
       openTabs: [],
@@ -127,8 +137,14 @@ export const createFileSystemSlice = (set, get) => ({
 
   // Update item content (with IPC persistence)
   updateItemContent: async (id, content) => {
+    if (isDocumentLocked(id))
+      return { success: false, error: 'This chapter is being updated. Please try again.' }
+    const projectId = get().fileSystemProjectId
+    if (!projectId || !get().items[id])
+      return { success: false, error: 'Document is no longer in the current project' }
     // Update decoupled document content store and global items map
     set((state) => ({
+      unsavedDocuments: { ...state.unsavedDocuments, [id]: true },
       documentContents: {
         ...state.documentContents,
         [id]: content
@@ -143,9 +159,21 @@ export const createFileSystemSlice = (set, get) => ({
 
     // Persist to file system via IPC (pass jsonOnly: true for fast auto-save without heavy DOCX compilation)
     try {
-      const result = await persistDocument(id, () =>
-        window.api.file.write(id, content, { jsonOnly: true, allowEmpty: true })
-      )
+      const result = await persistDocument(id, async () => {
+        const saved = await window.api.file.write(id, content, {
+          jsonOnly: true,
+          allowEmpty: true,
+          projectId
+        })
+        if (
+          saved?.success &&
+          get().fileSystemProjectId === projectId &&
+          serializeManuscript(get().documentContents[id]) === serializeManuscript(content)
+        ) {
+          set((state) => ({ unsavedDocuments: { ...state.unsavedDocuments, [id]: false } }))
+        }
+        return saved
+      })
       if (!result.success) {
         console.error('Failed to save content:', result.error)
         get().addNotification(
@@ -159,6 +187,19 @@ export const createFileSystemSlice = (set, get) => ({
       get().addNotification('error', `Failed to save content: ${error.message}`)
       return { success: false, error: error.message }
     }
+  },
+
+  // AI drafts become visible only after a revision-checked disk write succeeds.
+  replaceItemContent: async (id, content, source) => {
+    const result = await persistDocument(id, () => window.api.file.replace(id, content, source), {
+      retryOnFlush: false
+    })
+    if (!result?.success) return result
+    if (get().fileSystemProjectId !== source.projectId)
+      return { success: false, code: 'PROJECT_CHANGED', error: 'Project changed after saving' }
+    get().setItemContentInMemory(id, content)
+    set((state) => ({ unsavedDocuments: { ...state.unsavedDocuments, [id]: false } }))
+    return result
   },
 
   // Update item content in memory ONLY (no IPC disk write, used during load/hydration)
@@ -186,11 +227,19 @@ export const createFileSystemSlice = (set, get) => ({
       if (parent && parent.children && trimmedName) {
         const isDuplicate = parent.children.some((childId) => {
           const child = items[childId]
-          return child && child.name && child.name.trim().toLowerCase() === trimmedName.toLowerCase()
+          return (
+            child && child.name && child.name.trim().toLowerCase() === trimmedName.toLowerCase()
+          )
         })
         if (isDuplicate) {
-          get().addNotification('error', `An item named "${trimmedName}" already exists in this folder.`)
-          return { success: false, error: `An item named "${trimmedName}" already exists in this folder.` }
+          get().addNotification(
+            'error',
+            `An item named "${trimmedName}" already exists in this folder.`
+          )
+          return {
+            success: false,
+            error: `An item named "${trimmedName}" already exists in this folder.`
+          }
         }
       }
 
@@ -270,7 +319,9 @@ export const createFileSystemSlice = (set, get) => ({
             if (childId === id) return false
             const sibling = items[childId]
             return (
-              sibling && sibling.name && sibling.name.trim().toLowerCase() === trimmedName.toLowerCase()
+              sibling &&
+              sibling.name &&
+              sibling.name.trim().toLowerCase() === trimmedName.toLowerCase()
             )
           })
           if (isDuplicate) {
@@ -319,6 +370,7 @@ export const createFileSystemSlice = (set, get) => ({
     if (id === 'root') return { success: false, error: 'Cannot delete root' }
 
     try {
+      await flushPendingSaves()
       const result = await window.api.item.delete(id)
 
       if (result?.success) {
@@ -326,20 +378,37 @@ export const createFileSystemSlice = (set, get) => ({
         const manifestResult = await window.api.project.getManifest()
         if (manifestResult.success) {
           const state = get()
-          const newSelectedId = state.selectedItemId === id ? null : state.selectedItemId
+          const remaining = manifestResult.manifest.tree
+          const openTabs = state.openTabs.filter((tab) => tab === 'ai-chat' || remaining[tab])
+          const newSelectedId = remaining[state.selectedItemId] ? state.selectedItemId : null
 
           set({
             items: mergeManifest(state.items, manifestResult.manifest.tree),
             selectedItemId: newSelectedId,
             itemToDeleteId: null,
             // Remove from open tabs
-            openTabs: state.openTabs.filter((tabId) => tabId !== id),
-            activeTabId:
-              state.activeTabId === id
-                ? state.openTabs.filter((t) => t !== id)[0] || null
-                : state.activeTabId
+            openTabs,
+            openNotes: (state.openNotes || []).filter((note) => remaining[note]),
+            splitTabs: {
+              left: remaining[state.splitTabs?.left] ? state.splitTabs.left : openTabs[0] || null,
+              right: remaining[state.splitTabs?.right] ? state.splitTabs.right : null
+            },
+            isSplitView: !!(
+              state.isSplitView &&
+              remaining[state.splitTabs?.left] &&
+              remaining[state.splitTabs?.right]
+            ),
+            lastActiveDocumentId: remaining[state.lastActiveDocumentId]
+              ? state.lastActiveDocumentId
+              : null,
+            activeTabId: openTabs.includes(state.activeTabId)
+              ? state.activeTabId
+              : openTabs[0] || null
           })
         }
+        if (result.warning) get().addNotification('warning', result.warning)
+      } else {
+        get().addNotification('error', result?.error || 'Deletion could not be saved')
       }
       return result
     } catch (error) {
@@ -356,6 +425,7 @@ export const createFileSystemSlice = (set, get) => ({
     }
 
     try {
+      assertMove(get().items, itemId, newParentId)
       const result = await window.api.item.move(itemId, newParentId, newIndex)
 
       if (result?.success) {
@@ -364,6 +434,8 @@ export const createFileSystemSlice = (set, get) => ({
         if (manifestResult.success) {
           set((state) => ({ items: mergeManifest(state.items, manifestResult.manifest.tree) }))
         }
+      } else {
+        get().addNotification('error', result?.error || 'Move could not be saved')
       }
       return result
     } catch (error) {
@@ -376,14 +448,6 @@ export const createFileSystemSlice = (set, get) => ({
   // Update item priority
   updateItemPriority: async (itemId, priority) => {
     try {
-      // Optimistic update
-      set((state) => ({
-        items: {
-          ...state.items,
-          [itemId]: { ...state.items[itemId], priority }
-        }
-      }))
-
       // console.log(`[Store] Updating priority for ${itemId} to ${priority}`)
       const result = await window.api.item.updatePriority(itemId, priority)
       // console.log(`[Store] Update priority result:`, result)
@@ -399,7 +463,6 @@ export const createFileSystemSlice = (set, get) => ({
       } else {
         console.error('Failed to update priority:', result?.error)
         get().addNotification('error', `Failed to update priority: ${result?.error}`)
-        // Revert? (Optional, but complexity vs benefit)
       }
       return result
     } catch (error) {

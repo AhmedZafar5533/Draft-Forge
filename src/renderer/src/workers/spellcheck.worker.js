@@ -1,7 +1,7 @@
 /**
  * spellcheck.worker.js
  * Background worker for heavy text processing (splitting, hashing, diffing)
- * Supports INCREMENTAL updates: only the changed paragraph is re-processed on edits.
+ * Reuses unchanged chunk analyses while each result retains its snapshot revision.
  */
 
 const MAX_CHUNK_SIZE = 2000
@@ -161,14 +161,6 @@ self.onmessage = (e) => {
       handleProcessDocument(payload)
       break
 
-    case 'PROCESS_DOCUMENT_JSON':
-      handleProcessDocumentJSON(payload)
-      break
-
-    case 'UPDATE_PARAGRAPH':
-      handleUpdateParagraph(payload)
-      break
-
     case 'CHECK_WORDS_RESULT':
       handleCheckWordsResult(payload)
       break
@@ -205,11 +197,12 @@ self.onmessage = (e) => {
         if (payload.ignoredWordsOnce) {
           doc.ignoredWordsOnce = new Set(payload.ignoredWordsOnce)
         }
+        if (doc.pending) break
         const errors = generateErrors(doc)
         doc.flatErrors = errors
         self.postMessage({
           type: 'COMMIT',
-          payload: { documentId: payload.documentId, errors }
+          payload: { documentId: payload.documentId, errors, revision: doc.revision }
         })
       }
       break
@@ -217,15 +210,25 @@ self.onmessage = (e) => {
 }
 
 /**
- * FULL document scan — used only on initial load / file switch
+ * Process a complete snapshot, retaining unchanged chunk analyses.
  */
-function handleProcessDocument({ documentId, text, ignoredWords, ignoredWordsOnce }) {
+function handleProcessDocument({ documentId, text, ignoredWords, ignoredWordsOnce, revision }) {
   const docIgnoredWords = ignoredWords ? new Set(ignoredWords) : new Set()
   const docIgnoredWordsOnce = ignoredWordsOnce ? new Set(ignoredWordsOnce) : new Set()
-  const newChunks = splitIntoChunks(text)
+  // Reuse analyses only for identical chunk text. Offsets always come from
+  // the current snapshot, so inserts and paragraph splits cannot shift results.
+  const previous = new Map(
+    (documents.get(documentId)?.chunks || []).map((chunk) => [chunk.text, chunk])
+  )
+  const newChunks = splitIntoChunks(text).map((chunk) => {
+    const cached = previous.get(chunk.text)
+    return cached ? { ...cached, ...chunk } : chunk
+  })
   const uniqueUnknown = extractUnknownWords(text, docIgnoredWords)
 
   const docState = {
+    revision,
+    pending: uniqueUnknown.length > 0,
     chunks: newChunks,
     flatErrors: [],
     textLength: text.length,
@@ -237,187 +240,22 @@ function handleProcessDocument({ documentId, text, ignoredWords, ignoredWordsOnc
   if (uniqueUnknown.length > 0) {
     self.postMessage({
       type: 'CHECK_WORDS',
-      payload: { documentId, words: uniqueUnknown }
+      payload: { documentId, words: uniqueUnknown, revision }
     })
   } else {
     const errors = generateErrors(docState)
     docState.flatErrors = errors
     self.postMessage({
       type: 'COMMIT',
-      payload: { documentId, errors }
+      payload: { documentId, errors, revision: documents.get(documentId)?.revision }
     })
   }
 }
 
-/**
- * Extract plain text from ProseMirror JSON structure.
- * Mirrors Grammar sidebar's extractText — runs OFF the main thread in the worker.
- * Uses Array.map + join (fast in V8) instead of ProseMirror's textBetween (string += concat).
- */
-const TEXTBLOCK_TYPES = new Set(['paragraph', 'heading', 'codeBlock', 'title', 'subheading'])
-
-function extractTextFromJSON(node) {
-  if (!node) return ''
-  if (typeof node === 'string') return node
-  if (node.text) return node.text
-  if (node.type === 'hardBreak') return '\n'
-
-  if (!node.content || !Array.isArray(node.content) || node.content.length === 0) {
-    return ''
-  }
-
-  const childTexts = node.content.map(extractTextFromJSON).filter((t) => t !== '')
-
-  // Text blocks (paragraph, heading) — join inline children directly
-  // Container blocks (doc, list, blockquote) — join with newlines
-  if (TEXTBLOCK_TYPES.has(node.type)) {
-    return childTexts.join('')
-  } else {
-    return childTexts.join('\n')
-  }
-}
-
-/**
- * Process document from JSON — text extraction happens HERE (off main thread)
- * instead of on the main thread via editor.getText()
- */
-function handleProcessDocumentJSON({ documentId, json, ignoredWords, ignoredWordsOnce }) {
-  const text = extractTextFromJSON(json)
-  handleProcessDocument({ documentId, text, ignoredWords, ignoredWordsOnce })
-}
-
-/**
- * INCREMENTAL update — used on every edit
- * Only processes the changed paragraph, not the entire document.
- *
- * paragraphText: plain text of the changed paragraph
- * paragraphOffset: character offset of the paragraph start within the full document
- * fullLength: full document text length (for adjusting subsequent chunk offsets)
- */
-function handleUpdateParagraph({
-  documentId,
-  paragraphText,
-  paragraphOffset,
-  fullLength,
-  ignoredWords,
-  ignoredWordsOnce
-}) {
+function handleCheckWordsResult({ documentId, misspelled, checkedWords, revision }) {
   const doc = documents.get(documentId)
-  if (!doc) {
-    // No prior state — fall back to full scan approach
-    // The service should call PROCESS_DOCUMENT instead
-    return
-  }
-
-  // 1. Find which chunk(s) overlap the changed region
-  const paragraphEnd = paragraphOffset + paragraphText.length
-  const oldFullLength = doc.textLength || 0
-  const suffixLength = fullLength - paragraphEnd
-  const oldParagraphEnd = oldFullLength - suffixLength
-  const oldChunks = doc.chunks
-
-  // Find the range of chunks that are fully or partially covered
-  let firstIdx = -1
-  let lastIdx = -1
-  for (let i = 0; i < oldChunks.length; i++) {
-    const c = oldChunks[i]
-    const cEnd = c.startOffset + c.text.length
-    if (firstIdx === -1 && cEnd > paragraphOffset) {
-      firstIdx = i
-    }
-    if (c.startOffset < oldParagraphEnd) {
-      lastIdx = i
-    }
-  }
-
-  if (firstIdx === -1) {
-    // Paragraph is beyond all existing chunks (text was appended)
-    firstIdx = oldChunks.length
-    lastIdx = oldChunks.length - 1
-  }
-
-  // 2. Calculate the old length of the region these chunks covered
-  const oldRegionStart =
-    firstIdx < oldChunks.length ? oldChunks[firstIdx].startOffset : paragraphOffset
-  let oldRegionEnd = oldRegionStart
-  if (lastIdx >= 0 && lastIdx < oldChunks.length) {
-    const lc = oldChunks[lastIdx]
-    oldRegionEnd = lc.startOffset + lc.text.length
-  }
-  const oldRegionLength = oldRegionEnd - oldRegionStart
-
-  // 3. Build the replacement chunk for the changed paragraph
-  // The new chunk text spans from oldRegionStart to the new end.
-  // But we only have the changed paragraph text; the region before paragraphOffset
-  // and after paragraphEnd within the old chunks also needs to be included.
-  let preamble = ''
-  if (oldRegionStart < paragraphOffset && firstIdx < oldChunks.length) {
-    preamble = oldChunks[firstIdx].text.slice(0, paragraphOffset - oldRegionStart)
-  }
-  let postamble = ''
-  if (lastIdx >= 0 && lastIdx < oldChunks.length) {
-    const lc = oldChunks[lastIdx]
-    const lcEnd = lc.startOffset + lc.text.length
-    if (oldParagraphEnd < lcEnd) {
-      postamble = lc.text.slice(oldParagraphEnd - lc.startOffset)
-    }
-  }
-
-  const newRegionText = preamble + paragraphText + postamble
-  const newRegionLength = newRegionText.length
-  const delta = newRegionLength - oldRegionLength
-
-  // 4. Build new chunk(s) for this region
-  const newRegionChunks = splitIntoChunks(newRegionText)
-  // Adjust offsets: splitIntoChunks starts at 0, but these start at oldRegionStart
-  for (const c of newRegionChunks) {
-    c.startOffset += oldRegionStart
-  }
-
-  // 5. Rebuild the chunks array:
-  //    [before firstIdx] + [newRegionChunks] + [after lastIdx, with shifted offsets]
-  const before = oldChunks.slice(0, firstIdx)
-  const after = oldChunks.slice(lastIdx + 1).map((c) => ({
-    ...c,
-    startOffset: c.startOffset + delta
-  }))
-
-  const allChunks = [...before, ...newRegionChunks, ...after]
-  // Re-index chunk ids
-  for (let i = 0; i < allChunks.length; i++) {
-    allChunks[i].id = i
-  }
-
-  doc.chunks = allChunks
-  doc.textLength = fullLength
-  if (ignoredWords) {
-    doc.ignoredWords = new Set(ignoredWords)
-  }
-  if (ignoredWordsOnce) {
-    doc.ignoredWordsOnce = new Set(ignoredWordsOnce)
-  }
-
-  // 6. Check for unknown words in just the changed text
-  const unknowns = extractUnknownWords(paragraphText, doc.ignoredWords)
-
-  if (unknowns.length > 0) {
-    // Need to check these new words first
-    self.postMessage({
-      type: 'CHECK_WORDS',
-      payload: { documentId, words: unknowns }
-    })
-  } else {
-    // All words known — regenerate errors from cache immediately
-    const errors = generateErrors(doc)
-    doc.flatErrors = errors
-    self.postMessage({
-      type: 'COMMIT',
-      payload: { documentId, errors }
-    })
-  }
-}
-
-function handleCheckWordsResult({ documentId, misspelled, checkedWords }) {
+  if (!doc || doc.revision !== revision) return
+  doc.pending = false
   const badSet = new Set(misspelled)
   for (const word of checkedWords) {
     if (badSet.has(word)) {
@@ -427,15 +265,14 @@ function handleCheckWordsResult({ documentId, misspelled, checkedWords }) {
     }
   }
 
-  const doc = documents.get(documentId)
-  if (!doc) return
-
+  // A refresh may have scanned chunks before the IPC check finished.
+  // Rebuild them now that all requested word statuses are available.
+  for (const chunk of doc.chunks) chunk._analyzed = false
   const errors = generateErrors(doc)
   doc.flatErrors = errors
-
   self.postMessage({
     type: 'COMMIT',
-    payload: { documentId, errors }
+    payload: { documentId, errors, revision: doc.revision }
   })
 }
 
@@ -450,12 +287,13 @@ function handleDictionaryUpdate({ word }) {
       }
     }
 
+    if (doc.pending) continue
     const errors = generateErrors(doc)
     doc.flatErrors = errors
 
     self.postMessage({
       type: 'COMMIT',
-      payload: { documentId: docId, errors }
+      payload: { documentId: docId, errors, revision: doc.revision }
     })
   }
 }
@@ -468,13 +306,14 @@ function handleIgnoreWord({ documentId, word }) {
     doc.ignoredWords = new Set()
   }
   doc.ignoredWords.add(word)
+  if (doc.pending) return
 
   const errors = generateErrors(doc)
   doc.flatErrors = errors
 
   self.postMessage({
     type: 'COMMIT',
-    payload: { documentId, errors }
+    payload: { documentId, errors, revision: documents.get(documentId)?.revision }
   })
 }
 
@@ -486,12 +325,13 @@ function handleIgnoreWordOnce({ documentId, hash }) {
     doc.ignoredWordsOnce = new Set()
   }
   doc.ignoredWordsOnce.add(hash)
+  if (doc.pending) return
 
   const errors = generateErrors(doc)
   doc.flatErrors = errors
 
   self.postMessage({
     type: 'COMMIT',
-    payload: { documentId, errors }
+    payload: { documentId, errors, revision: documents.get(documentId)?.revision }
   })
 }

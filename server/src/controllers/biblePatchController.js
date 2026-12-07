@@ -63,6 +63,7 @@ class BiblePatchController {
       const changeLog = getChangeLog(project_id, 5, req.user.id)
       return res.json({
         bible,
+        analysisPolicy: require('../shared/aiPolicies.cjs'),
         changeLog
       })
     } catch (error) {

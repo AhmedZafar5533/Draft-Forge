@@ -1,6 +1,7 @@
 import SupabaseAuthService from './SupabaseAuthService'
 import { randomUUID } from 'crypto'
 import { net } from 'electron'
+import { requestBackendJson } from './backendRequest.js'
 import { encodeBackup, decodeBackup } from './cloudCodec.js'
 import fs from 'fs'
 import path from 'path'
@@ -38,56 +39,32 @@ class R2SyncService {
   /**
    * Make a JSON request to the backend.
    */
-  async _apiRequest(method, endpoint, body = null) {
+  async _apiRequest(method, endpoint, body = null, { signal, timeoutMs = 30000, requestId } = {}) {
+    signal?.throwIfAborted()
     const configurationVersion = this.configurationVersion
     this._token = await SupabaseAuthService.ensureValidToken()
+    signal?.throwIfAborted()
     if (configurationVersion !== this.configurationVersion)
       throw new Error('Cloud account changed during operation')
     if (!this._token) throw new Error('Please sign in again')
-    const url = `${this._backendUrl}${endpoint}`
     const headers = {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${this._token}`,
-      'X-Client-Secret': process.env.VITE_APP_SECRET || ''
+      'X-Client-Secret': process.env.VITE_APP_SECRET || '',
+      ...(requestId ? { 'X-Request-ID': requestId } : {})
     }
-
-    return new Promise((resolve, reject) => {
-      const request = net.request({ method, url })
-      const deadline = setTimeout(() => {
-        request.abort()
-        reject(new Error('Cloud request timed out'))
-      }, 30000)
-      request.on('close', () => clearTimeout(deadline))
-      Object.entries(headers).forEach(([k, v]) => request.setHeader(k, v))
-
-      let rawData = ''
-      request.on('response', (response) => {
-        response.on('data', (chunk) => {
-          rawData += chunk.toString()
-        })
-        response.on('end', () => {
-          if (configurationVersion !== this.configurationVersion) {
-            reject(new Error('Cloud account changed during operation'))
-            return
-          }
-          try {
-            const parsed = JSON.parse(rawData)
-            if (response.statusCode >= 400) {
-              reject(new Error(parsed.error || `HTTP ${response.statusCode}`))
-            } else {
-              resolve(parsed)
-            }
-          } catch {
-            reject(new Error(`Failed to parse response: ${rawData.slice(0, 200)}`))
-          }
-        })
-      })
-      request.on('error', reject)
-
-      if (body) {
-        request.write(JSON.stringify(body))
+    return requestBackendJson({
+      fetch: (url, options) => net.fetch(url, options),
+      url: `${this._backendUrl}${endpoint}`,
+      method,
+      headers,
+      body: body == null ? undefined : JSON.stringify(body),
+      signal,
+      timeoutMs,
+      assertCurrent: () => {
+        if (configurationVersion !== this.configurationVersion)
+          throw new Error('Cloud account changed during operation')
       }
-      request.end()
     })
   }
 

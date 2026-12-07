@@ -4,6 +4,7 @@ import { resolveWithin } from './projectPaths.js'
 import { writeAtomicFile } from '../../shared/atomicFile.js'
 import { MEMORY_KINDS, MEMORY_STATUSES, rankRecords, excerpt } from '../../shared/aiContext.js'
 import { removeVectors } from './semanticIndex.js'
+import { authorEvidence } from '../../shared/authorEvidence.js'
 
 const hash = (value) => createHash('sha256').update(value).digest('hex')
 const empty = () => ({ version: 1, revision: 0, entries: [], outlines: [], style: null })
@@ -96,6 +97,7 @@ export function applyExtractedMemory(project, entries, session, turnIndex) {
   if (!user || user.role !== 'user' || !Array.isArray(entries)) return []
   const record = readProjectMemory(project)
   const saved = []
+  const instructions = authorEvidence(user.authorInstructions ?? user.content)
   for (const entry of entries.slice(0, 8)) {
     if (
       !MEMORY_KINDS.includes(entry.kind) ||
@@ -105,7 +107,7 @@ export function applyExtractedMemory(project, entries, session, turnIndex) {
       !entry.text.trim() ||
       typeof entry.quote !== 'string' ||
       entry.quote.length < 4 ||
-      !user.content.includes(entry.quote)
+      !instructions.includes(entry.quote)
     )
       continue
     const id = hash(`${session.id}:${turnIndex}:${entry.kind}:${entry.topic}:${entry.text}`)
@@ -114,11 +116,20 @@ export function applyExtractedMemory(project, entries, session, turnIndex) {
       id,
       topic: String(entry.topic || '').slice(0, 120),
       kind: entry.kind,
-      status: entry.status,
+      status:
+        entry.kind === 'decision' &&
+        entry.status === 'approved' &&
+        !/\b(?:approve[ds]?|decided|decision|let'?s (?:use|keep|go)|yes|write it)\b/i.test(
+          instructions
+        )
+          ? 'proposed'
+          : entry.status,
       text: entry.text,
       updatedAt: Date.now(),
       source: {
         type: 'chat',
+        role: 'author',
+        approval: 'extracted; reviewable',
         sessionId: session.id,
         turnIndex,
         quote: entry.quote,
@@ -133,7 +144,11 @@ export function applyExtractedMemory(project, entries, session, turnIndex) {
       )
     ) {
       const old = record.entries.find((e) => e.id === entry.supersedes)
-      if (old) old.status = 'superseded'
+      if (old) {
+        value.supersedes = old.id
+        value.source.previousSource = old.source
+        old.status = 'superseded'
+      }
     }
     record.entries.push(value)
     saved.push(value)

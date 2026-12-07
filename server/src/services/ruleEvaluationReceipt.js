@@ -40,7 +40,8 @@ function verifyEvaluation(signed, { owner, projectId, registry, source }) {
     receipt.sourceHash !== (source?.sourceHash || null)
   )
     fail('Rule evaluation is stale or belongs to another project', 409)
-  const { receipt: _receipt, ...evaluation } = value
+  const evaluation = { ...value }
+  delete evaluation.receipt
   return evaluation
 }
 module.exports = { signEvaluation, verifyEvaluation }

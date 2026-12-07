@@ -1,7 +1,9 @@
 import PropTypes from 'prop-types'
-import React, { useState, useEffect, useRef, useCallback } from 'react'
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { Search, FileText, ChevronRight, Loader2, X, PanelRightClose, SearchX } from 'lucide-react'
 import { useStore } from '../../store/store'
+import { useProjectStore } from '../../store/projectStore'
+import { createProjectSearch } from '../../utils/projectSearch'
 
 /* ─── Match Snippet ────────────────────────────────────────────── */
 const HighlightedSnippet = React.memo(({ snippet, query }) => {
@@ -198,6 +200,29 @@ const SearchSidebar = () => {
   const setRightSidebarWidth = useStore((s) => s.setRightSidebarWidth)
   const windowWidth = useStore((s) => s.windowWidth)
 
+  const projectPath = useProjectStore((state) => state.currentProject?.path)
+  const [searchWarning, setSearchWarning] = useState('')
+  const searches = useMemo(
+    () =>
+      createProjectSearch({
+        read: (query, projectPath) =>
+          window.api.project.search({ query, projectPath, withCoverage: true }),
+        getProject: () => useProjectStore.getState().currentProject?.path,
+        busy: setSearching,
+        publish: (response) => {
+          setProjectSearchResults(Array.isArray(response) ? response : response?.results || [])
+          const coverage = response?.coverage
+          setSearchWarning(
+            coverage?.error ||
+              (coverage?.unavailable?.length
+                ? `Search skipped ${coverage.unavailable.length} unreadable document(s). Results are incomplete.`
+                : '')
+          )
+        },
+        report: (error) => setSearchWarning(`Search could not finish: ${error.message}`)
+      }),
+    [setSearching, setProjectSearchResults]
+  )
   const [query, setQuery] = useState('')
   const [isFocused, setIsFocused] = useState(false)
   const inputRef = useRef(null)
@@ -240,46 +265,40 @@ const SearchSidebar = () => {
   // Focus input on open
   useEffect(() => {
     if (isSearchSidebarOpen) {
-      setTimeout(() => inputRef.current?.focus(), 100)
+      const timer = setTimeout(() => inputRef.current?.focus(), 100)
+      return () => clearTimeout(timer)
     }
   }, [isSearchSidebarOpen])
 
   const handleSearch = useCallback(
     (e) => {
       const val = e.target.value
+      searches.cancel()
       setQuery(val)
       if (val.length < 2) {
         setProjectSearchResults([])
       }
     },
-    [setProjectSearchResults]
+    [setProjectSearchResults, searches]
   )
 
   const clearSearch = useCallback(() => {
+    searches.cancel()
     setQuery('')
     setProjectSearchResults([])
     inputRef.current?.focus()
-  }, [setProjectSearchResults])
+  }, [setProjectSearchResults, searches])
 
-  // Debounced search
+  // Debounced search with stale-query and stale-project rejection.
   useEffect(() => {
-    const timer = setTimeout(async () => {
-      if (query.length >= 2) {
-        setSearching(true)
-        try {
-          const results = await window.api.project.search({ query })
-          setProjectSearchResults(results)
-        } catch (err) {
-          console.error('Search failed', err)
-        } finally {
-          setSearching(false)
-        }
-      } else {
-        setSearching(false)
-      }
+    const timer = setTimeout(() => {
+      if (isSearchSidebarOpen) void searches.run(query, projectPath)
     }, 400)
-    return () => clearTimeout(timer)
-  }, [query, setSearching, setProjectSearchResults])
+    return () => {
+      clearTimeout(timer)
+      searches.cancel()
+    }
+  }, [query, projectPath, searches, isSearchSidebarOpen])
 
   const handleResultClick = useCallback(
     (fileId, matchIndex) => {
@@ -474,6 +493,11 @@ const SearchSidebar = () => {
         </div>
       </div>
 
+      {searchWarning && (
+        <p role="status" className="px-4 py-2 text-xs text-amber-700 dark:text-amber-300">
+          {searchWarning}
+        </p>
+      )}
       {/* ── Results ── */}
       <div
         className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden"

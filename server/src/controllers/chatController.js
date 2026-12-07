@@ -1,4 +1,5 @@
 'use strict'
+const evidencePolicy = require('../shared/evidencePlan.cjs')
 
 /**
  * chatController.js — Full pipeline orchestration.
@@ -28,13 +29,11 @@ const { assertSafeJson, fail } = require('../services/validation')
 const contextLoop = require('../services/contextLoop')
 const chapterWorkflow = require('../services/chapterWorkflow')
 const { ToolCallStream } = require('../services/toolCallStream')
-const { canonBrief } = require('../services/contextPolicy')
+const { canonPreviewSources, sourceExcerpts } = require('../services/evidenceReview')
 
 // ── SSE Helpers ───────────────────────────────────────────────────────────────
 
-function sseWrite(res, payload) {
-  res.write(`data: ${JSON.stringify(payload)}\n\n`)
-}
+const { completedStream, writeSSE: sseWrite, streamError } = require('../services/responseStream')
 
 function setupSSE(res) {
   res.setHeader('Content-Type', 'text/event-stream')
@@ -46,6 +45,7 @@ function setupSSE(res) {
 
 class ChatController {
   async handleChat(req, res) {
+    let heartbeat
     try {
       const {
         userMessage,
@@ -61,14 +61,27 @@ class ChatController {
         includeProjectMemory = true,
         includeStoryFacts = includeProjectMemory,
         includeNarrativeSummaries = includeProjectMemory,
-        activeDocument = null,
+        activeDocument: suppliedActiveDocument = null,
         projectContext = null,
         analysisContext = '',
-        projectMemoryContext = '',
+        projectMemoryContext: suppliedMemoryContext = '',
+        projectIndexContext: suppliedProjectIndex = '',
         workflow = null,
-        writingStyle = null,
+        writingStyle: suppliedWritingStyle = null,
         stream = true
       } = req.body
+      const sourcePermissions = require('../shared/contextSources.cjs').permissions(req.body)
+      const projectIndexContext =
+        sourcePermissions.manuscript ||
+        sourcePermissions.summaries ||
+        sourcePermissions.observations
+          ? suppliedProjectIndex
+          : ''
+      const activeDocument = sourcePermissions.draft ? suppliedActiveDocument : null
+      const projectMemoryContext = sourcePermissions.projectMemory ? suppliedMemoryContext : ''
+      const writingStyle = sourcePermissions.summaries ? suppliedWritingStyle : null
+      if (typeof projectIndexContext !== 'string' || projectIndexContext.length > 12000)
+        fail('Invalid project source index')
 
       assertSafeJson(req.body)
       if (typeof projectMemoryContext !== 'string' || projectMemoryContext.length > 12000)
@@ -88,7 +101,9 @@ class ChatController {
         (typeof workflow.request !== 'string' || workflow.request.length > 60000)
       )
         fail('Invalid original chapter request')
-      const extraContext = [projectMemoryContext, workflowText].filter(Boolean).join('\n\n')
+      const extraContext = [projectMemoryContext, projectIndexContext, workflowText]
+        .filter(Boolean)
+        .join('\n\n')
       if (
         [includeProjectMemory, includeStoryFacts, includeNarrativeSummaries].some(
           (value) => typeof value !== 'boolean'
@@ -134,13 +149,20 @@ class ChatController {
 
       // ── 1. Fetch bible (server-side) ────────────────────────────────────────
       const storedBible = getStoryBible(project_id, req.user.id)
-      const resumedRun = req.body.contextContinuation ? contextLoop.begin(req, []) : null
+      const resumedRun = req.body.contextContinuation
+        ? contextLoop.begin(req, [], { canonRevision: storedBible._revision })
+        : null
       const retrievalEnabled = req.body.contextTools === true && stream
       if (stream) {
         setupSSE(res)
-        if (!resumedRun) sseWrite(res, { status: 'routing' })
+        heartbeat = setInterval(() => {
+          if (!res.destroyed && !res.writableEnded && !(res.writableLength > 65536))
+            res.write(': heartbeat\n\n')
+        }, 15000)
+        heartbeat.unref()
+        if (!resumedRun) await sseWrite(res, { status: 'routing' })
       }
-      const bible = includeStoryFacts
+      const bible = sourcePermissions.canon
         ? storedBible
         : { ...structuredClone(EMPTY_BIBLE), _revision: storedBible._revision }
       const contextWarnings = []
@@ -254,8 +276,11 @@ class ChatController {
           dynamicNeedleText,
           narrativeRecapText,
           activeDocument,
+          draftOnDemand: sourcePermissions.manuscript,
           analysisContext: includeStoryFacts && !projectContext?.factsStale ? analysisContext : '',
-          extraContext
+          extraContext,
+          workflowStage: workflow?.stage || 'chat',
+          workflowOutline: workflow?.outline?.text || ''
         })
 
         if (commitDetection.action === 'show_modal') {
@@ -263,15 +288,20 @@ class ChatController {
             `\n\n[SYSTEM NOTICE: The user has chosen to commit details to the Story Bible. The system is opening the Story Bible Diff modal automatically right now. Acknowledge the commit, briefly list the facts you've extracted from their confirmation (e.g., Leo, age 18, shipwreck survivor), and tell them they can review and approve them in the window below. Do NOT tell them that you cannot edit the bible or that a formal commit step is needed, because the system is opening the modal right now.]`
         }
 
+        const plan = evidencePolicy.evidencePlan(userMessage, req.body)
+        const factualInstruction = evidencePolicy.synthesisInstruction(plan, false)
+        if (factualInstruction) messages.push({ role: 'system', content: factualInstruction })
         const result =
           commitDetection.action === 'ask_clarification'
             ? { content: buildClarificationMessage(commitDetection.extractedIdea) }
             : await aiService.getChatCompletion(messages, resolvedMode)
         if (workflow?.stage !== 'write' && resolvedMode === 'critique' && hasBibleContent(bible))
-          contradictionPromise = checkContradictions(bible, result.content).catch((error) => ({
-            contradictions: [],
-            warnings: [error.message]
-          }))
+          contradictionPromise = checkContradictions(bible, result.content, userMessage).catch(
+            (error) => ({
+              contradictions: [],
+              warnings: [error.message]
+            })
+          )
         let contradictions = []
         if (contradictionPromise) {
           const checkResult = await contradictionPromise
@@ -284,27 +314,66 @@ class ChatController {
           req.body.title === 'New Chat'
         const topic = needsTitle ? await extractTopic(result.content, userMessage) : null
         let review = []
+        const reviewCoverage = chapterWorkflow.evidenceCoverage({
+          workflow,
+          bible,
+          activeDocument,
+          messages: [],
+          suppliedFacts: !!(storyCrownText || dynamicNeedleText),
+          suppliedNarrative: !!narrativeRecapText,
+          includeFacts: includeStoryFacts,
+          includeNarrative: includeNarrativeSummaries,
+          reviewStatus: workflow?.stage === 'write' ? 'pending' : 'not_requested'
+        })
         if (workflow?.stage === 'write') {
           try {
-            review = await chapterWorkflow.review(
+            const reviewResult = await chapterWorkflow.reviewDetailed(
               result.content,
               workflow.outline,
               [
-                storyCrownText,
-                dynamicNeedleText,
-                narrativeRecapText,
-                projectMemoryContext,
-                activeDocument?.content?.slice(0, 12000) || '',
-                writingStyle?.examples || []
+                canonPreviewSources(bible),
+                { sourceType: 'story_state', sourceId: 'story-crown', text: storyCrownText },
+                { sourceType: 'story_state', sourceId: 'story-needle', text: dynamicNeedleText },
+                { sourceType: 'chapter_summary', sourceId: 'recap', text: narrativeRecapText },
+                {
+                  sourceType: 'project_memory',
+                  sourceId: 'project-memory',
+                  text: projectMemoryContext
+                },
+                {
+                  sourceType: 'attached_manuscript',
+                  sourceId: activeDocument?.id || 'attachment',
+                  text: activeDocument?.content?.slice(0, 12000) || ''
+                },
+                {
+                  sourceType: 'style',
+                  sourceId: 'style-guidance',
+                  text: writingStyle?.guidance || ''
+                },
+                (writingStyle?.examples || []).map((example) => ({
+                  ...example,
+                  sourceType: 'style_sample'
+                }))
               ],
               userMessage
             )
+            review = reviewResult.findings
+            Object.assign(reviewCoverage, reviewResult, { findings: undefined, usage: undefined })
+            reviewCoverage.reviewStatus =
+              reviewResult.coverage?.complete === false ||
+              reviewResult.rejected.length ||
+              reviewResult.outlineCoverage.some((unit) => unit.status === 'uncertain')
+                ? 'partial'
+                : 'complete'
           } catch {
+            reviewCoverage.reviewStatus = 'unavailable'
+            reviewCoverage.unavailable.push('Chapter review failed')
             contextWarnings.push('Chapter review could not be completed. The draft is preserved.')
           }
         }
         return res.json({
           content: result.content,
+          responseStatus: 'complete',
           topic,
           finalUserContent,
           turnCount: turnCount + 1,
@@ -320,8 +389,10 @@ class ChatController {
           ],
           bibleRevision: bible._revision,
           contextCoverage,
+          evidencePlan: plan,
           resolvedMode,
           chapterReview: review,
+          reviewCoverage: workflow?.stage === 'write' ? reviewCoverage : null,
           workflowStage: workflow?.stage || 'chat',
           ...(diffPromise ? { diff: await diffPromise } : {})
         })
@@ -330,10 +401,10 @@ class ChatController {
       // ── 6. Handle clarification action (skip main LLM) ──────────────────────
       if (commitDetection.action === 'ask_clarification') {
         const clarification = buildClarificationMessage(commitDetection.extractedIdea)
-        sseWrite(res, { status: 'streaming' })
+        await sseWrite(res, { status: 'streaming' })
         const words = clarification.split(' ')
         for (const word of words) {
-          sseWrite(res, { content: word + ' ' })
+          await sseWrite(res, { content: word + ' ' })
           await new Promise((r) => setTimeout(r, 20))
         }
         const needsTitle =
@@ -342,7 +413,7 @@ class ChatController {
           req.body.title === 'New Conversation' ||
           req.body.title === 'New Chat'
         const topic = needsTitle ? await extractTopic(clarification, userMessage) : null
-        sseWrite(res, {
+        await sseWrite(res, {
           type: 'metadata',
           topic,
           turnCount: turnCount + 1,
@@ -350,14 +421,15 @@ class ChatController {
           contradictions: [],
           warnings: routerResult.warnings || []
         })
-        sseWrite(res, { status: 'done' })
+        await sseWrite(res, { status: 'done' })
+        await sseWrite(res, { type: 'completion', responseStatus: 'complete' })
         res.write('data: [DONE]\n\n')
         res.end()
         return
       }
 
       // ── 7. Build Message Array (Optimized for DeepSeek Prompt Caching) ──────
-      sseWrite(res, { status: 'building_context' })
+      await sseWrite(res, { status: 'building_context' })
       if (isReturningSession) {
         const resumeContext = contextBuilder.buildResumeContext(
           bible,
@@ -365,7 +437,7 @@ class ChatController {
           sessionMemory,
           pinnedContext
         )
-        sseWrite(res, { type: 'resume_context', resumeContext })
+        await sseWrite(res, { type: 'resume_context', resumeContext })
       }
       const { messages, finalUserContent, contextCoverage } = contextBuilder.buildCreativePrompt({
         mode: resolvedMode,
@@ -381,6 +453,7 @@ class ChatController {
         dynamicNeedleText,
         narrativeRecapText,
         activeDocument,
+        draftOnDemand: sourcePermissions.manuscript,
         analysisContext: includeStoryFacts && !projectContext?.factsStale ? analysisContext : '',
         extraContext,
         retrievalEnabled,
@@ -394,10 +467,16 @@ class ChatController {
       }
 
       // ── 8. Run Streaming Creative Response (Pass 2) ─────────────────────────
-      sseWrite(res, { status: 'reasoning' })
+      await sseWrite(res, { status: 'reasoning' })
       const contextRun = resumedRun || contextLoop.begin(req, messages)
       contextRun.routerResult = routerResult
       contextRun.sourceBible = storedBible
+      const factualInstruction = evidencePolicy.synthesisInstruction(contextRun.evidencePlan)
+      if (
+        factualInstruction &&
+        !contextRun.messages.some((message) => message.content === factualInstruction)
+      )
+        contextRun.messages.push({ role: 'system', content: factualInstruction })
       if (
         contextRun.tools.length &&
         !contextRun.messages[0].content.includes(
@@ -424,17 +503,17 @@ class ChatController {
       let statusUpdatedToStreaming = false
       const toolCalls = []
       const toolText = new ToolCallStream()
-      const emitContent = (delta) => {
+      const emitContent = async (delta) => {
         if (!delta) return
         if (!statusUpdatedToStreaming) {
-          sseWrite(res, { status: 'streaming' })
+          await sseWrite(res, { status: 'streaming' })
           statusUpdatedToStreaming = true
         }
         fullContent += delta
-        sseWrite(res, { content: delta })
+        await sseWrite(res, { content: delta })
       }
 
-      for await (const chunk of streamResponse) {
+      for await (const chunk of completedStream(streamResponse, { allowTools: true })) {
         contextLoop.appendToolDeltas(toolCalls, chunk.choices?.[0]?.delta?.tool_calls)
         if (chunk.choices?.[0]?.finish_reason) finishReason = chunk.choices[0].finish_reason
         if (chunk.usage) {
@@ -454,20 +533,18 @@ class ChatController {
         const reasoningDelta = chunk.choices?.[0]?.delta?.reasoning_content || ''
         if (reasoningDelta) {
           toolReasoning += reasoningDelta
-          sseWrite(res, { reasoning: reasoningDelta })
+          await sseWrite(res, { reasoning: reasoningDelta })
         }
 
-        emitContent(toolText.push(chunk.choices?.[0]?.delta?.content || ''))
+        await emitContent(toolText.push(chunk.choices?.[0]?.delta?.content || ''))
       }
 
-      if (!['stop', 'tool_calls'].includes(finishReason))
-        fail('AI response was interrupted or incomplete', 502)
       const decoded = toolText.finish(toolCalls.some(Boolean))
-      emitContent(decoded.content)
+      await emitContent(decoded.content)
       const calls = toolCalls.some(Boolean) ? toolCalls.filter(Boolean) : decoded.calls
       if (calls.length && contextRun.tools.length > 0 && contextRun.rounds < 2) {
         const checkpoint = contextLoop.pause(contextRun, calls, fullContent, toolReasoning)
-        sseWrite(res, {
+        await sseWrite(res, {
           type: 'context_request',
           status: 'retrieving_context',
           resetContent: true,
@@ -482,7 +559,7 @@ class ChatController {
         console.warn(
           `[ChatController] Tool calls (${calls.length}) ignored because lookup limit was reached (rounds: ${contextRun.rounds}).`
         )
-        if (!fullContent.trim()) {
+        {
           const synthesisMessages = [
             ...contextRun.messages,
             {
@@ -492,55 +569,117 @@ class ChatController {
             }
           ]
           const fallbackStream = await aiService.getChatStream(synthesisMessages, 'chat', {})
-          for await (const chunk of fallbackStream) {
+          const fallbackText = new ToolCallStream()
+          for await (const chunk of completedStream(fallbackStream)) {
             if (chunk.usage) {
               aiService.trackUsage(chunk.usage)
             }
-            const delta = chunk.choices?.[0]?.delta?.content || ''
+            const delta = fallbackText.push(chunk.choices?.[0]?.delta?.content || '')
             if (delta) {
-              emitContent(delta)
+              await emitContent(delta)
             }
           }
+          const decodedFallback = fallbackText.finish(false)
+          if (decodedFallback.calls.length) throw streamError('tool_calls')
+          await emitContent(decodedFallback.content)
         }
       }
-      if (!fullContent.trim()) fail('AI response was interrupted or incomplete', 502)
+      if (!fullContent.trim()) throw streamError(null)
       diffPromise = startBibleDiff()
       let review = []
+      const reviewCoverage = chapterWorkflow.evidenceCoverage({
+        workflow,
+        bible,
+        activeDocument: !retrievalEnabled || !sourcePermissions.manuscript ? activeDocument : null,
+        messages: contextRun.messages,
+        suppliedFacts: !retrievalEnabled && !!(storyCrownText || dynamicNeedleText),
+        suppliedNarrative: !retrievalEnabled && !!narrativeRecapText,
+        includeFacts: includeStoryFacts,
+        includeNarrative: includeNarrativeSummaries,
+        reviewStatus: workflow?.stage === 'write' ? 'pending' : 'not_requested'
+      })
       if (workflow?.stage === 'write') {
-        sseWrite(res, { status: 'reviewing_chapter' })
+        await sseWrite(res, { status: 'reviewing_chapter' })
         try {
           const evidence = retrievalEnabled
             ? [
-                canonBrief(bible, 'write'),
-                projectMemoryContext,
-                writingStyle?.guidance || '',
-                writingStyle?.examples || [],
+                canonPreviewSources(bible),
+                {
+                  sourceType: 'attached_manuscript',
+                  sourceId: activeDocument?.id || 'attachment',
+                  text: !sourcePermissions.manuscript
+                    ? activeDocument?.content?.slice(0, 12000) || ''
+                    : ''
+                },
+                {
+                  sourceType: 'project_memory',
+                  sourceId: 'project-memory',
+                  text: projectMemoryContext
+                },
+                {
+                  sourceType: 'style',
+                  sourceId: 'style-guidance',
+                  text: writingStyle?.guidance || ''
+                },
+                (writingStyle?.examples || []).map((example) => ({
+                  ...example,
+                  sourceType: 'style_sample'
+                })),
                 ...contextRun.messages.filter((m) => m.role === 'tool').map((m) => m.content)
               ]
             : [
-                storyCrownText,
-                dynamicNeedleText,
-                narrativeRecapText,
-                projectMemoryContext,
-                activeDocument?.content?.slice(0, 12000) || '',
-                writingStyle?.examples || [],
+                canonPreviewSources(bible),
+                { sourceType: 'story_state', sourceId: 'story-crown', text: storyCrownText },
+                { sourceType: 'story_state', sourceId: 'story-needle', text: dynamicNeedleText },
+                { sourceType: 'chapter_summary', sourceId: 'recap', text: narrativeRecapText },
+                {
+                  sourceType: 'project_memory',
+                  sourceId: 'project-memory',
+                  text: projectMemoryContext
+                },
+                {
+                  sourceType: 'attached_manuscript',
+                  sourceId: activeDocument?.id || 'attachment',
+                  text: activeDocument?.content?.slice(0, 12000) || ''
+                },
+                {
+                  sourceType: 'style',
+                  sourceId: 'style-guidance',
+                  text: writingStyle?.guidance || ''
+                },
+                (writingStyle?.examples || []).map((example) => ({
+                  ...example,
+                  sourceType: 'style_sample'
+                })),
                 ...contextRun.messages.filter((m) => m.role === 'tool').map((m) => m.content)
               ]
-          review = await chapterWorkflow.review(
+          const reviewResult = await chapterWorkflow.reviewDetailed(
             fullContent,
             workflow.outline,
             evidence,
             userMessage
           )
+          review = reviewResult.findings
+          Object.assign(reviewCoverage, reviewResult, { findings: undefined, usage: undefined })
+          reviewCoverage.reviewStatus =
+            reviewResult.coverage?.complete === false ||
+            reviewResult.rejected.length ||
+            reviewResult.outlineCoverage.some((unit) => unit.status === 'uncertain')
+              ? 'partial'
+              : 'complete'
         } catch {
+          reviewCoverage.reviewStatus = 'unavailable'
+          reviewCoverage.unavailable.push('Chapter review failed')
           contextWarnings.push('Chapter review could not be completed. The draft is preserved.')
         }
       }
       if (workflow?.stage !== 'write' && resolvedMode === 'critique' && hasBibleContent(bible))
-        contradictionPromise = checkContradictions(bible, fullContent).catch((error) => ({
-          contradictions: [],
-          warnings: [`Continuity check unavailable: ${error.message}`]
-        }))
+        contradictionPromise = checkContradictions(bible, fullContent, userMessage).catch(
+          (error) => ({
+            contradictions: [],
+            warnings: [`Continuity check unavailable: ${error.message}`]
+          })
+        )
 
       // ── 9. Await Bible Diff & Contradictions (parallel promises) ─────────────
       let diff = null
@@ -555,9 +694,9 @@ class ChatController {
       }
 
       // ── 10. Emit commit_detected if applicable ──────────────────────────────
-      if (diff?.error) sseWrite(res, { type: 'warning', warning: diff.error })
+      if (diff?.error) await sseWrite(res, { type: 'warning', warning: diff.error })
       if (diff && !diff.error && commitDetection.action === 'show_modal') {
-        sseWrite(res, {
+        await sseWrite(res, {
           type: 'commit_detected',
           extractedIdea: commitDetection.extractedIdea,
           diff,
@@ -574,7 +713,7 @@ class ChatController {
       const topic = needsTitle ? await extractTopic(fullContent, userMessage) : null
 
       // ── 12. Send SSE metadata packet to frontend ────────────────────────────
-      sseWrite(res, {
+      await sseWrite(res, {
         type: 'metadata',
         topic,
         resolvedMode,
@@ -589,19 +728,27 @@ class ChatController {
         ],
         bibleRevision: bible._revision,
         chapterReview: review,
+        evidenceSources: sourceExcerpts(contextRun.messages),
+        evidencePlan: contextRun.evidencePlan,
+        synthesisEvidence: contextRun.deliveryEvidence,
+        reviewCoverage: workflow?.stage === 'write' ? reviewCoverage : null,
         workflowStage: workflow?.stage || 'chat',
         contextCoverage: {
           ...contextCoverage,
           retrievalRounds: contextRun.rounds,
           retrievalCharacters: contextRun.retrievalCharacters,
           storyBrainIncluded: !retrievalEnabled && !!cachedMasterFile,
-          manuscriptIncluded: !retrievalEnabled && !!activeDocument,
+          manuscriptIncluded:
+            (!retrievalEnabled || !sourcePermissions.manuscript) && !!activeDocument,
           manuscriptAvailable: !!activeDocument,
-          manuscriptTruncated: !retrievalEnabled && activeDocument?.content?.length > 12000
+          manuscriptTruncated:
+            (!retrievalEnabled || !sourcePermissions.manuscript) &&
+            activeDocument?.content?.length > 12000
         }
       })
 
       // ── 13. Done ────────────────────────────────────────────────────────────
+      await sseWrite(res, { type: 'completion', responseStatus: 'complete' })
       res.write('data: [DONE]\n\n')
       res.end()
     } catch (error) {
@@ -612,13 +759,18 @@ class ChatController {
           .json({ error: error.status ? error.message : 'Failed to process chat request' })
       } else {
         try {
-          sseWrite(res, { error: error.status ? error.message : 'Stream error' })
-          res.write('data: [DONE]\n\n')
+          await sseWrite(res, {
+            error: error.status ? error.message : 'Stream error',
+            code: error.code,
+            responseStatus: error.responseStatus || 'failed'
+          })
           res.end()
         } catch (e) {
           void e
         }
       }
+    } finally {
+      clearInterval(heartbeat)
     }
   }
 }

@@ -2,25 +2,29 @@
 
 This plan turns the [application review](</home/ahmed/Downloads/Programming Projects/Writing App/docs/APP_REVIEW_2026-10-11.md>) into milestones with testable checkpoints. The first delivery goal is reliable saving and trustworthy AI evidence. Performance improvements and author-facing features follow. Electron stays in place; scene-level knowledge and a web version are separate extensions.
 
-All milestones below are **planned**. Creating this document does not implement their changes. The review describes the current working tree, which already contains unrelated edits; implementation must preserve those edits.
+M0, M1 and M2 are **completed**; M3 is implemented with outstanding semantic quality gates and author review; M4 and later remain planned. Separate [M0](milestones/M0_COMPLETED.md) and [M1](milestones/M1_COMPLETED.md) achievement reports record their results. The separate [M2 achievement report](milestones/M2_COMPLETED.md) records its 12 October checkpoint. See [milestone status](milestones/STATUS.md) for progress. The review covered existing project work, which this implementation preserved.
+
+The [detailed M3 AI quality implementation plan](M3_AI_QUALITY_IMPLEMENTATION_PLAN.md) defines Q0–Q7 for the remaining long-manuscript gaps, with dependencies, acceptance criteria, separate achievement records and a frozen evaluation protocol. Q0–Q4 are completed locally. [Q5 testing is recorded](milestones/M3_AI_QUALITY/Q5_CHECKPOINT.md) with failed readiness gates and independent review pending; Q6–Q7 remain postponed. Measurement, safe review-metadata recovery, evidence-backed verification, question-aware retrieval and evidence-backed candidate generation pass local checks; production semantic improvement remains unmeasured. M4 has not started.
+
+The [21 October continuity follow-up](../AI_FIXES_2026-10-21.md) adds immutable claim bindings and explicit custody roles, distinguishes possession from ownership, and exposes missing role fields as partial coverage. Local review-path tests pass and compatible factual extraction remains reusable. Historical audit failures and scores remain unchanged; live semantic validation and independent review are still pending.
 
 **Delivery sequence and dependencies**
 
-| Milestone | Deliverable | Depends on | Completion checkpoint |
-| --- | --- | --- | --- |
-| M0 | Reproducible baseline and passing CI | None | Strict checks pass without suppressing genuine errors |
-| M1 | Safe manuscript and AI draft saves | Baseline recorded | Failed writes and concurrent edits cannot produce false success |
-| M2 | Fresh, scoped and traceable retrieval | M1 for save-driven invalidation | Current-source, boundary and permission regressions pass |
-| M3 | Reliable AI execution and quality baseline | M2 for end-to-end evidence checks | Auth refresh, stream completion and full-chapter coverage pass |
-| M4 | Consistent allowance and background controls | M3 request identities | Enforced and displayed usage agree; background work respects author controls |
-| M5 | Measured search and UI performance | M1–M4 contracts | Benchmarks improve without losing evidence or recovery |
-| M6 | Evidence navigation and reviewable AI edits | M1–M3; M4 for cost visibility | An author can verify a claim and accept an individual change safely |
-| M7 | External Word edits and accessible workflows | M1, M6 | External changes are reviewable; core workflows work by keyboard |
-| M8 | Scene knowledge and reveal tracking, optional | M2, M3, M6 | Character knowledge respects scene boundaries and source revisions |
-| M9 | Production and distribution readiness | M0–M7; M8 only if included | Supported deployment and packaged-app checks pass |
-| M10 | Web foundation and browser pilot, optional | Reliable desktop contracts through M7 | Shared UI works through desktop and browser adapters |
+| Milestone | Deliverable                                   | Depends on                            | Completion checkpoint                                                        |
+| --------- | --------------------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------- |
+| M0        | Reproducible baseline and passing CI          | None                                  | Strict checks pass without suppressing genuine errors                        |
+| M1        | Safe manuscript and AI draft saves            | Baseline recorded                     | Failed writes and concurrent edits cannot produce false success              |
+| M2        | Fresh, scoped and traceable retrieval         | M1 for save-driven invalidation       | Current-source, boundary and permission regressions pass                     |
+| M3        | Reliable AI execution and quality baseline    | M2 for end-to-end evidence checks     | Auth refresh, stream completion and full-chapter coverage pass               |
+| M4        | Consistent allowance and background controls  | M3 request identities                 | Enforced and displayed usage agree; background work respects author controls |
+| M5        | Measured search and UI performance            | M1–M4 contracts                       | Benchmarks improve without losing evidence or recovery                       |
+| M6        | Evidence navigation and reviewable AI edits   | M1–M3; M4 for cost visibility         | An author can verify a claim and accept an individual change safely          |
+| M7        | External Word edits and accessible workflows  | M1, M6                                | External changes are reviewable; core workflows work by keyboard             |
+| M8        | Scene knowledge and reveal tracking, optional | M2, M3, M6                            | Character knowledge respects scene boundaries and source revisions           |
+| M9        | Production and distribution readiness         | M0–M7; M8 only if included            | Supported deployment and packaged-app checks pass                            |
+| M10       | Web foundation and browser pilot, optional    | Reliable desktop contracts through M7 | Shared UI works through desktop and browser adapters                         |
 
-Implement M1–M4 before expanding AI autonomy or changing the default model. M0 cleanup can proceed alongside urgent fixes, but must pass before any release checkpoint. M9 can follow M7 directly; M8 is not a prerequisite for distributing the reliability improvements.
+Implement M1–M4 before expanding AI autonomy. Any default-model change requires the controlled comparison and documented decision described in the detailed M3 quality plan; a model migration is not assumed. M0 cleanup can proceed alongside urgent fixes, but must pass before any release checkpoint. M9 can follow M7 directly; M8 is not a prerequisite for distributing the reliability improvements.
 
 Each milestone should ship in small changes that separate contracts, behavior and UI where useful. Do not combine the reliability fixes with an Electron migration, general store rewrite or database replacement.
 
@@ -54,10 +58,10 @@ Implementation:
 
 Checkpoint:
 
-- [ ] Strict lint has zero errors and warnings; correctness lint, tests and build pass.
-- [ ] Both dependency audits are run and their results recorded; blocking findings have an explicit resolution.
-- [ ] The baseline includes the review's 207 passing Node tests and 408 grammar checks, without treating those counts as a ceiling for future tests.
-- [ ] CI scopes still include maintained application and backend source.
+- [x] Strict lint has zero errors and warnings; correctness lint, tests and build pass.
+- [x] Both dependency audits are run and their results recorded; blocking findings have an explicit resolution.
+- [x] The baseline includes the review's 207 passing Node tests and 408 grammar checks, without treating those counts as a ceiling for future tests.
+- [x] CI scopes still include maintained application and backend source.
 
 Primary areas: ESLint configuration, package scripts, CI workflow, docs and existing test fixtures. No application refactor is required to complete this milestone.
 
@@ -75,11 +79,11 @@ Implementation:
 
 Checkpoint:
 
-- [ ] Simulated disk and snapshot failures leave recoverable content and show no save-success notification.
-- [ ] Typing immediately before Rewrite appears in the saved snapshot.
-- [ ] Editing while generation runs prevents the older draft from silently replacing newer text.
-- [ ] Switching projects, closing and reopening preserve successful saves; failed saves retain the existing close protection.
-- [ ] A successful retry does not create duplicate chapters or duplicate application events.
+- [x] Simulated disk and snapshot failures leave recoverable content and show no save-success notification.
+- [x] Typing immediately before Rewrite appears in the saved snapshot.
+- [x] Editing while generation runs prevents the older draft from silently replacing newer text.
+- [x] Switching projects, closing and reopening preserve successful saves; failed saves retain the existing close protection.
+- [x] A successful retry does not create duplicate chapters or duplicate application events.
 
 Primary areas: [draft modal](</home/ahmed/Downloads/Programming Projects/Writing App/src/renderer/src/components/modals/ManuscriptDraftModal.jsx>), [filesystem store slice](</home/ahmed/Downloads/Programming Projects/Writing App/src/renderer/src/store/slices/createFileSystemSlice.js>), [editor](</home/ahmed/Downloads/Programming Projects/Writing App/src/renderer/src/components/editor/TiptapEditor.jsx>), document IPC and file manager. Extend manuscript-draft and desktop-integrity coverage.
 
@@ -100,12 +104,12 @@ Implementation:
 
 Checkpoint:
 
-- [ ] Editing, removing and reordering earlier chapters excludes obsolete observations and downstream state.
-- [ ] An arc covering chapters 1–5 is excluded at boundaries 1–4.
-- [ ] Missing checkpoints cannot expose later character attributes as earlier state.
-- [ ] Every context-switch combination obeys its documented source policy.
-- [ ] Expanding a result reads the correct source; reported coverage matches the reads actually performed.
-- [ ] Approved decisions survive source edits with visible citation freshness.
+- [x] Editing, removing and reordering earlier chapters excludes obsolete observations and downstream state.
+- [x] An arc covering chapters 1–5 is excluded at boundaries 1–4.
+- [x] Missing checkpoints cannot expose later character attributes as earlier state.
+- [x] Every context-switch combination obeys its documented source policy.
+- [x] Expanding a result reads the correct source; reported coverage matches the reads actually performed.
+- [x] Approved decisions survive source edits with visible citation freshness.
 
 Primary areas: [project context tools](</home/ahmed/Downloads/Programming Projects/Writing App/src/main/services/projectContextTools.js>), [freshness service](</home/ahmed/Downloads/Programming Projects/Writing App/src/main/services/storyContextStatus.js>), StoryBrainManager, shared context policy, backend context loop and tool schemas. Extend hierarchical-retrieval, story-context and context-efficiency tests.
 
@@ -128,19 +132,25 @@ Implementation:
 
 Checkpoint:
 
-- [ ] A stale caller header cannot override a refreshed token; simultaneous 401s use one refresh.
-- [ ] Every response path rejects false completion after truncation or a missing terminal status.
-- [ ] Failed synthesis preserves beginning and ending events and supports a synthesis-only retry.
-- [ ] Malformed nested output leaves committed analysis unchanged.
-- [ ] Fictional dialogue cannot become an author preference solely because it appeared in an attachment.
-- [ ] Writing review exposes evidence coverage and unavailable checks.
-- [ ] Deterministic integrity cases pass with zero temporal leakage or unsupported completion; quality metrics have a recorded baseline and explicit release thresholds.
+- [x] A stale caller header cannot override a refreshed token; simultaneous 401s use one refresh.
+- [x] Every response path rejects false completion after truncation or a missing terminal status.
+- [x] Failed synthesis preserves beginning and ending events and supports a synthesis-only retry.
+- [x] Malformed nested output leaves committed analysis unchanged.
+- [x] Fictional dialogue cannot become an author preference solely because it appeared in an attachment.
+- [x] Writing review exposes evidence coverage and unavailable checks.
+- [x] Deterministic integrity cases pass with zero temporal leakage or unsupported completion; quality metrics have a recorded baseline and explicit release thresholds.
 
 Primary areas: [request helper](</home/ahmed/Downloads/Programming Projects/Writing App/src/renderer/src/utils/aiRequest.js>), aiStore, [chat controller](</home/ahmed/Downloads/Programming Projects/Writing App/server/src/controllers/chatController.js>), [chapter extraction](</home/ahmed/Downloads/Programming Projects/Writing App/server/src/services/chapterExtraction.js>), chapterWorkflow, memoryExtractor and extraction caches. Extend provider, streaming, memory and extraction-recovery suites.
 
 Record evidence-supported accuracy, contradiction precision/recall, outline adherence, human voice preference, latency and tokens. Live-provider quality runs use a bounded test budget and human review; mocks establish pipeline behavior only. A stronger model becomes a separate evaluated decision.
 
-Review checkpoint: expire authentication, interrupt a response, and fail synthesis after extracting several sections. The app must keep useful work while clearly identifying incomplete results.
+Review checkpoint completed using real Electron/IPC/SQLite and synthetic fault injection. See [M3 achievements](milestones/M3_COMPLETED.md), [verification](milestones/M3_VERIFICATION.json) and [desktop evidence](milestones/M3_DESKTOP_CHECK.json).
+
+The configured provider completed a bounded twelve-case synthetic run. [Recorded quality scores](milestones/M3_QUALITY_REVIEW.json) establish the baseline; evidence anchoring and contradiction precision miss the proposed release thresholds. Keyword outline scoring needs semantic adjudication, and author voice preference remains unmeasured. Those are explicit release gates, not passing results. No provider/model migration was made.
+
+Follow-up: [M3 quality remediation](milestones/M3_QUALITY_REMEDIATION.md) adds source-specific validation, semantic outline checks and 32 annotated cases. The composite automated evaluation now passes its thresholds. Production review preserves uncertain requirements; human meaning/voice review remains pending. Finish the author checkpoint before proceeding to M4.
+
+[The generalization checkpoint](milestones/M3_GENERALIZATION_CHECKPOINT.md) removes test-specific examples and preserves a frozen 20-case first-pass synthetic run plus an offline audit. It exposes same-model scoring limitations; the cases are now observed development data. Representative manuscript testing and blind human meaning/POV/tense/voice assessment remain necessary before claiming general quality.
 
 **M4 — Align usage, scheduling and project AI controls**
 
@@ -340,29 +350,60 @@ Web work remains outside the immediate desktop reliability release. A limited br
 
 **Minimum release regression walkthrough**
 
-| Scenario | Owning milestone | Required result |
-| --- | --- | --- |
-| Disk failure during Create Chapter/Rewrite | M1 | Draft retained; no false save success |
-| Immediate typing followed by Rewrite | M1 | Latest edits included in snapshot |
-| Editing during generation | M1 | Stale replacement becomes a conflict |
-| Chapter edit/removal/reorder after analysis | M2 | Stale/dependent observations excluded |
-| Chapter 1 context with a chapter 5 secret | M2 | No future arc/state leakage |
-| Facts disabled; summaries enabled | M2 | Extracted facts cannot bypass the switch |
-| Summary expansion and coverage | M2 | Correct source coordinates and honest counts |
-| Expired auth with explicit old headers | M3 | Retry uses refreshed token once |
-| Truncated fallback or interrupted stream | M3 | Partial/incomplete output stays explicit |
-| Multi-section chapter synthesis failure | M3 | Ending facts retained; synthesis-only retry |
-| Malformed extraction or quoted fiction | M3 | No invalid merge or false author preference |
-| Midnight/restart/usage-storage outage | M4 | Consistent, idempotent accounting |
-| Background work while the author chats | M4 | Interactive scheduling and pause work |
-| Large manuscript and long streamed chat | M5 | Measured budgets and recovery pass |
-| Selective edit after source changes | M6 | Reviewable conflict; unrelated edits preserved |
-| External DOCX edit with unsaved app text | M7 | Both versions recoverable |
-| Live backup interruption and second-device restore | M9 | Last committed backup restores correctly |
+| Scenario                                           | Owning milestone | Required result                                |
+| -------------------------------------------------- | ---------------- | ---------------------------------------------- |
+| Disk failure during Create Chapter/Rewrite         | M1               | Draft retained; no false save success          |
+| Immediate typing followed by Rewrite               | M1               | Latest edits included in snapshot              |
+| Editing during generation                          | M1               | Stale replacement becomes a conflict           |
+| Chapter edit/removal/reorder after analysis        | M2               | Stale/dependent observations excluded          |
+| Chapter 1 context with a chapter 5 secret          | M2               | No future arc/state leakage                    |
+| Facts disabled; summaries enabled                  | M2               | Extracted facts cannot bypass the switch       |
+| Summary expansion and coverage                     | M2               | Correct source coordinates and honest counts   |
+| Expired auth with explicit old headers             | M3               | Retry uses refreshed token once                |
+| Truncated fallback or interrupted stream           | M3               | Partial/incomplete output stays explicit       |
+| Multi-section chapter synthesis failure            | M3               | Ending facts retained; synthesis-only retry    |
+| Malformed extraction or quoted fiction             | M3               | No invalid merge or false author preference    |
+| Midnight/restart/usage-storage outage              | M4               | Consistent, idempotent accounting              |
+| Background work while the author chats             | M4               | Interactive scheduling and pause work          |
+| Large manuscript and long streamed chat            | M5               | Measured budgets and recovery pass             |
+| Selective edit after source changes                | M6               | Reviewable conflict; unrelated edits preserved |
+| External DOCX edit with unsaved app text           | M7               | Both versions recoverable                      |
+| Live backup interruption and second-device restore | M9               | Last committed backup restores correctly       |
 
 **Recommended first implementation batch**
 
-Start with M0 baseline capture and M1 save contracts/application fixes. Then deliver M2 retrieval integrity and M3 AI completion/auth/summary fixes. Complete M4 before pursuing the larger author features. This addresses all six reproduced P1 defects and the reproduced context-switch bypass, with explicit release evidence.
+M0 baseline/CI, M1 save contracts/application fixes, M2 retrieval integrity and M3 AI execution/quality baseline are implemented. M3 small-case reliability checks pass, but the [31,896-word manuscript checkpoint](milestones/M3_LONG_MANUSCRIPT_CHECKPOINT.md) exposes indexing and continuity gaps, and requires a full-controller chat evaluation because the simplified harness omitted existing safeguards. Address those M3 gaps before M4 usage/background controls or the larger author features. Model quality remains gated by representative evaluation and author review. This addresses all six reproduced P1 defects and the reproduced context-switch bypass, with explicit release evidence.
 
 Calendar estimates should be set after M0 and M1 confirm the actual change size and available development time. The plan defines scope and checkpoints without presenting an unsupported delivery date.
 
+**M3 long-manuscript retest update — 12 October 2026:** The five ordered remediation steps are implemented; see [the separate report](milestones/M3_LONG_MANUSCRIPT_REMEDIATION.md). Both factual indexes and actual controller execution pass, but factual/continuity quality goals remain unmet. Prioritize review response-contract compliance, evidence selection and evidence-backed exception handling; preserve the frozen results and use new material after further changes. M4 remains unstarted.
+
+**M3 half-manuscript live check — 21 October 2026:** At the user's reduced scope, tested only the first eight chapters of the existing floodwall manuscript (about 16,675 words). All eight indexed; the same-model grader credited 6/6 requested core facts with complete assessment coverage. This is not six flawless answers: an overstated explanation, weak source delivery for the rumor question and a quotation transcription error remain. Three model state-tool calls used one-based chapter numbers where zero-based indices were required. All eight clean continuity passes reported partial coverage; the frozen estimated-token cap prevented completion of both revision trials, so continuity recall is inconclusive. See [the full report and audited coverage](../MANUSCRIPT_ACCURACY_2026-10-21.md). No production fixes or additional paid reruns were introduced during the test; release gates remain open.
+
+**M3 continuity-only follow-up — 21 October 2026:** The user authorized a separate run using the same half-manuscript and verified checkpoints. Both edited chapters and both fresh controls finished in 20 provider calls without budget exhaustion. No warnings were published: the definite missing-thumb conflict was missed (0/1 strict positive), and the dialogue age discrepancy received no qualified warning. All four passes reported partial finding coverage. Normalization misread the edited thumb sentence as an absent thumb and failed to align related attributes; retrieval omitted the older wall-age constraint. See [the continuity report](../CONTINUITY_ACCURACY_2026-10-21.md). Fix candidate semantics/pairing and draft-relevant evidence selection before claiming reliable continuity detection; release gates remain open.
+
+**M3 continuity coverage remediation — 21 October 2026:** Implemented draft-relevant original-prose retrieval with reserved evidence slots, anatomical property pairing independent of misread equal values, one bounded repair for invalid/missing-role propositions, policy-aware cached review/provenance refresh and explicit incomplete-check reasons/UI. Candidate policy is v5; outdated contexts require refresh. All 721 app/backend tests, 408 grammar checks, targeted lint and build pass. Offline replay retrieves both earlier target facts and nominates the previously missed thumb claim from recorded extraction output. No additional provider calls were made; revised live accuracy is unmeasured. See [the implementation and validation report](../CONTINUITY_COVERAGE_FIXES_2026-10-21.md). Existing release gates remain open.
+
+**M3 current-policy live recheck — 21 October 2026:** Refreshed seven required preceding chapters and completed all four clean/edited continuity trials in 58 calls, with no cap exhaustion or provider failure. The definite missing-thumb target was detected (1/1 strict positive), with two duplicate warnings for one issue. The dialogue-age change still received no warning because the current twelve-year assertion was omitted despite successful earlier-fact retrieval. Both controls had no published warnings; all four trials still reported partial coverage. Same-model scoring plus literal checks; human review pending. See [the live recheck report](../LIVE_CONTINUITY_RECHECK_2026-10-21.md). Prior results remain preserved. Focus next on omitted comparable assertions, warning consolidation and valid compatible-comparison resolution; release gates remain open.
+
+**M3 hybrid continuity implementation — 21 October 2026:** At the user's request, added a source-anchored constraint ledger and a bounded independent comparison scan alongside AI normalization. Original assertions retain their revisions, coordinates and qualifiers; AI still interprets chronology, dialogue, transfers and supported exceptions. Added validated compatible-restatement and prior-claim-transfer explanations. Candidate policy v6 / constraint policy v1 / verifier v10 require refreshed derived analysis. All 745 application/backend tests and 408 grammar checks, targeted lint and build pass. A read-only replay of unchanged recorded normalization outputs now nominates the wall-age claim against its original 42-year source; the thumb comparison remains present. Zero provider calls; revised live accuracy remains unmeasured and partial coverage/duplicate-warning limitations remain. See [the implementation report](../HYBRID_CONTINUITY_2026-10-21.md). Historical live artifacts and release gates remain unchanged.
+
+**M3 hybrid live recheck — 21 October 2026:** Repeated the same half-manuscript protocol under candidate v6 / constraint v1 / verifier v10. Seven checkpoint refreshes and all four production trials completed in 57 provider calls without cap exhaustion or provider failures. The thumb edit published one warning with a weaker pocketed-hand citation; the grader substituted stronger manuscript quotations and failed strict validation, so the thumb target remains unscored. The exact 42-versus-12 age comparison now reaches verification through source constraints, but inconsistent unknown-time conflict assessments are withheld; no age warning was published. Both controls had no warnings, and all four checks remained partial. All frozen source/baseline/provider-input hashes matched. No retries or production changes were introduced during the run. See [the live hybrid report](../LIVE_HYBRID_CONTINUITY_2026-10-21.md). Improve comparison selection, direct claim support and contextual chronology/dialogue assessment before claiming higher accuracy; release gates remain open.
+
+**M3 continuity reliability fixes — 21 October 2026:** Prioritized direct assertions across both nomination paths and their shared budget, filtered weak independent custody/location matches, retained bounded deferred comparison references, required separate semantic-support assessments for production conflicts and added an anatomy evidence guard. Tightened chronology/dialogue instructions without relaxing unknown-time or qualified-reality gates. Candidate v7 / constraint v2 / verifier v11 require refreshed derived analysis. All 753 app/backend tests, 408 grammar checks, targeted lint and build pass. Zero-call replay of the latest hybrid run now selects the exact missing-thumb assertion and retains the age comparison; historical hashes remain unchanged. No fresh live accuracy measurement. Follow-up passes, full coverage, qualified-warning presentation and duplicate consolidation remain outstanding. See [the report](../CONTINUITY_RELIABILITY_FIXES_2026-10-21.md); release gates remain open.
+
+**M3 short live component check — 21 October 2026:** At the user's shorter scope, ran fresh production nomination/verification on unchanged and edited full thumb/age chapters using prior automatically retrieved original prose, without relabeling checkpoints or measuring fresh retrieval/indexing. All four executions completed in 11 calls / 109,626 provider-reported tokens / 72 seconds; all calls and integrity checks completed normally. Exact direct thumb and age comparisons reached verification, but zero conflicts passed validation: all 19 assessments omitted the newly required claimSupport fields, and thumb chronology was unknown. Both controls had zero accepted conflicts; all four checks remained partial. This exposed our prompt/schema inconsistency (claimSupport requested in prose but omitted from final JSON example) and missing bounded contract-repair handling for that omission. No fixes or reruns inside the frozen test. See [the short live report](../SHORT_LIVE_CONTINUITY_2026-10-21.md). Release gates remain open.
+
+**M3 continuity detection fixes — 21 October 2026:** Fixed the missing claimSupport JSON example and classified omitted/malformed support assessments as repairable response-contract failures. Support-only repair preserves original semantic assessments, while unsupported/unknown meanings remain uncertain without favorable retries. Enabled temporal quotations from original contextual passages containing the immutable claim at its exact position/revision and preserved native sourceId identity through verifier IDs and expansion. Verifier v12 requires derived analysis refresh. All 762 app/backend tests, 408 grammar checks, targeted lint and build pass. A zero-call audit identifies all 19 recorded missing support contracts as repairable and links actual context for 16/19 comparisons; no historical scores or model replies changed. Live accuracy remains unmeasured under v12; partial coverage, dialogue/chronology interpretation and release gates remain open. See [the detection fixes report](../CONTINUITY_DETECTION_FIXES_2026-10-21.md).
+
+**M3 short v12 live recheck — 21 October 2026:** Repeated the same four-case component protocol in a separate directory with the unchanged 16-call / 500k-estimated-token cap. The unchanged thumb control completed with zero conflicts, all nine support contracts present and the direct absent-thumb/stump restatement accepted as explained. Edited thumb nomination selected the exact direct evidence, but both initial verification and its bounded repair returned malformed JSON, stopping the run. Edited thumb is unscored; both age cases were not reached. Seven transport-complete calls / 67,434 reported tokens / 39 seconds; no cap exhaustion or provider-reported truncation. Integrity matched, first outputs preserved, no favorable rerun. This establishes no improved conflict-detection rate; structured-response reliability remains a blocker. See [the short recheck report](../SHORT_LIVE_CONTINUITY_RECHECK_2026-10-21.md). Release gates remain open.
+
+**M3 verification response reliability — 21 October 2026:** Replaced the deeply nested provider response example with a flat continuity-flat-v1 wire format and deterministic decoding into existing evidence/semantic gates. Verifier v13 requires analysis refresh. Two unusable received replies now yield explicit unavailable/uncertain comparisons after the existing single repair, with native/draft review preserving unavailable status and incomplete coverage. Valid siblings remain intact; no extra retries or punctuation repair; provider failures/truncation still propagate where no usable rows exist. All 774 app/backend tests, 408 grammar checks, targeted lint and build pass. A zero-live-call replay preserves both malformed first replies and historical hashes without semantic rescue. Live response-validity and detection improvement remain unmeasured; see [the response fixes report](../CONTINUITY_RESPONSE_FIXES_2026-10-21.md). Release gates remain open.
+
+**M3 comprehensive pre-live fix pass — 22 October 2026:** Completed the requested implementation review before more live calls. Candidate v8 / constraint v3 / retrieval v2 / verifier v14 add a bounded 24-comparison native allowance, six-comparison verification batches, row-level response isolation, duplicate-key rejection, retained results across later batch failure, direct-source proof for conflicts/exceptions, unresolved lexical identity, sentence/name boundaries, hyphenated-age retrieval and evidence-preserving duplicate-warning consolidation. The short evaluator now records failed/unavailable/unrun cases and freezes a 24-call / 750k-estimated-token cap for batching; historical protocols remain unchanged. All 790 app/backend tests, 408 grammar checks, targeted lint, formatting and build pass. Zero-call recorded-output replay retains both exact target facts and reduces thumb constraint-stage omissions from 15 to 3 with the expanded allowance; this is not a live detection score or full coverage. No new provider calls. See [the pre-live report](../PRELIVE_CONTINUITY_FIXES_2026-10-22.md). Remaining interpretation/coverage uncertainty, human review and release gates stay open.
+
+**M3 short live detection check — 22 October 2026:** Four component cases completed under verifier v14 in 16 calls / 167,466 reported tokens / 102 seconds. All sixteen replies parsed and all 41 final comparison contracts were valid; two incomplete age-control assessments were repaired within bounds. Neither edit produced an accepted warning: direct thumb comparison was withheld for unknown time despite a conflict verdict (0/1 strict physical target), and direct age comparisons remained temporally inconsistent or requested missing evidence. Both controls had zero warnings; all four checks remained partial. Some self-reported supported meanings still mix unrelated entities/claims, so response-format success is not semantic accuracy. The short runner used its default 12-comparison nomination allowance, historical automatic original evidence and fresh nomination/verification; no fresh retrieval/indexing/native publication or independent grading. No cap exhaustion, truncation, provider failure or favorable rerun; integrity matched. See [the live report](../LIVE_CONTINUITY_2026-10-22.md). Human review, semantic reliability and release gates remain open.
+
+**App gap review — 22 October 2026:** Reviewed non-continuity reliability and fixed project-scoped recovery/late acknowledgement, session-store false success and dotted-key collisions, project-bound reentry IPC, watcher error/close generations, stale/formatting-aware bounded workspace search with visible unreadable-source coverage, renderer AI cancellation on successful project transitions and asynchronous auth-persistence ordering. All 813 app/backend tests, 408 grammar checks, targeted lint, correctness lint (234 sources), build/preload/chunk checks pass. A separate synthetic benchmark preserves the historical baseline. Native and cloud walkthroughs remain pending; no paid model/service calls were made. See [the app review and remaining priorities](../APP_GAP_AUDIT_2026-10-22.md). M3 semantic reliability, distributed allowance coordination and platform acceptance remain open.
+
+**App reliability follow-up — 22 October 2026:** Added SQLite transactions for allowance reservations/settlements across processes sharing one local database, one-time preserved JSON migration, safe-count validation and explicit storage failures. Consolidated snapshot worker implementations; invalid content, corrupt/missing baselines and invalid changes now fail while preserving files. Added ordered change records, restart replay without a base, correct revert checkpoints and queued cache-aware history deletion. Serialized create/open/close in renderer and native IPC. All 832 app/backend tests, 408 grammar checks, targeted lint, correctness lint (236 sources), formatting and build/preload/chunk checks pass; a minified worker bundle also survives create/restart/read. No live AI/cloud calls or deployment. [Report and upgrade requirements](../APP_RELIABILITY_FOLLOWUP_2026-10-22.md). Supported deployment remains one backend process; distributed coordination, reconciliation, native acceptance and M3 semantic gates remain open.

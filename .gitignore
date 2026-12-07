@@ -9,6 +9,7 @@ out
 !.env.example
 !server/.env.example
 tmp-character-extractor.mjs
-
+docs
 server/data/
 *.recovery-key.json
+test

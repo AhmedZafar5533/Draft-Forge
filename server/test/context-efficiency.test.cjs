@@ -111,7 +111,11 @@ test('on-demand manuscript evidence is requested and cited without making search
     assert.ok(loop.toolsFor({ contextTools: true }).some((item) => item.function.name === tool))
     assert.ok(
       !loop
-        .toolsFor({ contextTools: true, includeNarrativeSummaries: false })
+        .toolsFor({
+          contextTools: true,
+          includeNarrativeSummaries: false,
+          includeStoryFacts: false
+        })
         .some((item) => item.function.name === tool)
     )
   }

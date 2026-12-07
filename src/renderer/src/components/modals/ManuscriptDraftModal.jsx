@@ -1,24 +1,21 @@
-import PropTypes from 'prop-types'
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { FileText, Plus, Pencil, X, Folder, Check, ShieldCheck } from 'lucide-react'
 import { useAIStore } from '../../store/aiStore'
 import { useStore } from '../../store/store'
-import { textToProseMirrorDoc } from '../../utils/textUtils'
+import { extractPlainText } from '../../utils/textUtils'
+import { useProjectStore } from '../../store/projectStore'
+import { createDraftApplication } from '../../utils/manuscriptDraft'
+import { flushPendingSaves, lockDocument } from '../../utils/pendingSaves'
+import { useModalAccessibility } from '../../hooks/useModalAccessibility'
 
 export default function ManuscriptDraftModal() {
   const { pendingManuscriptDraft, dismissManuscriptDraftModal } = useAIStore()
-  const {
-    items,
-    addItem,
-    updateItemContent,
-    addNotification,
-    activeTabId,
-    lastActiveDocumentId,
-    selectedItemId
-  } = useStore()
+  const { items, addNotification, activeTabId, lastActiveDocumentId, selectedItemId } = useStore()
 
   // Find candidate target file for rewrite
   const defaultTargetId = useMemo(() => {
+    if (items[pendingManuscriptDraft?.manuscriptSource?.fileId])
+      return pendingManuscriptDraft.manuscriptSource.fileId
     if (pendingManuscriptDraft?.targetFileId && items[pendingManuscriptDraft.targetFileId]) {
       return pendingManuscriptDraft.targetFileId
     }
@@ -60,10 +57,55 @@ export default function ManuscriptDraftModal() {
   const [selectedFolder, setSelectedFolder] = useState('root')
   const [targetFileId, setTargetFileId] = useState(defaultTargetId)
   const [isApplying, setIsApplying] = useState(false)
+  const modal = useModalAccessibility(
+    !!pendingManuscriptDraft,
+    () => {
+      if (!isApplying) dismissManuscriptDraftModal()
+    },
+    'Save draft to manuscript'
+  )
   const titleInputRef = useRef(null)
+  const applicationRef = useRef(null)
+  const initializedDraft = useRef(null)
+  const projectIdRef = useRef(null)
+  const [source, setSource] = useState(null)
+  const [reviewSource, setReviewSource] = useState(null)
+  const [saveError, setSaveError] = useState('')
+  const [isSourceLoading, setIsSourceLoading] = useState(false)
 
   useEffect(() => {
-    if (pendingManuscriptDraft) {
+    if (!pendingManuscriptDraft) {
+      initializedDraft.current = null
+      return
+    }
+    if (initializedDraft.current !== pendingManuscriptDraft) {
+      initializedDraft.current = pendingManuscriptDraft
+      projectIdRef.current =
+        pendingManuscriptDraft.manuscriptSource?.projectId ||
+        useAIStore.getState().chatSessions[pendingManuscriptDraft.sessionId]?.project_uuid ||
+        useProjectStore.getState().currentProject?.manifest?.id
+      applicationRef.current = createDraftApplication({
+        getProject: () => useProjectStore.getState().currentProject,
+        getStore: () => useStore.getState(),
+        api: window.api,
+        flush: flushPendingSaves,
+        lock: lockDocument,
+        initialCreatedSource: pendingManuscriptDraft.createdSource,
+        onCreated: (createdSource) => {
+          if (pendingManuscriptDraft.messageId) {
+            useAIStore
+              .getState()
+              .updateChatMessageCustom(
+                pendingManuscriptDraft.messageId,
+                { draftCreatedSource: createdSource },
+                pendingManuscriptDraft.sessionId
+              )
+          }
+        }
+      })
+      setSource(null)
+      setReviewSource(null)
+      setSaveError('')
       setMode(pendingManuscriptDraft.action === 'rewrite' ? 'rewrite' : 'create')
       setTitle(pendingManuscriptDraft.title || 'New Chapter')
       setTargetFileId(pendingManuscriptDraft.targetFileId || defaultTargetId)
@@ -73,14 +115,61 @@ export default function ManuscriptDraftModal() {
     }
   }, [pendingManuscriptDraft, defaultTargetId])
 
-  // Escape key handler
   useEffect(() => {
-    const onKey = (e) => {
-      if (e.key === 'Escape' && !isApplying) dismissManuscriptDraftModal()
+    if (!pendingManuscriptDraft || mode !== 'rewrite' || !targetFileId) return
+    let cancelled = false
+    setSource(null)
+    setReviewSource(null)
+    setIsSourceLoading(true)
+    applicationRef.current
+      .captureSource(targetFileId, projectIdRef.current)
+      .then((current) => {
+        if (cancelled) return
+        setReviewSource(current)
+        const original = pendingManuscriptDraft.manuscriptSource
+        if (
+          original?.fileId === targetFileId &&
+          original.expectedRevision === current.expectedRevision
+        ) {
+          setSource(current)
+          setSaveError('')
+        } else {
+          setSaveError(
+            original?.fileId === targetFileId
+              ? 'This chapter changed after generation. Review its current text before replacing it.'
+              : 'Review the current chapter before using it as the source for this rewrite.'
+          )
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) setSaveError(error.message)
+      })
+      .finally(() => {
+        if (!cancelled) setIsSourceLoading(false)
+      })
+    return () => {
+      cancelled = true
     }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [dismissManuscriptDraftModal, isApplying])
+  }, [pendingManuscriptDraft, mode, targetFileId])
+
+  const reviewCurrentVersion = async () => {
+    setIsSourceLoading(true)
+    try {
+      const current = await applicationRef.current.captureSource(targetFileId, projectIdRef.current)
+      setReviewSource(current)
+      if (current.expectedRevision !== reviewSource?.expectedRevision) {
+        setSource(null)
+        setSaveError('The chapter changed again. Review the updated text below before continuing.')
+        return
+      }
+      setSource(current)
+      setSaveError('')
+    } catch (error) {
+      setSaveError(error.message)
+    } finally {
+      setIsSourceLoading(false)
+    }
+  }
 
   if (!pendingManuscriptDraft) return null
 
@@ -88,94 +177,73 @@ export default function ManuscriptDraftModal() {
   const targetDocName =
     targetFileId && items[targetFileId] ? items[targetFileId].name : 'Active Document'
 
-  const handleCreateNew = async () => {
-    if (!title.trim()) {
-      addNotification('error', 'Please enter a chapter title')
-      return
-    }
-    setIsApplying(true)
+  const finishSavedDraft = (fileId, notification) => {
+    addNotification('success', notification)
+    dismissManuscriptDraftModal()
+    const ai = useAIStore.getState()
+    // Optional follow-up work must not turn a confirmed save into a failure message.
+    Promise.resolve()
+      .then(() => ai.refreshAcceptedStyle(pendingManuscriptDraft.sessionId, fileId))
+      .catch((error) => console.error('[ManuscriptDraftModal] Style refresh:', error))
     try {
-      const res = await addItem(selectedFolder, 'file', title.trim())
-      if (!res?.success || !res.id) {
-        throw new Error(res?.error || 'Failed to create file in workspace')
-      }
-      const newFileId = res.id
-      const doc = textToProseMirrorDoc(content, title.trim())
-      await updateItemContent(newFileId, doc)
-      useAIStore.getState().refreshAcceptedStyle(pendingManuscriptDraft.sessionId, newFileId)
-      useAIStore
-        .getState()
-        .scheduleStoryRefresh(
-          useAIStore.getState().chatSessions[pendingManuscriptDraft.sessionId]?.project_id
-        )
-
-      // Smoothly minimize AI chat if on full tab
+      ai.scheduleStoryRefresh(ai.chatSessions[pendingManuscriptDraft.sessionId]?.project_id)
       const store = useStore.getState()
       if (store.activeTabId === 'ai-chat' || store.openTabs.includes('ai-chat')) {
         store.openAISidebar()
         store.closeTab('ai-chat')
       }
-      store.setActiveTab(newFileId)
+      store.setActiveTab(fileId)
+    } catch (error) {
+      console.error('[ManuscriptDraftModal] Saved, but follow-up failed:', error)
+    }
+  }
 
-      addNotification('success', `Created chapter: "${title.trim()}" and opened in editor!`)
-      dismissManuscriptDraftModal()
-    } catch (err) {
-      console.error('[ManuscriptDraftModal] Create failed:', err)
-      addNotification('error', `Failed to create chapter: ${err.message}`)
+  const handleCreateNew = async () => {
+    if (!title.trim()) {
+      addNotification('error', 'Please enter a chapter title')
+      return
+    }
+    if (isApplying) return
+    setIsApplying(true)
+    setSaveError('')
+    try {
+      const result = await applicationRef.current.create({
+        projectId: projectIdRef.current,
+        folderId: selectedFolder,
+        title: title.trim(),
+        content
+      })
+      finishSavedDraft(result.fileId, `Created chapter: "${title.trim()}" and opened in editor!`)
+    } catch (error) {
+      setSaveError(error.message)
+      addNotification(
+        'error',
+        `Failed to create chapter: ${error.message}. Your draft is still available.`
+      )
     } finally {
       setIsApplying(false)
     }
   }
 
   const handleApplyRewrite = async () => {
-    if (!targetFileId) {
-      addNotification('error', 'No target chapter selected to rewrite')
-      return
-    }
+    if (!source || isApplying) return
     setIsApplying(true)
+    setSaveError('')
     try {
-      // 1. Take safety snapshot
-      const currentItem = items[targetFileId]
-      const currentContent = currentItem?.content || ''
-      if (window.api?.snapshot?.create) {
-        await window.api.snapshot.create(
-          targetFileId,
-          currentContent,
-          `Before AI Rewrite (${new Date().toLocaleTimeString()})`,
-          true
-        )
-      }
-
-      // 2. Convert and write new content
-      const doc = textToProseMirrorDoc(content, currentItem?.name || title)
-      await updateItemContent(targetFileId, doc)
-      useAIStore.getState().refreshAcceptedStyle(pendingManuscriptDraft.sessionId, targetFileId)
-      useAIStore
-        .getState()
-        .scheduleStoryRefresh(
-          useAIStore.getState().chatSessions[pendingManuscriptDraft.sessionId]?.project_id
-        )
-
-      // 3. Dispatch live update event for open editor
-      window.dispatchEvent(
-        new CustomEvent('editor:applyContent', {
-          detail: { fileId: targetFileId, content: doc }
-        })
+      const currentItem = useStore.getState().items[targetFileId]
+      const result = await applicationRef.current.rewrite(
+        source,
+        content,
+        currentItem?.name || title
       )
-
-      // Smoothly minimize AI chat if on full tab
-      const store = useStore.getState()
-      if (store.activeTabId === 'ai-chat' || store.openTabs.includes('ai-chat')) {
-        store.openAISidebar()
-        store.closeTab('ai-chat')
-      }
-      store.setActiveTab(targetFileId)
-
-      addNotification('success', `Rewrote "${targetDocName}"! Safety backup snapshot created.`)
-      dismissManuscriptDraftModal()
-    } catch (err) {
-      console.error('[ManuscriptDraftModal] Rewrite failed:', err)
-      addNotification('error', `Failed to apply rewrite: ${err.message}`)
+      finishSavedDraft(result.fileId, `Rewrote "${targetDocName}"! Safety backup snapshot created.`)
+    } catch (error) {
+      setSaveError(error.message)
+      if (error.code === 'CONFLICT') setSource(null)
+      addNotification(
+        'error',
+        `Failed to apply rewrite: ${error.message}. Your draft is still available.`
+      )
     } finally {
       setIsApplying(false)
     }
@@ -187,6 +255,7 @@ export default function ManuscriptDraftModal() {
       onClick={() => !isApplying && dismissManuscriptDraftModal()}
     >
       <div
+        {...modal}
         className="w-full max-w-xl bg-[var(--surface-1)] rounded-2xl border border-[var(--border-strong)] shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 flex flex-col max-h-[85vh]"
         onClick={(e) => e.stopPropagation()}
       >
@@ -202,6 +271,7 @@ export default function ManuscriptDraftModal() {
             </p>
           </div>
           <button
+            aria-label="Close manuscript draft dialog"
             onClick={dismissManuscriptDraftModal}
             disabled={isApplying}
             className="text-[var(--muted)] hover:text-[var(--text)] p-1 rounded-md hover:bg-[var(--surface-3)] transition-colors shrink-0 disabled:opacity-40"
@@ -214,6 +284,7 @@ export default function ManuscriptDraftModal() {
         <div className="flex border-b border-[var(--border)] px-5 pt-3 gap-2 bg-[var(--surface-1)]">
           <button
             onClick={() => setMode('create')}
+            disabled={isApplying}
             className={`flex items-center gap-1.5 pb-2.5 px-2 text-xs font-medium border-b-2 transition-colors ${
               mode === 'create'
                 ? 'border-[var(--accent)] text-[var(--accent)]'
@@ -226,6 +297,7 @@ export default function ManuscriptDraftModal() {
           {files.length > 0 && (
             <button
               onClick={() => setMode('rewrite')}
+              disabled={isApplying}
               className={`flex items-center gap-1.5 pb-2.5 px-2 text-xs font-medium border-b-2 transition-colors ${
                 mode === 'rewrite'
                   ? 'border-[var(--accent)] text-[var(--accent)]'
@@ -250,6 +322,7 @@ export default function ManuscriptDraftModal() {
                   ref={titleInputRef}
                   type="text"
                   value={title}
+                  disabled={isApplying}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="e.g. Chapter 3: The Frozen Gate"
                   className="w-full px-3.5 py-2 text-xs bg-[var(--surface-2)] border border-[var(--border)] rounded-xl text-[var(--text)] placeholder-[var(--muted)] focus:outline-none focus:border-[var(--accent)] transition-all"
@@ -263,6 +336,7 @@ export default function ManuscriptDraftModal() {
                 <div className="relative">
                   <select
                     value={selectedFolder}
+                    disabled={isApplying}
                     onChange={(e) => setSelectedFolder(e.target.value)}
                     className="w-full px-3.5 py-2 text-xs bg-[var(--surface-2)] border border-[var(--border)] rounded-xl text-[var(--text)] focus:outline-none focus:border-[var(--accent)] appearance-none cursor-pointer"
                   >
@@ -287,6 +361,7 @@ export default function ManuscriptDraftModal() {
                 </label>
                 <select
                   value={targetFileId || ''}
+                  disabled={isApplying}
                   onChange={(e) => setTargetFileId(e.target.value)}
                   className="w-full px-3.5 py-2 text-xs bg-[var(--surface-2)] border border-[var(--border)] rounded-xl text-[var(--text)] focus:outline-none focus:border-[var(--accent)] cursor-pointer"
                 >
@@ -306,6 +381,30 @@ export default function ManuscriptDraftModal() {
                 </span>
               </div>
             </>
+          )}
+
+          {saveError && (
+            <div role="alert" className="text-xs text-red-600 space-y-2">
+              <p>{saveError}</p>
+              {mode === 'rewrite' && !source && reviewSource && (
+                <>
+                  <p className="text-[var(--muted)]">Current chapter text:</p>
+                  <div className="max-h-40 overflow-y-auto whitespace-pre-wrap text-[var(--text)]">
+                    {extractPlainText(reviewSource.content)}
+                  </div>
+                  <button
+                    onClick={reviewCurrentVersion}
+                    disabled={isApplying || isSourceLoading}
+                    className="underline font-medium"
+                  >
+                    I reviewed the current chapter — use this version
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+          {isSourceLoading && mode === 'rewrite' && (
+            <p className="text-xs text-[var(--muted)]">Checking the saved chapter…</p>
           )}
 
           {/* Draft Preview Box */}
@@ -332,7 +431,7 @@ export default function ManuscriptDraftModal() {
           </button>
           <button
             onClick={mode === 'create' ? handleCreateNew : handleApplyRewrite}
-            disabled={isApplying}
+            disabled={isApplying || (mode === 'rewrite' && (!source || isSourceLoading))}
             className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--accent)] text-white text-xs font-medium hover:opacity-90 active:scale-95 transition-all shadow-sm disabled:opacity-50"
           >
             {isApplying ? (

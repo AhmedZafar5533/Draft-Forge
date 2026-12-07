@@ -5,11 +5,14 @@
   "scripts": {
     "test": "node --test --test-isolation=none --test-reporter=tap test/*.test.cjs",
     "start": "node index.js",
-    "dev": "nodemon index.js"
+    "dev": "node --watch index.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "description": "",
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1053.0",
@@ -21,7 +24,6 @@
     "express-rate-limit": "^8.5.2",
     "mongoose": "^9.6.3",
     "morgan": "^1.10.1",
-    "nodemon": "^3.1.14",
     "openai": "^6.38.0"
   }
 }

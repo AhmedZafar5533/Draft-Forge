@@ -92,10 +92,27 @@ const VersionHistorySidebar = () => {
           ...result.content,
           title: currentTitle
         }
-        const saved = await persistDocument(fileId, () =>
-          window.api.file.write(fileId, restoredContent, { isRestore: true, allowEmpty: true })
+        const projectId = useStore.getState().fileSystemProjectId
+        const saved = await persistDocument(
+          fileId,
+          () =>
+            window.api.file.write(fileId, restoredContent, {
+              isRestore: true,
+              allowEmpty: true,
+              projectId
+            }),
+          { retryOnFlush: false }
         )
         if (!saved.success) throw new Error(saved.error || 'Unable to save restored snapshot')
+        if (useStore.getState().fileSystemProjectId !== projectId)
+          throw new Error('The project changed after restoring the manuscript')
+        if (saved.wordCopy?.success === false)
+          useStore
+            .getState()
+            .addNotification(
+              'error',
+              `Manuscript restored, but the Word copy could not update: ${saved.wordCopy.error}`
+            )
         useStore.getState().setItemContentInMemory(fileId, restoredContent)
         closeSnapshotView()
         setShowSuccess({

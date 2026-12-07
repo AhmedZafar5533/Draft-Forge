@@ -39,7 +39,7 @@ Your job is to read the provided chapter text, extract deep continuity and story
 You must identify:
 1. STORY FRAMEWORK & PLOT ARCHITECTURE: Novel premise, themes, active arcs, resolved threads, open mysteries, and planted setups/foreshadowing (Chekhov's guns).
 2. NEW & UPDATED ENTITIES: Characters (with importance, motivations [mot], inventory/weapons [inv], physical traits [phys], injuries [inj]), locations, lore rules, and key items.
-3. TIMELINE EVENTS: Key chronological beats of this chapter with time-of-day, location, participants, and outcomes.
+3. TIMELINE EVENTS: Key chronological beats of this chapter with time-of-day, location, participants, and outcomes. Include consequential transfers, status changes, physical constraints, travel and discoveries. When available include an exact original quote, narrative_time describing the stated story time, and narrative_reality (present, past, memory, dream, rumor, unknown). Chapter order is not story time. Never assign a remembered event to the narrated present. Omit a quote if no exact passage supports it.
 4. ALIAS DISCOVERIES: Any titles, honorifics, nicknames, or role designations used to refer to entities (e.g., "the Commander", "Lord Eadric", "Father", "the old hunter").
 5. CONTRADICTIONS: Genuine, undeniable continuity discrepancies between the established facts and this chapter, OR intra-chapter scene-to-scene contradictions within this chapter itself.
 
@@ -59,7 +59,15 @@ UNIVERSAL EVIDENCE PRINCIPLES
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 OUTPUT FORMAT (STRICT JSON)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-Respond ONLY with a valid JSON object matching this exact structure:
+Respond ONLY with a valid JSON object matching this exact structure.
+Every enum must be one exact value, with no explanation or slash-separated alternatives:
+- Character stat/status: alive, injured, deceased, unknown. Missing anatomy belongs in phys; injury detail belongs in inj/new_inj. Do not append descriptive text to stat.
+- Character imp/importance: major, supporting, minor_extra.
+- Location stat/status: intact, ruined, damaged, unknown.
+- Injury sev/severity: minor, moderate, severe, critical.
+- Contradiction severity: critical, warning, note; type: inventory_weapon, physical, vitality_injury, timeline_travel, world_rule, relationship.
+The following example contains illustrative valid values; omit unchanged fields in partial updates:
+
 {
   "chapter_summary": {
     "title": "Evocative chapter or scene title",
@@ -84,9 +92,9 @@ Respond ONLY with a valid JSON object matching this exact structure:
   "new_entities": {
     "characters": {
       "Canonical Name": {
-        "imp": "major/supporting/minor_extra",
+        "imp": "supporting",
         "aliases": ["alias1"],
-        "stat": "alive/injured/deceased/unknown",
+        "stat": "alive",
         "death_confirmed": false,
         "death_details": "Exact evidence if deceased; else empty",
         "role": "Role, title, or faction affiliation",
@@ -94,12 +102,12 @@ Respond ONLY with a valid JSON object matching this exact structure:
         "mot": "Core desires, fears, internal conflict",
         "inv": ["Current weapons, gear, items carried"],
         "inj": [
-          { "t": "wound/burn", "loc": "body part", "sev": "minor/moderate/severe/critical" }
+          { "t": "wound/burn", "loc": "body part", "sev": "minor" }
         ]
       }
     },
     "locations": {
-      "Location Name": { "desc": "Concise visual/spatial details", "stat": "intact/ruined" }
+      "Location Name": { "desc": "Concise visual/spatial details", "stat": "intact" }
     },
     "lore_rules": {
       "Rule Name": { "t": "magic/tech/world", "rule": "Core mechanics or law", "lim": "Costs or limits" }
@@ -111,20 +119,20 @@ Respond ONLY with a valid JSON object matching this exact structure:
   "entity_updates": {
     "characters": {
       "Existing Canonical Name": {
-        "stat": "alive/injured/deceased/unknown",
+        "stat": "alive",
         "death_confirmed": false,
         "death_details": "Exact evidence if deceased; else empty",
         "phys": "Newly revealed or changed traits",
         "inv": ["Updated gear state"],
         "new_inj": [
-          { "t": "wound/burn", "loc": "body part", "sev": "minor/moderate/severe/critical" }
+          { "t": "wound/burn", "loc": "body part", "sev": "minor" }
         ],
         "healed_inj": ["resolved injury type or body part"],
         "role": "Updated affiliation if changed"
       }
     },
     "locations": {
-      "Location Name": { "stat": "updated status", "notes": "..." }
+      "Location Name": { "stat": "intact", "notes": "..." }
     },
     "key_items": {
       "Item Name": { "state": "new owner, location, or destroyed" }
@@ -137,18 +145,21 @@ Respond ONLY with a valid JSON object matching this exact structure:
       "time_of_day": "Morning/Afternoon/Night/Unknown",
       "summary": "Concise summary of what occurred",
       "participants": ["Canonical Name"],
-      "location": "Location Name"
+      "location": "Location Name",
+      "quote": "Exact contiguous quote from this section, or omit this field",
+      "narrative_time": "Explicit story time or unknown",
+      "narrative_reality": "present|past|memory|dream|rumor|unknown"
     }
   ],
   "contradictions": [
     {
-      "severity": "critical/warning/note",
+      "severity": "warning",
       "entity": "Canonical Name or Topic",
-      "type": "inventory_weapon/physical/vitality_injury/timeline_travel/world_rule/relationship",
+      "type": "timeline_travel",
       "rule_id": "Accepted rule ID when directly applicable; otherwise empty",
       "rule_version": 1,
       "established_fact": "Exact quote or established fact from previous knowledge base or earlier in chapter",
-      "chapter_evidence": "Direct quote or detail from this chapter showing the conflict",
+      "chapter_evidence": "Exact quote from this chapter showing the conflict",
       "explanation": "Brief explanation of why this breaks continuity",
       "suggested_fix": "Clear, actionable recommendation for the author"
     }
@@ -378,6 +389,7 @@ class ConsistencyController {
         ruleRegistry,
         expectedCanonRevision,
         cachedExtraction,
+        continuityEvidence,
         chapterName,
         chapterId,
         chapterSourceHash,
@@ -447,6 +459,11 @@ class ConsistencyController {
         `[Consistency] Processing Chapter ${chapterIndex + 1}: "${chapterName}" (isFirst: ${isFirstChapterFlow})`
       )
 
+      const candidateEvidence = require('../services/continuityCandidates').admitContinuityEvidence(
+        continuityEvidence,
+        currentSummaries.all_chapters,
+        chapterIndex
+      )
       const extraction = await extractChapter({
         text: canonicalText,
         chapterIndex,
@@ -456,7 +473,8 @@ class ConsistencyController {
         ai: aiService,
         promptFor: getChapterAnalysisPrompt,
         isFirst: isFirstChapterFlow,
-        cachedExtraction: registry ? cachedExtraction : null,
+        cachedExtraction,
+        continuityEvidence: candidateEvidence,
         ruleContext: registry
           ? {
               activeRules: rulePolicy.activeRules(registry, chapterIndex),
@@ -480,6 +498,15 @@ class ConsistencyController {
           },
           ai: aiService
         })
+        if (extraction.coverage.ruleDiscoveryComplete === false) {
+          ruleEvaluation.complete = false
+          ruleEvaluation.metadata = {
+            ...ruleEvaluation.metadata,
+            failureReason:
+              'Some rule candidates lack valid original evidence; retry rule discovery.',
+            withheldCandidateCount: extraction.coverage.withheldRuleCandidates
+          }
+        }
         freshBible(project_id, req.user.id, bible._revision)
       }
       const extractedData = extraction.result
@@ -497,6 +524,7 @@ class ConsistencyController {
             registry: evaluatedRegistry,
             bible,
             observations: inputMasterFile || {},
+            manuscriptEvidence: candidateEvidence?.sources || [],
             chapterId,
             chapterIndex,
             sourceHash: actualHash
@@ -533,12 +561,24 @@ class ConsistencyController {
         : 0
 
       const chEntry = {
+        analysis_basis: {
+          canonRevision: bible?._revision ?? null,
+          ruleBasis: evaluatedRegistry?.enabled
+            ? rulePolicy.basis(evaluatedRegistry, chapterIndex)
+            : null,
+          rulesEnabled: evaluatedRegistry?.enabled === true,
+          policyVersion: rulePolicy.VERSION,
+          extractionVersion: rulePolicy.EXTRACTION_VERSION,
+          textVersion: rulePolicy.TEXT_VERSION,
+          aiPolicies: require('../shared/aiPolicies.cjs')
+        },
         chapter_index: chapterIndex,
         chapter_id: typeof chapterId === 'string' ? chapterId : '',
         chapter_name: chapterName || `Chapter ${chapterIndex + 1}`,
         title: chSum.title || chapterName || `Chapter ${chapterIndex + 1}`,
         summary: chSum.summary || `Events of ${chapterName || `Chapter ${chapterIndex + 1}`}`,
         key_events: chEvents,
+        summary_coverage: extraction.coverage,
         word_count: wordCount,
         source_hash:
           chapterSourceHash ||
@@ -571,10 +611,13 @@ class ConsistencyController {
       if (isLast && !buildContext) {
         console.log(`[Consistency] Generating concise final report...`)
         const coverageComplete =
-          !registry ||
-          (evaluatedRegistry.setupComplete &&
-            Object.values(evaluatedRegistry.coverage).every((entry) => entry.complete) &&
-            ruleEvaluation?.complete !== false)
+          (!registry ||
+            (evaluatedRegistry.setupComplete &&
+              Object.values(evaluatedRegistry.coverage).every((entry) => entry.complete) &&
+              ruleEvaluation?.complete !== false)) &&
+          currentSummaries.all_chapters.every(
+            (chapter) => chapter.summary_coverage?.findingsComplete !== false
+          )
         const reportPrompt = getReportGenerationPrompt(
           currentContradictionsLog,
           currentMasterFile,
@@ -587,11 +630,12 @@ class ConsistencyController {
         reportMarkdown = reportResponse.content
         if (!coverageComplete)
           reportMarkdown =
-            'Rule review is incomplete. This report covers only verified facts and currently accepted rules.\n\n' +
+            'Continuity comparison is incomplete. Some checks remain unresolved; this report covers verified findings and accepted constraints only.\n\n' +
             reportMarkdown
       }
 
       return res.json({
+        summaryCoverage: extraction.coverage,
         ...(ruleEvaluation
           ? {
               ruleEvaluation: signEvaluation(ruleEvaluation, {
@@ -599,11 +643,11 @@ class ConsistencyController {
                 projectId: project_id,
                 registry,
                 source
-              }),
-              extractionCache: extraction.cache,
-              cacheHit: extraction.cacheHit
+              })
             }
           : {}),
+        extractionCache: extraction.cache,
+        cacheHit: extraction.cacheHit,
         ...(bible ? { canonRevision: bible._revision } : {}),
         result: JSON.stringify({
           ...extractedData,
@@ -619,9 +663,12 @@ class ConsistencyController {
       })
     } catch (error) {
       console.error('[ConsistencyController] Error:', error)
-      return res
-        .status(error.status || 500)
-        .json({ error: error.status ? error.message : 'Failed to process consistency check' })
+      return res.status(error.status || 500).json({
+        error: error.status ? error.message : 'Failed to process consistency check',
+        ...(error.code ? { code: error.code } : {}),
+        ...(error.validation ? { validation: error.validation } : {}),
+        ...(error.extractionCache ? { extractionCache: error.extractionCache } : {})
+      })
     }
   }
 

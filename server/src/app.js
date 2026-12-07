@@ -29,6 +29,11 @@ app.use(
       // Allow requests with no origin (e.g. main process, node fetch, or curl)
       if (!origin) return callback(null, true)
 
+      // The OAuth callback page submits tokens back to this backend origin.
+      if (process.env.BACKEND_URL && origin === new URL(process.env.BACKEND_URL).origin) {
+        return callback(null, true)
+      }
+
       // Allow local development, file protocol, custom app protocols, or null origin
       if (
         origin.startsWith('http://localhost:') ||
@@ -43,6 +48,7 @@ app.use(
       return callback(new Error('Not allowed by CORS'))
     },
     methods: ['GET', 'POST', 'PUT', 'DELETE'],
+    exposedHeaders: ['X-Auth-Rejected', 'X-Request-ID'],
     credentials: true
   })
 )
@@ -58,6 +64,12 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }))
 app.use(authMiddleware)
 
 app.get('/health', (req, res) => res.json({ status: 'ok' }))
+app.get('/ready', (req, res) => {
+  const { checkReadiness } = require('./services/readiness')
+  const readiness = checkReadiness({ mongoState: require('mongoose').connection.readyState })
+  res.setHeader('Cache-Control', 'no-store')
+  res.status(readiness.ready ? 200 : 503).json(readiness)
+})
 
 // Routes with explicit middleware chains
 app.use(

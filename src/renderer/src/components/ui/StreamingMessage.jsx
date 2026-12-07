@@ -920,12 +920,23 @@ export const StreamingBubble = memo(
         openManuscriptDraftModal({
           action,
           sessionId,
+          manuscriptSource: msg.manuscriptSource,
+          createdSource: msg.draftCreatedSource,
+          messageId: msg.id,
           title: draftDetails?.suggestedTitle || 'New Chapter Draft',
           content: draftDetails?.cleanProse || cleanMessageContent(msg.content).text,
           wordCount: draftDetails?.wordCount || 0
         })
       },
-      [openManuscriptDraftModal, msg.content, draftDetails, sessionId]
+      [
+        openManuscriptDraftModal,
+        msg.content,
+        msg.manuscriptSource,
+        msg.draftCreatedSource,
+        msg.id,
+        draftDetails,
+        sessionId
+      ]
     )
 
     const handleOpenInEditor = useCallback(() => {

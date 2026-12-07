@@ -31,20 +31,22 @@ async function embed(req, res) {
     )
       fail('Invalid search embedding batch')
     const state = context.getStore()
-    state?.reserve(Math.ceil(texts.join('').length / 2))
     if (state && ++state.calls > 50) fail('AI task call limit exceeded', 429)
     const client = new OpenAI({
       apiKey: process.env.AI_EMBEDDING_API_KEY,
       baseURL: process.env.AI_EMBEDDING_BASE_URL,
       maxRetries: 0
     })
+    const reservation = state?.reserve(Math.ceil(texts.join('').length / 2))
     const result = await client.embeddings.create(
       { model: process.env.AI_EMBEDDING_MODEL, input: texts, encoding_format: 'float' },
       { signal: state?.signal, timeout: 20000 }
     )
     if (state && result.usage) {
+      state.settle?.(reservation, result.usage)
       state.tokens += result.usage.total_tokens || 0
-      state.promptTokens = (state.promptTokens || 0) + (result.usage.prompt_tokens || result.usage.total_tokens || 0)
+      state.promptTokens =
+        (state.promptTokens || 0) + (result.usage.prompt_tokens || result.usage.total_tokens || 0)
     }
     const vectors = result.data.sort((a, b) => a.index - b.index).map((item) => item.embedding)
     if (

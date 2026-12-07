@@ -1,3 +1,4 @@
+import { getOrderedManuscriptFiles } from './utils/textUtils'
 import { flushPendingSaves } from './utils/pendingSaves'
 import { Suspense, lazy, useRef, useEffect, useState, useCallback } from 'react'
 // Lazy load non-critical modals
@@ -33,6 +34,20 @@ const FileSearchModal = lazy(() => import('./components/modals/FileSearchModal')
 const KeyboardShortcutsModal = lazy(() => import('./components/modals/KeyboardShortcutsModal'))
 const DatabaseExplorerModal = lazy(() => import('./components/modals/DatabaseExplorerModal'))
 const App = () => {
+  useEffect(
+    () =>
+      window.electron?.ipcRenderer?.on('project:watchError', (...args) => {
+        const update = args.at(-1)
+        if (update?.projectPath === useProjectStore.getState().currentProject?.path)
+          useStore
+            .getState()
+            .addNotification(
+              'error',
+              `External file monitoring stopped: ${update.error}. Reopen this project to retry.`
+            )
+      }),
+    []
+  )
   const isResizingApp = useRef(false) // Ref for resizing splitter
   const [isDbExplorerOpen, setIsDbExplorerOpen] = useState(false)
 
@@ -79,6 +94,46 @@ const App = () => {
     syncManifest,
     closeProject
   } = useProjectStore()
+
+  // Project scheduling must stay active when the chat view is closed.
+  useEffect(() => {
+    const onSaved = (event) => {
+      const project = useProjectStore.getState().currentProject
+      if (
+        project &&
+        getOrderedManuscriptFiles(useStore.getState().items).some(
+          (file) => file.id === event.detail?.id
+        )
+      )
+        useAIStore.getState().scheduleStoryRefresh(project.path)
+    }
+    window.addEventListener('writing:saved', onSaved)
+    return () => {
+      window.removeEventListener('writing:saved', onSaved)
+      useAIStore.getState().cancelStoryRefresh()
+    }
+  }, [currentProject?.path])
+
+  // Load chat sessions and sync manifest on mount/project change
+  useEffect(() => {
+    if (!window.api?.sync?.onStatus) return
+    let active = true
+    const update = (status) => {
+      if (active && status.projectPath === useProjectStore.getState().currentProject?.path)
+        useStore.getState().setBackupStatus(status)
+    }
+    const unsubscribe = window.api.sync.onStatus(update)
+    window.api.sync
+      .status()
+      .then(update)
+      .catch((error) => {
+        if (active) useStore.getState().setBackupStatus({ status: 'error', message: error.message })
+      })
+    return () => {
+      active = false
+      unsubscribe()
+    }
+  }, [currentProject?.path])
 
   // Load chat sessions and sync manifest on mount/project change
   useEffect(() => {

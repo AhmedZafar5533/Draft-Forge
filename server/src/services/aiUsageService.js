@@ -3,6 +3,7 @@
 const mongoose = require('mongoose')
 const UserAIUsage = require('../models/UserAIUsage')
 const User = require('../models/User')
+const { allowance } = require('./aiAllowance')
 
 /**
  * Atomically record user token usage into MongoDB.
@@ -43,7 +44,7 @@ async function recordUserUsage({
   const safeOutput = Math.max(0, Number(outputTokens) || Number(completionTokens) || 0)
   const safeCacheHit = Math.max(0, Number(cacheHitTokens) || 0)
   const safeCacheMiss = Math.max(0, Number(cacheMissTokens) || 0)
-  const safeTotal = Math.max(0, Number(totalTokens) || (safePrompt + safeOutput))
+  const safeTotal = Math.max(0, Number(totalTokens) || safePrompt + safeOutput)
   const safeCalls = Math.max(0, Number(calls) || 0)
   const date = new Date().toISOString().slice(0, 10)
   const ledgerId = `${userId}:${date}`
@@ -106,20 +107,43 @@ async function recordUserUsage({
  * @param {string} userId
  * @param {number} days
  */
-async function getUserUsageSummary(userId, days = 7) {
+async function getUserUsageSummary(userId, days = 7, ledger = allowance) {
   if (!userId) return null
-  if (mongoose.connection.readyState !== 1) {
-    return { error: 'Database unavailable' }
-  }
-
   const today = new Date().toISOString().slice(0, 10)
-  const todayUsage = await UserAIUsage.findById(`${userId}:${today}`).lean()
-  const history = await UserAIUsage.find({ userId })
-    .sort({ date: -1 })
-    .limit(days)
-    .lean()
-
   const dailyLimit = Number(process.env.AI_DAILY_TOKEN_LIMIT || 5000000)
+  if (!Number.isSafeInteger(dailyLimit) || dailyLimit <= 0)
+    throw Error('Invalid AI allowance limit')
+  // Admission and display use the same durable balance, even while MongoDB is offline.
+  // Historical Mongo counters remain available for days predating this ledger.
+  const current = ledger.summary(userId, today, dailyLimit)
+  if (current?.accountingSource && (current.settledTokens || current.effectiveUsedTokens)) {
+    const history = []
+    for (let index = 0; index < Math.min(90, Math.max(1, days)); index++) {
+      const day = new Date(Date.parse(today) - index * 86400000).toISOString().slice(0, 10)
+      const entry = ledger.summary(userId, day, dailyLimit)
+      if (entry) history.push(entry)
+    }
+    return { userId, today: current, history }
+  }
+  if (mongoose.connection.readyState !== 1) {
+    return {
+      userId,
+      today: current || {
+        date: today,
+        totalTokens: 0,
+        settledTokens: 0,
+        reservedTokens: 0,
+        unresolvedTokens: 0,
+        effectiveUsedTokens: 0,
+        dailyLimit,
+        remainingTokens: dailyLimit,
+        accountingSource: 'durable_allowance'
+      },
+      history: []
+    }
+  }
+  const todayUsage = await UserAIUsage.findById(`${userId}:${today}`).lean()
+  const history = await UserAIUsage.find({ userId }).sort({ date: -1 }).limit(days).lean()
 
   return {
     userId,
@@ -133,7 +157,15 @@ async function getUserUsageSummary(userId, days = 7) {
       totalTokens: todayUsage?.totalTokens || 0,
       requestCount: todayUsage?.requestCount || 0,
       dailyLimit,
-      remainingTokens: Math.max(0, dailyLimit - (todayUsage?.totalTokens || 0))
+      remainingTokens: current?.remainingTokens ?? dailyLimit,
+      ...(current
+        ? {
+            effectiveUsedTokens: current.effectiveUsedTokens,
+            reservedTokens: current.reservedTokens,
+            unresolvedTokens: current.unresolvedTokens,
+            accountingSource: current.accountingSource
+          }
+        : {})
     },
     history: history.map((entry) => ({
       date: entry.date,

@@ -7,7 +7,7 @@ const UserAIUsage = require('../src/models/UserAIUsage')
 const User = require('../src/models/User')
 const { getUserUsageSummary } = require('../src/services/aiUsageService')
 
-test('token usage is accurately logged per user and never overlaps across concurrent requests', async (t) => {
+test('token usage is accurately logged per user and never overlaps across concurrent requests', async () => {
   // If MongoDB is not connected (e.g. running unit tests offline), we test against a mock or ensure readyState check
   const isMongoConnected = mongoose.connection.readyState === 1
 
@@ -18,10 +18,20 @@ test('token usage is accurately logged per user and never overlaps across concur
       statusCode: 200,
       headersSent: false,
       writableEnded: false,
-      setHeader(k, v) { headers[k] = v },
-      status(code) { this.statusCode = code; return this },
-      json(data) { this.writableEnded = true; this.body = data },
-      end() { this.writableEnded = true },
+      setHeader(k, v) {
+        headers[k] = v
+      },
+      status(code) {
+        this.statusCode = code
+        return this
+      },
+      json(data) {
+        this.writableEnded = true
+        this.body = data
+      },
+      end() {
+        this.writableEnded = true
+      },
       on() {},
       removeListener() {}
     }
@@ -63,10 +73,7 @@ test('token usage is accurately logged per user and never overlaps across concur
   const reqB = { user: { id: userB_Id }, path: '/api/chat' }
   const resB = createMockRes()
 
-  await Promise.all([
-    handlerA(reqA, resA, () => {}),
-    handlerB(reqB, resB, () => {})
-  ])
+  await Promise.all([handlerA(reqA, resA, () => {}), handlerB(reqB, resB, () => {})])
 
   assert.equal(resA.statusCode, 200)
   assert.equal(resB.statusCode, 200)

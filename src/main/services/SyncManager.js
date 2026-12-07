@@ -1,10 +1,13 @@
-import { recoverRuleCommit, verifyRuleBackupSnapshot } from './storyRuleStore.js'
+import { createBackupQueue } from './backupQueue.js'
+import { captureBackup } from './backupCapture.js'
+import { writeAtomicFile } from '../../shared/atomicFile.js'
+import { recoverRuleCommit, verifyRuleBackupSnapshot, readRules } from './storyRuleStore.js'
 import { exportProjectChats } from './projectAIMetadata.js'
 import { restoreProject } from './restoreProject.js'
 import { assertTrustedSender } from './ipcSecurity'
 import { resolveWithin } from './projectPaths'
 import { loadBackupKey, saveBackupKey, createBackupKey } from './BackupKeyStore'
-import { createHash, randomUUID } from 'crypto'
+import { createHash } from 'crypto'
 import { ipcMain, BrowserWindow, dialog } from 'electron'
 import path from 'path'
 import fs from 'fs'
@@ -35,21 +38,25 @@ class SyncManager {
     this.lastSyncTime = 0
     this.currentProject = null // { path, id }
     this.userParams = null // { userId, salt }
-    this.debounceTimer = null
+    this.backupQueue = createBackupQueue({
+      read: (project) => {
+        const file = resolveWithin(project, '.backup-state.json')
+        return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null
+      },
+      write: (project, value) =>
+        writeAtomicFile(resolveWithin(project, '.backup-state.json'), JSON.stringify(value)),
+      backup: (project) => this._performBackup(project),
+      publish: (status) => {
+        for (const window of BrowserWindow.getAllWindows())
+          if (!window.isDestroyed()) window.webContents.send('sync:status', status)
+      }
+    })
   }
 
   // ── Initialization ─────────────────────────────────────────────────────────
 
   async init() {
     console.log('[SyncManager] Initializing IPC handlers...')
-
-    // ── Char count driven debounce ──
-    ipcMain.removeAllListeners('editor:char-count-update')
-    ipcMain.on('editor:char-count-update', (event, { charCount, projectId, projectPath }) => {
-      assertTrustedSender(event)
-      if (projectPath !== this.currentProject?.path) return
-      this.handleCharCountUpdate(charCount, projectId, projectPath)
-    })
 
     // ── Utility: safe (re-)register handle ──
     const safeHandle = (channel, handler) => {
@@ -67,11 +74,19 @@ class SyncManager {
 
     // ── IPC Handlers ──
     safeHandle('sync:now', async () => this.syncNow())
+    safeHandle('sync:status', async () => this.backupQueue.status())
+    safeHandle('sync:changed', async (_event, { projectPath }) => {
+      if (projectPath !== this.currentProject?.path) throw new Error('Use the active project')
+      this.markDirty(projectPath)
+      return { success: true }
+    })
 
     safeHandle('auth:google', async () => {
       try {
-        const result = await SupabaseAuthService.authenticate('/auth/login-url-redirect')
-        await this._onAuthSuccess(result.profile.id)
+        const result = await SupabaseAuthService.authenticateGoogle()
+        if (result && result.success && result.profile?.id) {
+          await this._onAuthSuccess(result.profile.id)
+        }
         return result
       } catch (err) {
         console.error('[SyncManager] auth:google failed', err)
@@ -181,6 +196,8 @@ class SyncManager {
         throw new Error('Recovery key does not match the cloud backup')
       saveBackupKey(user, key)
       await this.initializeKeys(user)
+      if (this.currentProject) this.backupQueue.markDirty(this.currentProject.path)
+      this.backupQueue.setEnabled(true)
       return { success: true }
     })
 
@@ -210,14 +227,18 @@ class SyncManager {
     try {
       await this.initializeKeys(userId)
       this.keyError = null
+      if (this.currentProject) this.backupQueue.markDirty(this.currentProject.path)
+      this.backupQueue.setEnabled(true)
     } catch (error) {
       this.keyError = error.message
       this.userParams = null
+      this.backupQueue.setEnabled(false)
       console.error('[Sync]', error.message)
     }
   }
 
   async logout() {
+    this.backupQueue.setEnabled(false)
     await SupabaseAuthService.logout()
     this.userParams = null
     CryptoService.reset()
@@ -309,127 +330,112 @@ class SyncManager {
   // ── Project Context ────────────────────────────────────────────────────────
 
   setCurrentProject(projectPath) {
-    if (!projectPath) {
-      this.currentProject = null
-      return
-    }
-    this.currentProject = { path: projectPath, id: null }
-    console.log('[SyncManager] Project context set:', projectPath)
-  }
-
-  // ── Debounced Sync Trigger ─────────────────────────────────────────────────
-
-  handleCharCountUpdate(charCount, projectId, projectPath) {
-    if (!this.userParams) return
-
-    this.currentProject = { id: projectId, path: projectPath }
-
-    const diff = Math.abs(charCount - this.lastSyncedChars)
-    if (diff > 200) {
-      if (this.debounceTimer) clearTimeout(this.debounceTimer)
-      this.debounceTimer = setTimeout(() => this.syncNow(charCount), 10_000)
+    this.currentProject = projectPath ? { path: projectPath, id: null } : null
+    try {
+      this.backupQueue.setProject(projectPath)
+      // Opening also detects edits made while the app was closed.
+      if (projectPath) this.backupQueue.markDirty(projectPath)
+    } catch (error) {
+      console.error('[Backup progress]', error.message)
+      this.publishBackupError(projectPath, error.message)
     }
   }
 
-  // ── Core Sync ──────────────────────────────────────────────────────────────
+  publishBackupError(projectPath, message) {
+    for (const window of BrowserWindow.getAllWindows())
+      if (!window.isDestroyed())
+        window.webContents.send('sync:status', {
+          projectPath,
+          status: 'error',
+          pending: true,
+          message
+        })
+  }
 
-  async syncNow(charCount = null) {
-    if (this.isSyncing) return { status: 'in-progress' }
-    if (!this.currentProject || !this.userParams) {
-      return { status: 'error', message: this.keyError || 'Not authenticated or no project open' }
+  markDirty(projectPath) {
+    try {
+      this.backupQueue.markDirty(projectPath)
+    } catch (error) {
+      this.publishBackupError(projectPath, error.message)
     }
+  }
 
+  async syncNow() {
+    return this.backupQueue.runNow()
+  }
+
+  async _performBackup(projectPath) {
+    if (!this.userParams) return { status: 'error', message: this.keyError || 'Not authenticated' }
     this.isSyncing = true
     this.syncVersion = R2SyncService.configurationVersion
-    console.log('[SyncManager] Starting R2 sync...')
-
+    this.backupProjectPath = projectPath
+    const ownerId = this.userParams.userId
+    let capture
     try {
-      const projectPath = this.currentProject.path
-      const manifestPath = path.join(projectPath, 'manifest.json')
-      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
-      if (!manifest.id) {
-        manifest.id = randomUUID()
-        fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2))
-      }
-      const projectName = `${path.basename(projectPath)}--${manifest.id}`
-      const indexPath = path.join(projectPath, '.sync-index.json')
-      try {
-        this.syncIndex = JSON.parse(fs.readFileSync(indexPath, 'utf8'))
-      } catch {
-        this.syncIndex = {}
-      }
-      this.syncIndexPath = indexPath
-
-      exportProjectChats(projectPath, manifest.id, this.userParams.userId)
+      const manifestPath = resolveWithin(projectPath, 'manifest.json')
+      const initial = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+      if (!initial.id) throw new Error('Open this project again to assign its backup identity')
       const canon = await R2SyncService._apiRequest(
         'GET',
-        `/api/bible?project_id=${encodeURIComponent(manifest.id)}`
+        `/api/bible?project_id=${encodeURIComponent(initial.id)}`
       )
+      if (
+        this.syncVersion !== R2SyncService.configurationVersion ||
+        this.userParams?.userId !== ownerId
+      )
+        throw new Error('Cloud account changed during backup')
       recoverRuleCommit(projectPath)
-      const bibleFile = path.join(projectPath, '.ai', 'bible.json')
-      fs.writeFileSync(
-        bibleFile + '.tmp',
-        JSON.stringify({
-          projectId: manifest.id,
-          ownerId: this.userParams.userId,
-          bible: canon.bible
-        }),
-        { mode: 0o600 }
+      readRules(projectPath, initial.id)
+      exportProjectChats(projectPath, initial.id, ownerId)
+      const bibleFile = resolveWithin(projectPath, '.ai/bible.json')
+      writeAtomicFile(
+        bibleFile,
+        JSON.stringify({ projectId: initial.id, ownerId, bible: canon.bible })
       )
-      fs.renameSync(bibleFile + '.tmp', bibleFile)
-
-      // Fetch remote file index for this project once (avoids per-file API calls)
+      capture = captureBackup(projectPath)
+      const manifest = JSON.parse(fs.readFileSync(capture.files.get('manifest.json'), 'utf8'))
+      const projectName = `${path.basename(projectPath)}--${manifest.id}`
+      this.syncIndexPath = resolveWithin(projectPath, '.sync-index.json')
+      if (fs.existsSync(this.syncIndexPath))
+        this.syncIndex = JSON.parse(fs.readFileSync(this.syncIndexPath, 'utf8'))
+      else this.syncIndex = {}
       const remoteFiles = await R2SyncService.listProjectFiles(projectName)
-      const previousManifest = this.syncIndex['manifest.json']
       if (
         remoteFiles.has('manifest.json') &&
-        previousManifest?.etag !== remoteFiles.get('manifest.json').etag
+        this.syncIndex['manifest.json']?.etag !== remoteFiles.get('manifest.json').etag
       )
         throw new Error('Cloud backup changed. Restore to a separate folder before continuing.')
-
-      // Sync custom-dictionary.txt (if exists)
-      const dictPath = path.join(projectPath, 'custom-dictionary.txt')
-      if (fs.existsSync(dictPath)) {
-        await this._syncFile(dictPath, projectName, 'custom-dictionary.txt', remoteFiles)
+      for (const [relative, staged] of capture.files) {
+        if (relative === 'manifest.json') continue
+        await this._syncFile(
+          path.join(projectPath, relative),
+          projectName,
+          relative,
+          remoteFiles,
+          fs.readFileSync(staged)
+        )
       }
-
-      // Sync subfolders
-      const foldersToSync = ['Documents', 'Notes', 'assets', '.snapshots', '.consistency', '.ai']
-      for (const folder of foldersToSync) {
-        const localDir = path.join(projectPath, folder)
-        if (fs.existsSync(localDir)) {
-          await this._syncDir(localDir, projectName, folder, remoteFiles)
-        }
-      }
-
-      for (const relativePath of Object.keys(this.syncIndex)) {
-        if (!fs.existsSync(resolveWithin(projectPath, relativePath))) {
-          // Omit deletions from the committed manifest. Retain remote objects
-          // because R2 does not document conditional DELETE support.
-          delete this.syncIndex[relativePath]
-        }
-      }
-      // Sync manifest.json (always)
-      verifyRuleBackupSnapshot(projectPath, this.syncIndex)
+      for (const relative of Object.keys(this.syncIndex))
+        if (!capture.files.has(relative)) delete this.syncIndex[relative]
+      // Verify exactly the rule registry in this captured revision.
+      verifyRuleBackupSnapshot(path.dirname(capture.files.get('manifest.json')), this.syncIndex)
       await this._syncFile(
-        path.join(projectPath, 'manifest.json'),
+        manifestPath,
         projectName,
         'manifest.json',
-        remoteFiles
+        remoteFiles,
+        fs.readFileSync(capture.files.get('manifest.json'))
       )
-
-      fs.writeFileSync(this.syncIndexPath + '.tmp', JSON.stringify(this.syncIndex))
-      fs.renameSync(this.syncIndexPath + '.tmp', this.syncIndexPath)
-      this.lastSyncedChars = charCount ?? this.lastSyncedChars
+      writeAtomicFile(this.syncIndexPath, JSON.stringify(this.syncIndex))
       this.lastSyncTime = Date.now()
-
-      console.log('[SyncManager] Sync complete ✓')
       return { status: 'success', time: this.lastSyncTime }
-    } catch (err) {
-      console.error('[SyncManager] Sync failed:', err)
-      return { status: 'error', message: err.message }
+    } catch (error) {
+      console.error('[SyncManager] Backup failed:', error.message)
+      return { status: 'error', message: error.message }
     } finally {
+      capture?.dispose()
       this.isSyncing = false
+      this.backupProjectPath = null
     }
   }
 
@@ -440,12 +446,16 @@ class SyncManager {
    * @param {string} relName       - Path relative to project folder
    * @param {Map}    remoteFiles   - Remote file index
    */
-  async _syncFile(localPath, projectName, relName, remoteFiles) {
+  async _syncFile(localPath, projectName, relName, remoteFiles, capturedContent = null) {
     if (this.syncVersion !== R2SyncService.configurationVersion)
       throw new Error('Cloud account changed during backup')
-    resolveWithin(this.currentProject.path, localPath)
-    if (!fs.existsSync(localPath) || /\.tmp(?:_|\.)|\.tmp$|\.bak$|\.corrupt$/.test(relName)) return
-    let content = fs.readFileSync(localPath)
+    resolveWithin(this.backupProjectPath || this.currentProject.path, localPath)
+    if (
+      (capturedContent === null && !fs.existsSync(localPath)) ||
+      /\.tmp(?:_|\.)|\.tmp$|\.bak$|\.corrupt$/.test(relName)
+    )
+      return
+    let content = capturedContent ?? fs.readFileSync(localPath)
     const isManifest = relName === 'manifest.json'
     if (isManifest) {
       const files = Object.fromEntries(
@@ -487,8 +497,7 @@ class SyncManager {
     // File blobs are immutable. Publishing manifest.json is the commit point;
     // interrupted uploads leave the last committed backup fully readable.
     if (isManifest) {
-      fs.writeFileSync(this.syncIndexPath + '.tmp', JSON.stringify(this.syncIndex))
-      fs.renameSync(this.syncIndexPath + '.tmp', this.syncIndexPath)
+      writeAtomicFile(this.syncIndexPath, JSON.stringify(this.syncIndex))
     }
   }
 

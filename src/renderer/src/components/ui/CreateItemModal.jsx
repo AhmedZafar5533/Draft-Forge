@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useModalAccessibility } from '../../hooks/useModalAccessibility'
 import { Folder, Users, MapPin, Book, Lightbulb, Trash, X, Box } from 'lucide-react'
 import { useStore } from '../../store/store'
 
@@ -18,6 +19,15 @@ const CreateItemModal = () => {
   const [error, setError] = useState('')
 
   const { addItem, isCreateModalOpen, closeCreateModal, createModalParentId, items } = useStore()
+  const modal = useModalAccessibility(
+    isCreateModalOpen,
+    () => {
+      setError('')
+      setName('')
+      closeCreateModal()
+    },
+    'Create folder'
+  )
 
   if (!isCreateModalOpen) return null
 
@@ -67,6 +77,7 @@ const CreateItemModal = () => {
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
       <div
+        {...modal}
         className="w-full max-w-md rounded-2xl shadow-2xl border overflow-hidden transform transition-all"
         style={{
           background: 'var(--modal-bg)',
@@ -83,6 +94,7 @@ const CreateItemModal = () => {
             Create New Folder
           </h3>
           <button
+            aria-label="Close create folder dialog"
             onClick={handleClose}
             className="p-1 rounded-full transition-colors"
             style={{ color: 'var(--modal-text-dim)' }}
@@ -105,20 +117,20 @@ const CreateItemModal = () => {
           {/* Name Input */}
           <div className="space-y-2">
             <label
+              htmlFor="create-folder-name"
               className="text-xs font-semibold uppercase tracking-wider"
               style={{ color: 'var(--modal-text-dim)' }}
             >
               Folder Name
             </label>
             <input
+              id="create-folder-name"
               type="text"
               value={name}
               onChange={handleNameChange}
               placeholder="e.g., Characters"
               className={`w-full px-4 py-2.5 rounded-xl border focus:outline-none focus:ring-2 ${
-                error
-                  ? 'border-rose-500 focus:ring-rose-500/50'
-                  : 'focus:ring-blue-500/50'
+                error ? 'border-rose-500 focus:ring-rose-500/50' : 'focus:ring-blue-500/50'
               }`}
               style={{
                 background: 'var(--modal-surface)',
@@ -128,9 +140,7 @@ const CreateItemModal = () => {
               autoFocus
             />
             {error && (
-              <p className="text-xs text-rose-500 dark:text-rose-400 mt-1 font-medium">
-                {error}
-              </p>
+              <p className="text-xs text-rose-500 dark:text-rose-400 mt-1 font-medium">{error}</p>
             )}
           </div>
 

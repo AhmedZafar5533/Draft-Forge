@@ -1,55 +1,62 @@
-// Use a lazy dynamic import for electron-store because it is an ESM-only module
-// that behaves weirdly with Vite's main process bundling
-let store = null
-let initialized = false
-
-async function getStore() {
-  if (!initialized) {
+// Keep project paths out of electron-store's dotted-key syntax. An explicit null
+// record prevents clearing a session from resurrecting its older legacy entry.
+export function createSessionStore({
+  load = async () => {
+    const module = await import('electron-store')
+    const Store = module.default?.default || module.default || module
+    return new Store({ name: 'session_state', defaults: {} })
+  },
+  log = (error) => console.error('[SessionStore]', error.message)
+} = {}) {
+  let store, loading
+  const getStore = async () => {
+    if (store) return store
+    if (!loading)
+      loading = Promise.resolve()
+        .then(load)
+        .then((value) => {
+          if (!value) throw new Error('Session storage is unavailable')
+          store = value
+          return value
+        })
+        .finally(() => {
+          loading = null
+        })
+    return loading
+  }
+  const key = (project) => `session_v2.${Buffer.from(project).toString('base64url')}`
+  const saveSessionState = async (project, data) => {
+    if (typeof project !== 'string' || !project) return false
     try {
-      const StoreModule = await import('electron-store')
-      // Handle potential default export nesting
-      const StoreClass = StoreModule.default?.default || StoreModule.default || StoreModule
-      store = new StoreClass({
-        name: 'session_state',
-        defaults: {}
-      })
-      initialized = true
-    } catch (e) {
-      console.error('[SessionStore] Could not instantiate Store:', e)
+      const current = await getStore()
+      current.set(key(project), { version: 2, data })
+      return true
+    } catch (error) {
+      log(error)
+      return false
     }
   }
-  return store
-}
-
-export async function saveSessionState(projectId, data) {
-  if (!projectId) return false
-  try {
-    const s = await getStore()
-    if (s) s.set(`session.${projectId}`, data)
-    return true
-  } catch (error) {
-    console.error('[SessionStore] Error saving session state:', error)
-    return false
+  const getSessionState = async (project) => {
+    if (typeof project !== 'string' || !project) return null
+    try {
+      const current = await getStore(),
+        record = current.get(key(project))
+      if (record?.version === 2) return record.data || null
+      const legacy = current.get(`session.${project}`) || null
+      if (legacy) current.set(key(project), { version: 2, data: legacy })
+      return legacy
+    } catch (error) {
+      log(error)
+      return null
+    }
+  }
+  return {
+    saveSessionState,
+    getSessionState,
+    deleteSessionState: (project) => saveSessionState(project, null)
   }
 }
-
-export async function getSessionState(projectId) {
-  if (!projectId) return null
-  try {
-    const s = await getStore()
-    return s ? s.get(`session.${projectId}`) || null : null
-  } catch (error) {
-    console.error('[SessionStore] Error reading session state:', error)
-    return null
-  }
-}
-
-export async function deleteSessionState(projectId) {
-  if (!projectId) return
-  try {
-    const s = await getStore()
-    if (s) s.delete(`session.${projectId}`)
-  } catch (error) {
-    console.error('[SessionStore] Error deleting session state:', error)
-  }
-}
+const sessions = createSessionStore()
+export const saveSessionState = sessions.saveSessionState
+export const getSessionState = sessions.getSessionState
+export const deleteSessionState = sessions.deleteSessionState

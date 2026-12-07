@@ -1,3 +1,4 @@
+import { useModalAccessibility } from '../../hooks/useModalAccessibility'
 import { useEffect } from 'react'
 import { X, Keyboard } from 'lucide-react'
 import { useStore } from '../../store/store'
@@ -47,14 +48,17 @@ const KeyboardShortcutsModal = () => {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [isOpen, toggleShortcutsModal])
 
+  const modal = useModalAccessibility(isOpen, toggleShortcutsModal, 'Keyboard shortcuts')
   if (!isOpen) return null
 
   return (
     <div
       className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm"
       onClick={toggleShortcutsModal}
+      aria-label="Close dialog"
     >
       <div
+        {...modal}
         className="w-[600px] max-w-[90vw] max-h-[80vh] flex flex-col rounded-xl shadow-2xl overflow-hidden border transform transition-all duration-200 scale-100 opacity-100"
         style={{
           background: 'var(--modal-bg)',

@@ -23,7 +23,7 @@ router.get('/usage', requireAuth, async (req, res) => {
   try {
     const summary = await getUserUsageSummary(req.user.id)
     res.json(summary || {})
-  } catch (err) {
+  } catch {
     res.status(500).json({ error: 'Failed to retrieve usage summary' })
   }
 })
@@ -31,6 +31,8 @@ router.get('/usage', requireAuth, async (req, res) => {
 // UI Renders
 router.get('/login', authController.renderLogin.bind(authController))
 router.get('/success', authController.renderSuccess.bind(authController))
+router.get('/logout', authController.handleLogout.bind(authController))
+router.post('/logout', authController.handleLogout.bind(authController))
 
 // Redirect Helper
 router.get('/login-url-redirect', authController.redirectGoogleLogin.bind(authController))
@@ -38,6 +40,8 @@ router.get('/login-url-redirect', authController.redirectGoogleLogin.bind(authCo
 // API Integrations
 router.get('/login-url', requireClientSecret, authController.getLoginUrl.bind(authController))
 router.get('/callback', authController.handleCallback.bind(authController))
+router.post('/callback', authController.handleCallback.bind(authController))
+router.get('/session-poll', authController.pollSession.bind(authController))
 
 // Email Credentials Auth
 router.post(

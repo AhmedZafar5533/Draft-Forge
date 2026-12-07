@@ -1,3 +1,6 @@
+import { useModalAccessibility } from '../../hooks/useModalAccessibility'
+import { flushPendingSaves } from '../../utils/pendingSaves'
+import { getOrderedManuscriptFiles } from '../../utils/textUtils'
 import PropTypes from 'prop-types'
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import {
@@ -46,8 +49,7 @@ const CHAPTER_BREAK_STYLES = [
 // Export Formats
 const EXPORT_FORMATS = [
   { id: 'docx', label: 'Word Document', icon: FileText, ext: 'docx' },
-  { id: 'pdf', label: 'PDF Document', icon: FileJson, ext: 'pdf' },
-  { id: 'epub', label: 'EPUB Ebook', icon: BookOpen, ext: 'epub' }
+  { id: 'pdf', label: 'PDF Document', icon: FileJson, ext: 'pdf' }
 ]
 
 // Smart Dropdown Component with proper animations
@@ -57,6 +59,7 @@ const SmartDropdown = ({ isOpen, onClose, trigger, options, value, onChange, ren
   const [position, setPosition] = useState({ top: 0, left: 0, width: 0, openUp: false })
   const [shouldRender, setShouldRender] = useState(false)
   const [animating, setAnimating] = useState(false)
+  const [portalTarget, setPortalTarget] = useState(document.body)
 
   // Handle open/close with animation delay
   useEffect(() => {
@@ -64,6 +67,7 @@ const SmartDropdown = ({ isOpen, onClose, trigger, options, value, onChange, ren
       const frame = requestAnimationFrame(() => {
         setShouldRender(true)
         if (triggerRef.current) {
+          setPortalTarget(triggerRef.current.closest('[role="dialog"]') || document.body)
           const rect = triggerRef.current.getBoundingClientRect()
           const spaceBelow = window.innerHeight - rect.bottom
           const dropdownHeight = options.length * 44 + 8
@@ -146,7 +150,7 @@ const SmartDropdown = ({ isOpen, onClose, trigger, options, value, onChange, ren
               </button>
             ))}
           </div>,
-          document.body
+          portalTarget
         )}
     </>
   )
@@ -277,6 +281,13 @@ const ExportModal = () => {
   const [exportFormat, setExportFormat] = useState('docx')
   const [isExporting, setIsExporting] = useState(false)
 
+  const modal = useModalAccessibility(
+    isOpen,
+    () => {
+      if (!isExporting) closeExportModal()
+    },
+    'Export project'
+  )
   // UI State
   const [isConfigExpanded, setIsConfigExpanded] = useState(true)
   const [showBreakDropdown, setShowBreakDropdown] = useState(false)
@@ -287,6 +298,9 @@ const ExportModal = () => {
   const [orderedFiles, setOrderedFiles] = useState([])
   const [selectedIds, setSelectedIds] = useState(new Set())
   const [wordCounts, setWordCounts] = useState({})
+  const fileListing = JSON.stringify(
+    getOrderedManuscriptFiles(items).map((file) => ({ id: file.id, name: file.name || 'Untitled' }))
+  )
 
   // Close dropdowns callback
   const closeFormatDropdown = useCallback(() => setShowFormatDropdown(false), [])
@@ -295,9 +309,7 @@ const ExportModal = () => {
   // Initialize
   useEffect(() => {
     if (isOpen) {
-      const files = Object.values(items)
-        .filter((item) => item.type === 'file')
-        .map((file) => ({ id: file.id, name: file.name || 'Untitled' }))
+      const files = JSON.parse(fileListing)
 
       setOrderedFiles(files)
       setSelectedIds(new Set(files.map((f) => f.id)))
@@ -322,7 +334,7 @@ const ExportModal = () => {
       setShowFormatDropdown(false)
       setShowBreakDropdown(false)
     }
-  }, [isOpen, items])
+  }, [isOpen, fileListing])
 
   // DnD Sensors
   const sensors = useSensors(
@@ -368,6 +380,7 @@ const ExportModal = () => {
 
     setIsExporting(true)
     try {
+      await flushPendingSaves()
       const fileIds = filesToExport.map((f) => f.id)
       const options = { includeTitles, startNewPage, chapterBreakStyle, format: exportFormat }
 
@@ -377,8 +390,7 @@ const ExportModal = () => {
       } else if (exportFormat === 'pdf' && window.api.export.savePdf) {
         result = await window.api.export.savePdf(fileIds, options)
       } else {
-        addNotification('warning', 'EPUB coming soon! Exporting as DOCX.')
-        result = await window.api.export.saveDocx(fileIds, options)
+        throw new Error('This export format is unavailable')
       }
 
       if (result?.success) {
@@ -389,7 +401,7 @@ const ExportModal = () => {
       }
     } catch (error) {
       console.error('Export error:', error)
-      addNotification('error', 'Export failed')
+      addNotification('error', error.message || 'Export failed')
     } finally {
       setIsExporting(false)
     }
@@ -417,8 +429,10 @@ const ExportModal = () => {
     <div
       className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 backdrop-blur-sm"
       onClick={closeExportModal}
+      aria-label="Close dialog"
     >
       <div
+        {...modal}
         className="w-[1000px] max-w-[92vw] h-[85vh] max-h-[750px] rounded-2xl shadow-2xl flex flex-col"
         style={{ background: 'var(--modal-bg)', color: 'var(--modal-text)' }}
         onClick={(e) => e.stopPropagation()}
@@ -440,6 +454,7 @@ const ExportModal = () => {
             </div>
           </div>
           <button
+            aria-label="Close export dialog"
             onClick={closeExportModal}
             className="p-2 rounded-lg transition-colors"
             style={{ color: 'var(--modal-text-dim)' }}

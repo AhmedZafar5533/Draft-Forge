@@ -9,10 +9,18 @@ export function memoryPreferences(session = {}) {
 export function scopeSummaries(summaries, chapterIndex = null) {
   const end = chapterIndex === null ? Infinity : chapterIndex
   const all_chapters = (summaries.all_chapters || []).filter(
-    (chapter) => chapter.chapter_index <= end
+    (chapter) =>
+      Number.isInteger(chapter.chapter_index) &&
+      chapter.chapter_index >= 0 &&
+      chapter.chapter_index <= end
   )
   const consolidated_arcs = (summaries.consolidated_arcs || []).filter(
-    (arc) => arc.end_chapter <= end + 1
+    (arc) =>
+      Number.isInteger(arc.start_chapter) &&
+      Number.isInteger(arc.end_chapter) &&
+      arc.start_chapter >= 1 &&
+      arc.end_chapter >= arc.start_chapter &&
+      arc.end_chapter <= end + 1
   )
   const covered = Math.max(
     0,

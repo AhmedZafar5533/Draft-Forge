@@ -16,18 +16,25 @@ function options(messages, task, maxTokens, timeoutMs) {
   const inputTokens = Math.ceil(JSON.stringify(messages).length / 2)
   if (inputTokens > 60000)
     fail('AI context is too large; split the manuscript into smaller sections', 413)
-  state?.reserve(inputTokens + maxTokens)
+  const reservation = state?.reserve(inputTokens + maxTokens)
   return {
-    signal: state?.signal,
-    timeout:
-      timeoutMs ||
-      (/topic/.test(task) ? 3500 : /critique|consistency|report/.test(task) ? 120000 : 60000),
-    maxRetries: 0
+    reservation,
+    request: {
+      signal: state?.signal,
+      timeout:
+        timeoutMs ||
+        (/topic/.test(task) ? 3500 : /critique|consistency|report/.test(task) ? 120000 : 60000),
+      maxRetries: 0
+    }
   }
 }
-function track(usage) {
+function track(usage, reservation) {
   const state = context.getStore()
   if (state && usage) {
+    if (reservation) state.settle?.(reservation, usage)
+    state.seenUsage ||= new WeakSet()
+    if (state.seenUsage.has(usage)) return
+    state.seenUsage.add(usage)
     state.tokens += usage.total_tokens || 0
     state.promptTokens = (state.promptTokens || 0) + (usage.prompt_tokens || 0)
     state.completionTokens = (state.completionTokens || 0) + (usage.completion_tokens || 0)
@@ -74,19 +81,18 @@ class AIService {
             : 8192)
     for (let attempt = 0; attempt < Math.min(retries, 3); attempt++) {
       try {
-        const result = await this.client.chat.completions.create(
-          {
-            model: /router|topic|memory|snapshot/.test(task)
-              ? process.env.AI_SMALL_MODEL || model
-              : model,
-            ...structuredThinking(providerOptions, task),
-            ...providerOptions,
-            max_tokens: maxTokens,
-            messages
-          },
-          options(messages, task, maxTokens, timeoutMs)
-        )
-        track(result.usage)
+        const body = {
+          model: /router|topic|memory|snapshot/.test(task)
+            ? process.env.AI_SMALL_MODEL || model
+            : model,
+          ...structuredThinking(providerOptions, task),
+          ...providerOptions,
+          max_tokens: maxTokens,
+          messages
+        }
+        const call = options(messages, task, maxTokens, timeoutMs)
+        const result = await this.client.chat.completions.create(body, call.request)
+        track(result.usage, call.reservation)
         const reason = result.choices[0]?.finish_reason
         if (reason !== 'stop') {
           const error = Object.assign(
@@ -136,6 +142,10 @@ class AIService {
   }
   async getChatStream(messages, task = 'chat', extraOptions = {}) {
     if (!process.env.DEEPSEEK_API_KEY) fail('AI provider is not configured', 503)
+    const { timeoutMs, ...streamOptions } = extraOptions
+    const maxTokens = streamOptions.max_tokens ?? 8192
+    if (!Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > 8192)
+      fail('Invalid stream output limit')
     // DeepSeek requires reasoning_content during thinking-mode tool continuations.
     // Keep it only within this request; conversation persistence remains prose-only.
     if (
@@ -148,17 +158,28 @@ class AIService {
           ? { ...message, reasoning_content: message.reasoning_content || '' }
           : message
       )
-    return this.client.chat.completions.create(
+    const call = options(messages, task, maxTokens, timeoutMs)
+    const stream = await this.client.chat.completions.create(
       {
         model,
-        max_tokens: 8192,
-        ...extraOptions,
+        max_tokens: maxTokens,
+        ...streamOptions,
         messages,
         stream: true,
         stream_options: { include_usage: true }
       },
-      options(messages, task, 8192)
+      call.request
     )
+    return (async function* () {
+      try {
+        for await (const chunk of stream) {
+          if (chunk.usage) track(chunk.usage, call.reservation)
+          yield chunk
+        }
+      } finally {
+        stream.controller?.abort()
+      }
+    })()
   }
   trackUsage(usage) {
     track(usage)

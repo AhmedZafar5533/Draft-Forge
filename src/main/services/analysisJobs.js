@@ -18,6 +18,28 @@ export async function beginAnalysisJob(
 ) {
   if (!Number.isInteger(startIndex) || startIndex < 0)
     throw new Error('Invalid analysis start chapter')
+
+  // Prune any dead or abandoned jobs (> 5 minutes old or missing stage directory)
+  for (const [jobId, job] of jobs.entries()) {
+    if (job.project === project) {
+      const isDead = !fs.existsSync(job.stage)
+      const isStale = job.startedAt && Date.now() - job.startedAt > 5 * 60 * 1000
+      if (isDead || isStale) {
+        try {
+          brain.close(job.stage)
+        } catch {
+          // Ignore close errors on dead or stale stage
+        }
+        try {
+          fs.rmSync(job.stage, { recursive: true, force: true })
+        } catch {
+          // Ignore deletion errors on dead or stale stage
+        }
+        jobs.delete(jobId)
+      }
+    }
+  }
+
   if ([...jobs.values()].some((job) => job.project === project))
     throw new Error('An analysis is already running for this project')
   recoverRuleCommit(project)
@@ -29,7 +51,8 @@ export async function beginAnalysisJob(
     resumeKey,
     ruleRevision: ruleRegistry?.revision,
     setupCount,
-    canonRevision
+    canonRevision,
+    startedAt: Date.now()
   })
   try {
     const progress = path.join(project, '.context-build-progress')

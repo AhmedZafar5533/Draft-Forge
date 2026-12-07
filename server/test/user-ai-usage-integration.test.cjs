@@ -1,8 +1,6 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const mongoose = require('mongoose')
-const { withAIRequest } = require('../src/services/aiRequestContext')
-const ai = require('../src/services/aiService')
 const UserAIUsage = require('../src/models/UserAIUsage')
 const User = require('../src/models/User')
 const { getUserUsageSummary, recordUserUsage } = require('../src/services/aiUsageService')
@@ -14,7 +12,7 @@ test('in-memory DB mock verification of user isolation, cache hit/miss and outpu
   const mockStorage = new Map()
 
   const originalUpdateOne = UserAIUsage.updateOne
-  UserAIUsage.updateOne = async (filter, update, options) => {
+  UserAIUsage.updateOne = async (filter, update) => {
     const id = filter._id
     let doc = mockStorage.get(id) || {
       _id: id,
@@ -52,7 +50,7 @@ test('in-memory DB mock verification of user isolation, cache hit/miss and outpu
   UserAIUsage.find = (filter) => ({
     sort: () => ({
       limit: () => ({
-        lean: async () => [...mockStorage.values()].filter(d => d.userId === filter.userId)
+        lean: async () => [...mockStorage.values()].filter((d) => d.userId === filter.userId)
       })
     })
   })
@@ -128,7 +126,10 @@ test('in-memory DB mock verification of user isolation, cache hit/miss and outpu
     assert.equal(summary1.today.cacheMissTokens, 90)
     assert.equal(summary1.today.totalTokens, 260)
   } finally {
-    Object.defineProperty(mongoose.connection, 'readyState', { value: originalReadyState, configurable: true })
+    Object.defineProperty(mongoose.connection, 'readyState', {
+      value: originalReadyState,
+      configurable: true
+    })
     UserAIUsage.updateOne = originalUpdateOne
     UserAIUsage.findById = originalFindById
     UserAIUsage.find = originalFind

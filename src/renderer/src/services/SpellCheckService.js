@@ -11,8 +11,7 @@ const DEBOUNCE_MS = 400
 
 class SpellCheckService {
   constructor() {
-    // Document registry: documentId → { flatErrors, lastAccess }
-    // Note: Chunks and raw text are managed by the worker
+    // Results and source text must describe the same document revision.
     this.documents = new Map()
 
     // Currently active document
@@ -31,6 +30,8 @@ class SpellCheckService {
     // Debounce timers per document
     this.debounceTimers = new Map()
     this._pendingTexts = new Map()
+    this.revisions = new Map()
+    this.nextRevision = 0
 
     // Abort controllers per document
     this.abortControllers = new Map()
@@ -70,30 +71,19 @@ class SpellCheckService {
   /**
    * Handle results commit from worker
    */
-  _handleCommit({ documentId, errors }) {
-    const doc = this.documents.get(documentId)
-    if (!doc && !this.loadingState.get(documentId)) {
-      // Document might have been evicted or cleared, but revive it if it was loading
-      this.documents.set(documentId, {
-        flatErrors: errors,
-        lastAccess: Date.now()
-      })
-    } else if (doc) {
-      doc.flatErrors = errors
-      doc.lastAccess = Date.now()
-    } else {
-      // New document
-      this.documents.set(documentId, {
-        flatErrors: errors,
-        lastAccess: Date.now()
-      })
-    }
+  _handleCommit({ documentId, errors, revision }) {
+    if (!this.revisions.has(documentId) || revision !== this.revisions.get(documentId)) return
+    this.documents.set(documentId, {
+      flatErrors: errors,
+      text: this._pendingTexts.get(documentId),
+      lastAccess: Date.now()
+    })
 
     // Check if this concludes a load
     const controller = this.abortControllers.get(documentId)
     if (!controller || !controller.signal.aborted) {
       this.loadingState.set(documentId, false)
-      this._emit(documentId) // Always emit final result immediately
+      this._emit(documentId)
     }
 
     // Enforce document cache size limit
@@ -103,19 +93,21 @@ class SpellCheckService {
   /**
    * Handle batch word check request from worker
    */
-  async _handleCheckWords({ documentId, words }) {
+  async _handleCheckWords({ documentId, words, revision }) {
     const controller = this.abortControllers.get(documentId)
-    if (!controller || controller.signal.aborted) return
+    if (!controller || controller.signal.aborted || revision !== this.revisions.get(documentId))
+      return
     try {
       // Batch IPC call - check all unique words at once
       const misspelled = await window.api.spell.checkWords(words)
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted || revision !== this.revisions.get(documentId)) return
 
       // Return results to worker
       this.worker.postMessage({
         type: 'CHECK_WORDS_RESULT',
         payload: {
           documentId,
+          revision,
           misspelled: misspelled || [],
           // Words confirmed as misspelled
           checkedWords: words // The original list we checked
@@ -123,8 +115,10 @@ class SpellCheckService {
       })
     } catch (e) {
       console.error('[SpellCheckService] Word check error:', e)
-      // On error, we could retry or just ignore.
-      // Worker will likely re-request on next edit.
+      if (revision === this.revisions.get(documentId)) {
+        this.loadingState.set(documentId, false)
+        this._emit(documentId)
+      }
     }
   }
 
@@ -190,131 +184,43 @@ class SpellCheckService {
     const docId = documentId || this.activeDocumentId
     return this.loadingState.get(docId) || false
   }
-  updateDocument(documentId, text) {
-    if (!documentId) return
-    if (!this._pendingTexts) {
-      this._pendingTexts = new Map()
-    }
-    this._pendingTexts.set(documentId, text)
-    const existingTimer = this.debounceTimers.get(documentId)
-    if (existingTimer) {
-      clearTimeout(existingTimer)
-    }
+  updateDocument(documentId, textSource) {
+    if (!documentId || !['string', 'function'].includes(typeof textSource)) return
+    const revision = ++this.nextRevision
+    this.revisions.set(documentId, revision)
+    this.abortControllers.get(documentId)?.abort()
+    this.loadingState.set(documentId, true)
+    // Hide sidebar results from the old snapshot while a new check is pending.
+    const doc = this.documents.get(documentId)
+    if (doc) doc.flatErrors = []
+    this._emit(documentId)
+    clearTimeout(this.debounceTimers.get(documentId))
     const timer = setTimeout(() => {
-      const latestText = this._pendingTexts.get(documentId)
-      this._pendingTexts.delete(documentId)
-      if (latestText !== undefined) {
-        this._processDocument(documentId, latestText)
-      }
+      this.debounceTimers.delete(documentId)
+      // Delay extraction too: a large manuscript should not be flattened on
+      // every keystroke. Callers may provide a function over an immutable doc.
+      const text = typeof textSource === 'function' ? textSource() : textSource
+      this._pendingTexts.set(documentId, text)
+      this._processDocument(documentId, text, revision)
     }, DEBOUNCE_MS)
     this.debounceTimers.set(documentId, timer)
   }
-  _processDocument(documentId, text) {
-    const existingController = this.abortControllers.get(documentId)
-    if (existingController) {
-      existingController.abort()
-    }
-    const abortController = new AbortController()
-    this.abortControllers.set(documentId, abortController)
-    this.loadingState.set(documentId, true)
-    this._emit(documentId)
-    const ignoredWords = Array.from(
-      new Set(useStore.getState().ignoredSpellIssues[documentId] || [])
-    )
-    const ignoredWordsOnce = Array.from(
-      new Set(useStore.getState().ignoredSpellIssuesOnce[documentId] || [])
-    )
+  _processDocument(documentId, text, revision) {
+    if (revision !== this.revisions.get(documentId)) return
+    this.abortControllers.set(documentId, new AbortController())
+    const state = useStore.getState()
     this.worker.postMessage({
       type: 'PROCESS_DOCUMENT',
       payload: {
         documentId,
         text,
-        ignoredWords,
-        ignoredWordsOnce
+        revision,
+        ignoredWords: state.ignoredSpellIssues[documentId] || [],
+        ignoredWordsOnce: state.ignoredSpellIssuesOnce[documentId] || []
       }
     })
   }
 
-  /**
-   * Incremental update — send only the changed paragraph to the worker.
-   * Used on every edit instead of re-processing the full document.
-   */
-  updateParagraph(documentId, paragraphText, paragraphOffset, fullLength) {
-    if (!documentId) return
-
-    // If we have no prior state for this doc, fall back to full scan
-    if (!this.documents.has(documentId)) {
-      // We need full text for first scan — caller should use updateDocument
-      return
-    }
-
-    // Cancel any pending full-document debounce
-    const existingTimer = this.debounceTimers.get(documentId)
-    if (existingTimer) {
-      clearTimeout(existingTimer)
-      this.debounceTimers.delete(documentId)
-    }
-    if (this._pendingTexts) {
-      this._pendingTexts.delete(documentId)
-    }
-
-    // Ensure abort controller exists
-    if (!this.abortControllers.has(documentId)) {
-      this.abortControllers.set(documentId, new AbortController())
-    }
-    const ignoredWords = Array.from(
-      new Set(useStore.getState().ignoredSpellIssues[documentId] || [])
-    )
-    const ignoredWordsOnce = Array.from(
-      new Set(useStore.getState().ignoredSpellIssuesOnce[documentId] || [])
-    )
-    this.worker.postMessage({
-      type: 'UPDATE_PARAGRAPH',
-      payload: {
-        documentId,
-        paragraphText,
-        paragraphOffset,
-        fullLength,
-        ignoredWords,
-        ignoredWordsOnce
-      }
-    })
-  }
-
-  /**
-   * JSON-based document update — main thread only calls getJSON() (fast, no string concat).
-   * Text extraction from JSON happens in the WORKER (off main thread).
-   */
-  updateDocumentJSON(documentId, json) {
-    if (!documentId || !json) return
-    const existingTimer = this.debounceTimers.get(documentId)
-    if (existingTimer) clearTimeout(existingTimer)
-    const timer = setTimeout(() => {
-      this.debounceTimers.delete(documentId)
-      const existingController = this.abortControllers.get(documentId)
-      if (existingController) existingController.abort()
-      const abortController = new AbortController()
-      this.abortControllers.set(documentId, abortController)
-      this.loadingState.set(documentId, true)
-      this._emit(documentId)
-      const ignoredWords = Array.from(
-        new Set(useStore.getState().ignoredSpellIssues[documentId] || [])
-      )
-      const ignoredWordsOnce = Array.from(
-        new Set(useStore.getState().ignoredSpellIssuesOnce[documentId] || [])
-      )
-      this.worker.postMessage({
-        type: 'PROCESS_DOCUMENT_JSON',
-        payload: {
-          documentId,
-          json,
-          ignoredWords,
-          ignoredWordsOnce
-        }
-      })
-    }, DEBOUNCE_MS)
-    this.debounceTimers.set(documentId, timer)
-  }
   async addWordToDictionary(word) {
     if (!word) return
     this.dictionaryVersion++
@@ -372,7 +278,7 @@ class SpellCheckService {
   }
   refreshDocument(documentId = null) {
     const docId = documentId || this.activeDocumentId
-    if (!docId) return
+    if (!docId || this.isLoading(docId) || !this.documents.has(docId)) return
     this.loadingState.set(docId, true)
     this._emit(docId)
     const ignoredWords = Array.from(new Set(useStore.getState().ignoredSpellIssues[docId] || []))
@@ -390,7 +296,10 @@ class SpellCheckService {
   }
   clearDocument(documentId) {
     this.documents.delete(documentId)
+    clearTimeout(this.debounceTimers.get(documentId))
     this.debounceTimers.delete(documentId)
+    this._pendingTexts.delete(documentId)
+    this.revisions.delete(documentId)
     this.loadingState.delete(documentId)
     const controller = this.abortControllers.get(documentId)
     if (controller) {
@@ -428,6 +337,15 @@ class SpellCheckService {
     }
   }
   clearAll() {
+    for (const timer of this.debounceTimers.values()) clearTimeout(timer)
+    for (const timer of this._emitThrottleTimers.values()) clearTimeout(timer)
+    for (const controller of this.abortControllers.values()) controller.abort()
+    this.debounceTimers.clear()
+    this._emitThrottleTimers.clear()
+    this.abortControllers.clear()
+    this.loadingState.clear()
+    this._pendingTexts.clear()
+    this.revisions.clear()
     this.documents.clear()
     this.suggestionCache.clear()
     this.activeDocumentId = null

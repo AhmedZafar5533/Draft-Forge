@@ -1,6 +1,7 @@
 'use strict'
 const ai = require('../services/aiService')
 const { parseModelJson, assertSafeJson, fail } = require('../services/validation')
+const { authorEvidence } = require('../shared/authorEvidence.mjs')
 
 async function extract(req, res) {
   try {
@@ -24,7 +25,8 @@ async function extract(req, res) {
         {
           role: 'user',
           content: JSON.stringify({
-            user,
+            authorInstructions: authorEvidence(user),
+            sourceRole: 'author',
             previous: previous.slice(-6000),
             assistant: assistant.slice(0, 2000),
             existing
@@ -39,7 +41,19 @@ async function extract(req, res) {
     const parsed = parseModelJson(result.content)
     if (!Array.isArray(parsed.entries) || parsed.entries.length > 8)
       fail('Invalid extracted memory', 502)
-    res.json({ entries: parsed.entries })
+    const instructions = authorEvidence(user)
+    const entries = parsed.entries.filter(
+      (entry) =>
+        entry &&
+        ['preference', 'decision', 'question', 'style', 'fact'].includes(entry.kind) &&
+        ['proposed', 'approved', 'rejected'].includes(entry.status) &&
+        typeof entry.text === 'string' &&
+        entry.text.length <= 1500 &&
+        typeof entry.quote === 'string' &&
+        entry.quote.length >= 4 &&
+        instructions.includes(entry.quote)
+    )
+    res.json({ entries })
   } catch (error) {
     res
       .status(error.status || 500)

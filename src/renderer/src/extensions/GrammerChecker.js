@@ -260,9 +260,12 @@ function startsWithVowelSound(word) {
   // All-caps acronyms (SUV, MBA, FBI, NASA...) are pronounced in ways
   // that can't be reliably guessed from spelling alone — skip judging
   // them rather than risk a wrong "a"/"an" suggestion.
+  if (/^(?:SQL|URL|UFO)$/.test(word)) return null
   if (Object.hasOwn(WORD_ACRONYMS, word)) return WORD_ACRONYMS[word] === 'vowel'
   if (/^[A-Z]{2,}$/.test(word)) return null
-  if (/^x-ray$/i.test(word)) return true
+  if (/^x-(?:ray|axis|rated)/i.test(word)) return true
+  // These pronunciations vary by dialect or convention.
+  if (/^(?:herb\w*|homage|historic\w*|SQL|URL|UFO)$/i.test(word)) return null
   const w = word.toLowerCase()
 
   // Words that START with a vowel LETTER but a CONSONANT sound
@@ -283,8 +286,9 @@ function startsWithVowelSound(word) {
     'european',
     'eucalyptus',
     'euro',
-    'one',
     'once',
+    'used',
+    'useless',
     'uniform'
   ]
 
@@ -305,6 +309,12 @@ function startsWithVowelSound(word) {
     'herb',
     'herbal'
   ]
+  if (/^one(?:$|-|sie)/.test(w)) return false
+  if (/^(?:hour|honest|honou?r|heir)/.test(w)) return true
+  if (/^(?:unimagin|unimpress|unimport|unintend|uninterest|unident|uninhabit|uninstall)/.test(w))
+    return true
+  if (/^(?:ewe|eulogy|eulog|euphem|euphor|eugen|ubiquit|unanim|uran|urol|usur|util)/.test(w))
+    return false
   if (vowelSoundWords.includes(w)) return true
   if (consonantSoundPrefixes.some((ex) => w.startsWith(ex))) return false
   return /^[aeiou]/i.test(word)
@@ -343,14 +353,6 @@ const rules = [
       /(?<=\b(?:is|was|were|are)\s)to\b(?=\s+(?:thick|still|big|frightening|tight|quiet|lazy)\b)|(?<=,\s)to\b(?=\s+(?:still|frightening)\b)/gi,
     suggestion: 'too',
     message: 'Likely meant too (excessively)'
-  },
-  {
-    type: 'word-confusion',
-    category: 'grammar',
-    severity: 'warning',
-    pattern: /\byour\b(?=\s+young\s+and\b)/gi,
-    suggestion: "you're",
-    message: 'Likely meant you are'
   },
   {
     type: 'apostrophe',
@@ -2716,7 +2718,7 @@ const rules = [
     type: 'spelling',
     category: 'spelling',
     severity: 'error',
-    pattern: /\bapart\b(?=\s+of)/gi,
+    pattern: /\bapart\b(?=\s+of\b(?!\s+course\b))/gi,
     suggestion: 'a part',
     message: '"apart of" should be "a part of"'
   },
@@ -2987,6 +2989,18 @@ const rules = [
     suggestion: 'their $1',
     message: 'Possibly meant "their" (possessive) instead of "there"',
     hasCapture: true
+  },
+  // A conjunction alone is not evidence: "your young and talented
+  // children" is possessive. Require a clause introducer and another
+  // explicit clause, as in "when your young and the world is confusing".
+  {
+    type: 'word-confusion',
+    category: 'grammar',
+    severity: 'warning',
+    pattern:
+      /(?<=\b(?:when|while|because|although|though|if|unless)\s)your\b(?=\s+young\s+and\s+(?:(?:I|you|he|she|it|we|they)\s+(?:am|is|are|was|were|can|could|will|would|have|has|had)|(?:the|this|that)\s+\w+(?:\s+\w+){0,2}\s+(?:is|was|has))\b)/gi,
+    suggestion: "you're",
+    message: 'Likely meant you are'
   },
   // your + adjective indicating "you're" — restricted to clause-final
   // position (not immediately followed by another word). Without
@@ -3579,6 +3593,7 @@ const rules = [
     category: 'punctuation',
     severity: 'error',
     pattern: /(?<!\s)([,;])\1+/g,
+    hasCapture: true,
     suggestion: '$1',
     message: 'Remove duplicate punctuation'
   },
@@ -3686,8 +3701,8 @@ const rules = [
     type: 'spacing',
     category: 'formatting',
     severity: 'warning',
-    pattern: /([^ \t\n])[ \t]{2,}([^ \t\n])/g,
-    suggestion: '$1 $2',
+    pattern: /(?<=\S)[ \t]{2,}(?=\S)/g,
+    suggestion: ' ',
     message: 'Multiple consecutive spaces',
     hasCapture: true
   },
@@ -3730,7 +3745,7 @@ const rules = [
     type: 'capitalization',
     category: 'formatting',
     severity: 'warning',
-    pattern: /\bi\b(?!')/g,
+    pattern: /\bi\b(?!['’])/g,
     // Standalone "i" but not "i'" (contractions like "i'm" handled elsewhere)
     suggestion: 'I',
     message: 'Capitalize "I"',
@@ -3774,6 +3789,243 @@ const rules = [
   }
 ]
 
+// These rules use explicit pronouns so a nearby noun cannot be mistaken for
+// the subject (for example, "the box of letters is").
+rules.push(
+  ...[
+    [/\bI\s+(?:is|are)\b/gi, 'am'],
+    [/\b(he|she|it)\s+(?:are|am)\b/gi, 'is'],
+    [/\b(you|we|they)\s+(?:is|am)\b/gi, 'are'],
+    [/\b(he|she|it)\s+have\b/gi, 'has'],
+    [/\b(I|you|we|they)\s+has\b/gi, 'have']
+  ].map(([pattern, verb]) => ({
+    type: 'grammar',
+    category: 'agreement',
+    severity: 'error',
+    pattern,
+    message: 'Check subject–verb agreement',
+    smartReplace: (match) => match.replace(/\S+$/, (word) => preserveCase(word, verb))
+  })),
+  {
+    type: 'grammar',
+    category: 'verb-form',
+    severity: 'error',
+    pattern:
+      /\b(?:I|you|he|she|it|we|they)\s+did(?:n't)?\s+(?:went|ate|ran|wrote|spoke|drove|took|gave|knew|threw|wore|forgot|grew|broke|stole|bought|brought|thought)\b/gi,
+    message: 'Use the base form of the verb after "did"',
+    smartReplace: (match) => {
+      const forms = {
+        went: 'go',
+        ate: 'eat',
+        ran: 'run',
+        wrote: 'write',
+        spoke: 'speak',
+        drove: 'drive',
+        took: 'take',
+        gave: 'give',
+        knew: 'know',
+        threw: 'throw',
+        wore: 'wear',
+        forgot: 'forget',
+        grew: 'grow',
+        broke: 'break',
+        stole: 'steal',
+        bought: 'buy',
+        brought: 'bring',
+        thought: 'think'
+      }
+      return match.replace(/\S+$/, (word) => preserveCase(word, forms[word.toLowerCase()]))
+    }
+  }
+)
+
+// Optional editorial preferences should not appear as errors in a manuscript.
+const OPTIONAL_PATTERNS = new Set([
+  'alright',
+  'anyways',
+  'irregardless',
+  'on\\s+accident',
+  'comprised\\s+of',
+  '(kind|sort|type)\\s+of\\s+a',
+  'can\\s+not',
+  'supposably',
+  'expresso',
+  'how\\s+ever',
+  'what\\s+ever',
+  'when\\s+ever',
+  'where\\s+ever',
+  'which\\s+ever',
+  'who\\s+ever',
+  'hone[\\s-]+in',
+  'chomping[\\s-]+at[\\s-]+the[\\s-]+bit',
+  'very[\\s-]+unique',
+  'most[\\s-]+unique',
+  'more[\\s-]+unique'
+])
+function isOptionalRule(rule) {
+  return (
+    [...OPTIONAL_PATTERNS].some((pattern) => rule.pattern.source.includes(pattern)) ||
+    rule.message?.startsWith('Add comma after introductory') ||
+    rule.message?.startsWith('Consider using a single')
+  )
+}
+
+// Regex word boundaries are ASCII based: never match part of a Unicode word,
+// identifier, existing contraction or possessive.
+function isWordFragment(text, from, to) {
+  return (
+    (/[\p{L}\p{N}_]/u.test(text[from] || '') && /[\p{L}\p{N}_]/u.test(text[from - 1] || '')) ||
+    (/[\p{L}\p{N}_]/u.test(text[to - 1] || '') && /[\p{L}\p{N}_]/u.test(text[to] || '')) ||
+    (/^[’'][\p{L}]/u.test(text.slice(to)) && /[\p{L}]/u.test(text[to - 1] || ''))
+  )
+}
+
+function hasReliableContext(rule, match, text) {
+  const value = match[0].toLowerCase()
+  const before = text.slice(Math.max(0, match.index - 120), match.index)
+  const after = text.slice(match.index + match[0].length, match.index + match[0].length + 120)
+  if (
+    rule.category === 'agreement' &&
+    /\bhave$/.test(value) &&
+    /\b(?:that|lest|if|whether)\s+$/i.test(before)
+  )
+    return false
+  if (/^your\b/.test(value) && (rule.suggestion || '').startsWith("you're")) {
+    // A hyphenated modifier is one word: "your coming-of-age ceremony"
+    // cannot be judged by matching only "your coming". Include typographic
+    // hyphens and joined modifiers such as "your good/bad decisions".
+    const continuation = text.slice(match.index + 4)
+    if (/^\s+[\p{L}\p{M}]+[-\u00ad\u2010-\u2015/\u2212]/u.test(continuation)) return false
+    // Commas can continue a possessive noun phrase ("your beautiful, old
+    // house" or "your coming, unexpected as it was, helped").
+    if (/^\s*[,/&]/.test(after)) return false
+    if (
+      /\b(?:on|to|at|by|from|with|for|of|about|before|after|during|without|despite|since|until|upon|exercise|respect|claim|assert|defend)\s+$/i.test(
+        before
+      )
+    )
+      return false
+    // Gerunds can be possessions/objects: "I appreciate your coming".
+    // Avoid treating these uses as an omitted "you are".
+    if (
+      /ing$/.test(value) &&
+      /\b(?:remember|remembered|recall|recalled|appreciate|appreciated|resent|resented|mind|minded|miss|missed|regret|regretted|anticipate|anticipated)\s+$/i.test(
+        before
+      )
+    )
+      return false
+  }
+  if (/^(?:cant|wont|hell)$/.test(value)) {
+    if (/\b(?:a|an|the|his|her|its|my|your|our|their|of|as|all|pure|sheer)\s+$/i.test(before))
+      return false
+    if (
+      value === 'hell' &&
+      !/\b(?:and|but|that|then)\s+$/i.test(before) &&
+      !/^(?:\s*["“‘(—-])*$/u.test(before)
+    )
+      return false
+  }
+  if (value.startsWith('their ') && /^their (?:will|can|may|must)\b/.test(value)) {
+    if (!/^\s+(?:be|have)\b/i.test(after)) return false
+  }
+  if (value.startsWith('there ') && rule.suggestion === 'their $1') {
+    // "Over there children play" is location, not possession.
+    if (
+      !/\b(?:of|with|in|at|from|to|for|by|on|into|inside|outside|near|beside|under|over|behind|through|around)\s+$/i.test(
+        before
+      )
+    )
+      return false
+    if (/\b(?:over|out|up|down|right|just)\s+$/i.test(before)) return false
+  }
+  if (rule.suggestion === 'lose $1') {
+    // "loose clothing", "loose money", "loose my grip" can be literal.
+    if (
+      !/\b(?:I|you|we|they|will|would|could|should|might|may|can|must|to|not|never|gonna)\s+$/i.test(
+        before
+      )
+    )
+      return false
+  }
+  if (rule.suggestion === 'accept $1 $2') {
+    if (
+      !/\b(?:I|you|we|they|will|would|could|should|might|may|can|must|to|not|never|please)\s+$/i.test(
+        before
+      )
+    )
+      return false
+    if (/\b(?:all|everything|anything|nothing|everyone|everybody)\s+$/i.test(before)) return false
+  }
+  if (rule.suggestion === '$1 affect') {
+    // "effect" is a valid verb (effect lasting improvements). Only flag
+    // common objects that clearly describe something being influenced.
+    if (
+      !/^\s+(?:me|you|him|her|us|them|my|your|his|her|our|their|the weather|the outcome)\b/i.test(
+        after
+      )
+    )
+      return false
+  }
+  if (/then\b/.test(value) && /than/.test(rule.suggestion || '')) {
+    if (/^\s+before\s+\w/i.test(after)) return false
+    if (
+      /^\s+(?:and|but|when|while|because|as|after|once|until|since|if|so|we|I|he|she|they|it)\b/i.test(
+        after
+      ) &&
+      !/^\s+(?:I|we|he|she|they|it)\s+(?:am|is|are|was|were|do|does|did|can|could|will|would|have|has|had)\b/i.test(
+        after
+      )
+    )
+      return false
+  }
+  if (
+    rule.suggestion === 'too $1' &&
+    /\b(?:access|permission|entitled|refer|refers|referred|listen|listened|listening|speak|spoke|speaking|talk|talked|talking|belong|belongs|belonged|lead|leads|led|due|thanks|according|owing)\s+$/i.test(
+      before
+    )
+  )
+    return false
+  if (
+    rule.suggestion === 'me too' &&
+    /\b(?:asked|told|wanted|wants|want|need|needs|needed|allow|allows|allowed|expect|expects|expected|invited|forced)\s+$/i.test(
+      before
+    )
+  )
+    return false
+  if (
+    rule.suggestion === 'peace of mind' &&
+    /\b(?:a|the|this|that|one|small|little|another)\s+$/i.test(before)
+  )
+    return false
+  if (rule.suggestion === 'pass muster' && /\b(?:please|the)\s+$/i.test(before)) return false
+  if (
+    rule.type === 'repeated-word' &&
+    /^(?:like|only|more|again|please|yes|why|what|who|which|right|much|too)$/i.test(match[1])
+  )
+    return false
+  if (
+    rule.type === 'repeated-word' &&
+    /^(?:is|was)$/i.test(match[1]) &&
+    /\b(?:it|this|that|there|he|she|I)\s+$/i.test(before)
+  )
+    return false
+  if (
+    rule.type === 'repeated-word' &&
+    /^(?:can|will)$/i.test(match[1]) &&
+    /\b(?:a|the|his|her|my|your|our|their)\s+$/i.test(before)
+  )
+    return false
+  // Decade rules cannot distinguish a possessive year from a plural decade.
+  if (/decade plural/i.test(rule.message)) return false
+  return true
+}
+
+function ruleIdentifier(rule) {
+  let hash = 2166136261
+  for (const char of rule.pattern.source) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619)
+  return `${rule.type}-${(hash >>> 0).toString(36)}`
+}
+
 // ============================================================
 // COMPILED RULES (for performance, sorted by priority)
 // ============================================================
@@ -3781,6 +4033,8 @@ const rules = [
 const compiledRules = rules
   .map((rule) => ({
     ...rule,
+    ruleId: rule.id || ruleIdentifier(rule),
+    optional: isOptionalRule(rule),
     regex: new RegExp(rule.pattern.source, rule.pattern.flags),
     priority: rule.priority || 0
   }))
@@ -3793,8 +4047,7 @@ const compiledRules = rules
 const paragraphCache = new Map()
 const MAX_CACHE_SIZE = 500
 function getCacheKey(text, options) {
-  if (!options || Object.keys(options).length === 0) return text
-  return text + '|' + JSON.stringify(options)
+  return JSON.stringify([text, options])
 }
 function checkParagraph(text, options) {
   if (!text || !text.trim()) return []
@@ -3815,6 +4068,7 @@ function checkParagraph(text, options) {
     // Array of categories to include, or null for all
     excludeCategories = null,
     // Array of categories to exclude
+    includeOptional = false,
     minSeverity = null // 'error', 'warning', or 'suggestion'
   } = options
   const severityLevels = {
@@ -3827,7 +4081,15 @@ function checkParagraph(text, options) {
 
   // FIX #4: Get URL ranges to skip corrections inside URLs
   const urlRanges = getUrlRanges(text)
+  for (const protectedText of text.matchAll(/\uFFFC+/g))
+    urlRanges.push([protectedText.index, protectedText.index + protectedText[0].length])
+  const codePattern = /(`+)[^`]*?\1/g
+  for (const code of text.matchAll(codePattern))
+    urlRanges.push([code.index, code.index + code[0].length])
+  // One UTF-16 code unit per apostrophe preserves all reported offsets.
+  const analysisText = text.replace(/’/g, "'")
   for (const rule of compiledRules) {
+    if (rule.optional && !includeOptional) continue
     // Filter by type
     if (includeTypes && !includeTypes.includes(rule.type)) continue
     if (excludeTypes && excludeTypes.includes(rule.type)) continue
@@ -3844,7 +4106,7 @@ function checkParagraph(text, options) {
     const safeRegex = rule.regex
     safeRegex.lastIndex = 0
     let match
-    while ((match = safeRegex.exec(text)) !== null) {
+    while ((match = safeRegex.exec(analysisText)) !== null) {
       const fullMatch = match[0]
 
       // Guard against zero-length matches
@@ -3884,6 +4146,12 @@ function checkParagraph(text, options) {
         }
       }
 
+      if (
+        (!['spacing', 'punctuation'].includes(rule.type) && isWordFragment(text, from, to)) ||
+        !hasReliableContext(rule, match, analysisText)
+      )
+        continue
+
       // Check exclude pattern
       if (rule.exclude) {
         const textToCheck = rule.hasCapture ? capturedGroup : fullMatch
@@ -3910,7 +4178,13 @@ function checkParagraph(text, options) {
           .replace(/\$3/g, capturedGroup3)
         // Preserve case of the full match (unless skipCasePreservation is set)
         if (!rule.skipCasePreservation) {
-          suggestion = preserveCase(fullMatch, suggestion)
+          // Captured words are unchanged context: retain their exact spelling
+          // and capitalization when a replacement changes length.
+          if (/[a-z]/i.test(fullMatch) && fullMatch === fullMatch.toUpperCase()) {
+            suggestion = suggestion.toUpperCase()
+          } else if (/^[A-Z]/.test(fullMatch) && /^[a-z]/.test(rule.suggestion)) {
+            suggestion = suggestion[0].toUpperCase() + suggestion.slice(1)
+          }
         }
       } else {
         if (rule.skipCasePreservation) {
@@ -3919,6 +4193,12 @@ function checkParagraph(text, options) {
           suggestion = preserveCase(fullMatch, rule.suggestion)
         }
       }
+
+      const actual = text.slice(from, to)
+      // Keep the author's apostrophe convention, including curly contractions.
+      if (/[\p{L}]’[\p{L}]/u.test(text) && !/[\p{L}]'[\p{L}]/u.test(text))
+        suggestion = suggestion.replace(/'/g, '’')
+      if (suggestion === actual) continue
 
       // Build message
       let message = rule.message || `Consider: "${suggestion}"`
@@ -3929,7 +4209,9 @@ function checkParagraph(text, options) {
       issues.push({
         from,
         to,
-        match: fullMatch,
+        match: actual,
+        ruleId: rule.ruleId,
+        optional: rule.optional,
         suggestion,
         type: rule.type,
         category: rule.category || 'general',
@@ -3948,12 +4230,7 @@ function checkParagraph(text, options) {
   // Remove overlapping issues (keep the first/longest one at each position)
   const filtered = []
   for (const issue of issues) {
-    const overlaps = filtered.some(
-      (existing) =>
-        (issue.from >= existing.from && issue.from < existing.to) ||
-        (issue.to > existing.from && issue.to <= existing.to) ||
-        (issue.from <= existing.from && issue.to >= existing.to)
-    )
+    const overlaps = filtered.length > 0 && issue.from < filtered[filtered.length - 1].to
     if (!overlaps) {
       filtered.push(issue)
     }

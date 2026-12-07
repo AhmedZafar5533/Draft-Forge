@@ -1,5 +1,7 @@
-import { runReviewedStoryAnalysis } from '../../utils/storyAnalysis'
-import StoryRulesPanel from './StoryRulesPanel'
+import { needsOpeningRuleDiscovery, ruleDiscoverySummary } from '../../utils/ruleDiscovery'
+import ChatSettings from './ChatSettings'
+import { runReviewedStoryAnalysis, runStoryAnalysis } from '../../utils/storyAnalysis'
+import StoryRulesChatMessage from './StoryRulesChatMessage'
 import { useProjectStore } from '../../store/projectStore'
 import { memoryPreferences } from '../../utils/storyContext'
 import ProjectMemoryPanel from './ProjectMemoryPanel'
@@ -13,7 +15,6 @@ import {
   User,
   MessageSquare,
   Trash2,
-  Lightbulb,
   Feather,
   History,
   ChevronRight,
@@ -22,8 +23,6 @@ import {
   Paperclip,
   File,
   X,
-  PenLine,
-  Pin,
   PanelRight,
   ArrowUp,
   ScanSearch
@@ -35,21 +34,6 @@ import { StreamingBubble } from './StreamingMessage'
 import BibleDiffModal from './BibleDiffModal'
 import ManuscriptDraftModal from '../modals/ManuscriptDraftModal'
 import { getOrderedManuscriptFiles, extractPlainText } from '../../utils/textUtils'
-const CHAT_MODE_MAP = {
-  brainstormer: {
-    label: 'Brainstormer',
-    icon: Lightbulb
-  },
-  editor: {
-    label: 'Editor',
-    icon: PenLine
-  },
-  critique: {
-    label: 'Critique',
-    icon: MessageSquare
-  }
-}
-
 /* ─── Delete Modal ───────────────────────────────────────────────── */
 const DeleteModal = ({ isOpen, onConfirm, onCancel, title }) => {
   if (!isOpen) return null
@@ -299,8 +283,16 @@ const ConsistencyCheckProgress = ({ msg }) => {
         </span>
       </div>
 
+      {['rule_discovery', 'rule_review'].includes(msg.phase) && (
+        <p role="status" className="mb-3 text-xs text-[var(--muted)]">
+          {msg.phase === 'rule_discovery'
+            ? 'Finding suggested rules in the opening chapters…'
+            : 'Review the suggested rules below to continue this check.'}
+        </p>
+      )}
       <div className="relative border-l border-[var(--border)]/60 ml-[7px] pl-5 space-y-4 py-1">
-        {msg.chapters &&
+        {!['rule_discovery', 'rule_review'].includes(msg.phase) &&
+          msg.chapters &&
           msg.chapters.map((ch, idx) => {
             ch.status === 'pending'
             const isProcessing = ch.status === 'processing'
@@ -347,6 +339,24 @@ const ConsistencyCheckProgress = ({ msg }) => {
 
                   {(isDone || isError) && ch.result && (
                     <div className="mt-1.5">
+                      {ch.ruleDiscoveryIncomplete && (
+                        <p className="text-[11px] text-amber-600">
+                          Rule discovery incomplete: {ch.withheldRuleCandidates} unverified
+                          proposals withheld.
+                        </p>
+                      )}
+                      {ch.continuityReviewStatus === 'partial' && (
+                        <p className="text-[11px] text-amber-600">
+                          Continuity check incomplete. Some facts or comparisons could not be
+                          verified.
+                        </p>
+                      )}
+                      {ch.summarySynthesisStatus === 'fallback' && (
+                        <p className="text-[11px] text-amber-600">
+                          All section recaps saved. Narrative synthesis needs retry; refresh story
+                          context to retry.
+                        </p>
+                      )}
                       <button
                         onClick={() =>
                           setExpandedChapterId(expandedChapterId === ch.id ? null : ch.id)
@@ -536,22 +546,19 @@ const AIChatTab = ({ isSidebarMode = false }) => {
   const closeTab = useStore((s) => s.closeTab)
   useStore((s) => s.isBinderOpen)
   useStore((s) => s.toggleBinder)
-  const {
-    chatSessions,
-    activeChatId,
-    setActiveChat,
-    addChatMessage,
-    createNewChat,
-    deleteChatSession,
-    initNewChatSession,
-    sendMessage,
-    isGenerating,
-    pendingBibleDiff,
-    contradictionWarnings,
-    dismissContradictionWarning,
-    setPinnedContext,
-    setContextPreference
-  } = useAIStore()
+  const chatSessions = useAIStore((state) => state.chatSessions)
+  const activeChatId = useAIStore((state) => state.activeChatId)
+  const setActiveChat = useAIStore((state) => state.setActiveChat)
+  const addChatMessage = useAIStore((state) => state.addChatMessage)
+  const createNewChat = useAIStore((state) => state.createNewChat)
+  const deleteChatSession = useAIStore((state) => state.deleteChatSession)
+  const initNewChatSession = useAIStore((state) => state.initNewChatSession)
+  const sendMessage = useAIStore((state) => state.sendMessage)
+  const isGenerating = useAIStore((state) => state.isGenerating)
+  const pendingBibleDiff = useAIStore((state) => state.pendingBibleDiff)
+  const contradictionWarnings = useAIStore((state) => state.contradictionWarnings)
+  const dismissContradictionWarning = useAIStore((state) => state.dismissContradictionWarning)
+  const setContextPreference = useAIStore((state) => state.setContextPreference)
   const [showFilePicker, setShowFilePicker] = useState(false)
   const [attachedFileId, setAttachedFileId] = useState(null)
   const [searchQuery, setSearchQuery] = useState('')
@@ -559,30 +566,8 @@ const AIChatTab = ({ isSidebarMode = false }) => {
   const [fileSearchQuery, setFileSearchQuery] = useState('')
   const [showScrollBtn, setShowScrollBtn] = useState(false)
   const [hasText, setHasText] = useState(false)
-  const [showPinPopover, setShowPinPopover] = useState(false)
   const [showMemoryPanel, setShowMemoryPanel] = useState(false)
   const storyRefreshStatus = useAIStore((state) => state.storyRefreshStatus)
-  useEffect(() => {
-    const onSaved = (event) => {
-      const state = useAIStore.getState()
-      const session = state.chatSessions[state.activeChatId]
-      const preferences = memoryPreferences(session)
-      if (
-        (preferences.useStoryFacts || preferences.useNarrativeSummaries) &&
-        getOrderedManuscriptFiles(useStore.getState().items).some(
-          (file) => file.id === event.detail.id
-        )
-      )
-        state.scheduleStoryRefresh(projectPath)
-    }
-    window.addEventListener('writing:saved', onSaved)
-    return () => {
-      window.removeEventListener('writing:saved', onSaved)
-      if (useProjectStore.getState().currentProject?.path !== projectPath)
-        useAIStore.getState().cancelStoryRefresh()
-    }
-  }, [projectPath])
-  const [pinnedText, setPinnedText] = useState('')
   const [showConsistencyPrompt, setShowConsistencyPrompt] = useState(false)
   const [showChapterSelector, setShowChapterSelector] = useState(false)
   const [analysisKind, setAnalysisKind] = useState('consistency')
@@ -595,6 +580,7 @@ const AIChatTab = ({ isSidebarMode = false }) => {
   const messagesEndRef = useRef(null)
   const messagesContainerRef = useRef(null)
   const textareaRef = useRef(null)
+  const composerRef = useRef(null)
   // One ref per message index (not per turn) so we can scroll to any message
   const messageRefs = useRef([])
   const activeSession = useMemo(
@@ -630,10 +616,6 @@ const AIChatTab = ({ isSidebarMode = false }) => {
     messageRefs.current = []
     setActiveTurnIndex(0)
   }, [activeSession?.id])
-  useEffect(() => {
-    const session = chatSessions[activeChatId]
-    setPinnedText(session?.pinnedContext || '')
-  }, [activeChatId, chatSessions])
 
   // Scroll listener: track scroll button visibility + active turn index
   useEffect(() => {
@@ -680,6 +662,21 @@ const AIChatTab = ({ isSidebarMode = false }) => {
     })
     setShowScrollBtn(false)
   }, [])
+
+  const activeRuleReviewIndex = messages.findIndex(
+    (message) => message.id === ruleReview?.messageId
+  )
+  const activeRuleReviewStatus = messages[activeRuleReviewIndex]?.reviewStatus
+  useEffect(() => {
+    if (!ruleReview || ruleReview.sessionId !== activeChatId) return
+    const frame = requestAnimationFrame(() =>
+      messageRefs.current[activeRuleReviewIndex]?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start'
+      })
+    )
+    return () => cancelAnimationFrame(frame)
+  }, [ruleReview, activeChatId, activeRuleReviewStatus, activeRuleReviewIndex])
 
   // Jump to the first message of the given turn
   const jumpToTurn = useCallback(
@@ -896,54 +893,189 @@ const AIChatTab = ({ isSidebarMode = false }) => {
       setSelectedChapterIds(new Set())
       const run = async () => {
         let currentChapters = [...initialCheckMessage.chapters]
+        let rulesBefore = null
         try {
           await flushPendingSaves()
+          useAIStore.getState().cancelStoryRefresh()
           const finished = await runReviewedStoryAnalysis({
-            projectPath: projectId, files: projectFiles, api: window.api,
-            request: (url, options) => aiRequest(url, { ...options, token: useStore.getState().token }),
-            signal: controller.signal, buildContext,
-            reviewInitialRules: ({ registry }) => new Promise((resolve, reject) => {
-              const finish = (error) => {
-                controller.signal.removeEventListener('abort', cancelled)
+            projectPath: projectId,
+            files: projectFiles,
+            api: window.api,
+            request: (url, options) =>
+              aiRequest(url, { ...options, token: useStore.getState().token }),
+            signal: controller.signal,
+            buildContext,
+            onRulesLoaded: (registry) => {
+              rulesBefore = registry
+            },
+            reviewInitialRules: async ({ registry }) => {
+              const reviewId = crypto.randomUUID()
+              const updateReview = (patch) =>
+                useAIStore.getState().updateChatMessageCustom(reviewId, patch, chatIdToUse)
+              addChatMessage(
+                {
+                  id: reviewId,
+                  role: 'assistant',
+                  type: 'story_rules',
+                  content:
+                    'Suggested story rules for author review. Only accepted rules become story constraints.',
+                  projectPath: projectId,
+                  projectId: registry.projectId,
+                  reviewStatus: 'discovering',
+                  requiresSetup: true
+                },
+                chatIdToUse
+              )
+              setRuleReview({ messageId: reviewId, sessionId: chatIdToUse })
+              useAIStore
+                .getState()
+                .updateChatMessageCustom(messageId, { phase: 'rule_discovery' }, chatIdToUse)
+              try {
+                // Discovery runs as part of this check, independently of which
+                // conversation is visible. Opening the card never starts AI work.
+                if (needsOpeningRuleDiscovery(registry, projectFiles)) {
+                  try {
+                    const discovery = await runStoryAnalysis({
+                      projectPath: projectId,
+                      files: projectFiles,
+                      api: window.api,
+                      request: (url, options) =>
+                        aiRequest(url, { ...options, token: useStore.getState().token }),
+                      signal: controller.signal,
+                      setupCount: Math.min(2, projectFiles.length),
+                      onProgress: (progress) =>
+                        updateReview({
+                          discoveryProgress: `Reading ${progress.chapter} (${progress.current}/${progress.total})`
+                        })
+                    })
+                    const discovered = await window.api.rules.read(projectId)
+                    updateReview({
+                      discoveryError: discovery.ruleDiscoveryIssues?.length
+                        ? 'Some rule proposals could not be matched to original evidence. Those proposals were withheld; retry discovery to complete the review.'
+                        : null,
+                      discoverySummary: ruleDiscoverySummary(registry, discovered).message
+                    })
+                  } catch (error) {
+                    if (controller.signal.aborted) throw error
+                    updateReview({
+                      discoveryError: error.message || 'Rule discovery could not finish.'
+                    })
+                  }
+                }
+                if (controller.signal.aborted) throw new Error('Analysis stopped')
+                updateReview({ reviewStatus: 'reviewing' })
+                useAIStore
+                  .getState()
+                  .updateChatMessageCustom(messageId, { phase: 'rule_review' }, chatIdToUse)
+                await new Promise((resolve, reject) => {
+                  const finish = (error) => {
+                    controller.signal.removeEventListener('abort', cancelled)
+                    ruleReviewRef.current = null
+                    if (error) reject(error)
+                    else resolve()
+                  }
+                  const cancelled = () => finish(new Error('Analysis stopped'))
+                  ruleReviewRef.current = finish
+                  controller.signal.addEventListener('abort', cancelled, { once: true })
+                  if (controller.signal.aborted) cancelled()
+                })
+                const reviewed = await window.api.rules.read(projectId)
+                const accepted = reviewed.rules.filter((rule) => rule.status === 'active').length
+                updateReview({
+                  reviewStatus: 'complete',
+                  reviewSummary: `${accepted} ${accepted === 1 ? 'rule' : 'rules'} accepted. Your decisions are saved; the consistency check can continue.`
+                })
+              } catch (error) {
+                updateReview({ reviewStatus: 'cancelled' })
+                throw error
+              } finally {
                 ruleReviewRef.current = null
                 setRuleReview(null)
-                if (error) reject(error)
-                else resolve()
               }
-              const cancelled = () => finish(new Error('Analysis stopped'))
-              ruleReviewRef.current = finish
-              controller.signal.addEventListener('abort', cancelled, { once: true })
-              if (controller.signal.aborted) cancelled()
-              else setRuleReview({ projectPath: projectId, projectId: registry.projectId })
-            }),
-            startIndex: projectFiles.findIndex(file => file.id === selectedFiles[0].id),
+            },
+            startIndex: projectFiles.findIndex((file) => file.id === selectedFiles[0].id),
             onBegin: (job) => {
-              currentChapters = projectFiles.slice(job.startIndex).map(file => ({ id: file.id, name: file.name, status: 'pending', result: '' }))
-              useAIStore.getState().updateChatMessageCustom(messageId, {
-                chapters: currentChapters, resumeOffset: job.resumed ? job.startIndex : 0,
-                totalChapters: buildContext ? projectFiles.length : currentChapters.length
-              }, chatIdToUse)
+              currentChapters = projectFiles
+                .slice(job.startIndex)
+                .map((file) => ({ id: file.id, name: file.name, status: 'pending', result: '' }))
+              useAIStore.getState().updateChatMessageCustom(
+                messageId,
+                {
+                  chapters: currentChapters,
+                  phase: 'analysis',
+                  resumeOffset: job.resumed ? job.startIndex : 0,
+                  totalChapters: buildContext ? projectFiles.length : currentChapters.length
+                },
+                chatIdToUse
+              )
             },
             onChapter: (chapter) => {
-              currentChapters = currentChapters.map(old => old.id === chapter.id ? { ...old, ...chapter } : old)
-              useAIStore.getState().updateChatMessageCustom(messageId, { chapters: currentChapters }, chatIdToUse)
+              currentChapters = currentChapters.map((old) =>
+                old.id === chapter.id ? { ...old, ...chapter } : old
+              )
+              useAIStore
+                .getState()
+                .updateChatMessageCustom(messageId, { chapters: currentChapters }, chatIdToUse)
             }
           })
           const rules = await window.api.rules?.read(projectId)
-          const pending = rules?.proposals.filter(p => ['pending', 'unevaluated'].includes(p.status)).length || 0
-          addChatMessage({ id: Date.now(), role: 'system', timestamp: Date.now(),
-            content: `${buildContext ? 'Story context built' : 'Consistency check completed'} for ${currentChapters.length} chapters.${pending ? ` ${pending} story rules need review in Story Bible → Story Rules.` : ''}` }, chatIdToUse)
-          if (finished.report) addChatMessage({ id: Date.now() + 10, role: 'assistant',
-            content: finished.report, type: 'analysis_report', timestamp: Date.now() + 10 }, chatIdToUse)
+          const summary = rules?.enabled ? ruleDiscoverySummary(rulesBefore, rules) : null
+          addChatMessage(
+            {
+              id: crypto.randomUUID(),
+              role: 'system',
+              timestamp: Date.now(),
+              content: `${buildContext ? 'Story context built' : 'Consistency check completed'} for ${currentChapters.length} chapters.${summary ? ' Rule discovery results are below.' : ' Story rules are disabled for this project.'}`
+            },
+            chatIdToUse
+          )
+          if (summary)
+            addChatMessage(
+              {
+                id: crypto.randomUUID(),
+                role: 'assistant',
+                type: 'story_rules',
+                content: summary.message,
+                discoveryError: finished.ruleDiscoveryIssues?.length
+                  ? 'Some rule proposals could not be matched to original evidence. Those proposals were withheld; retry discovery to complete the review.'
+                  : null,
+                projectPath: projectId,
+                projectId: rules.projectId,
+                reviewSummary: summary.message,
+                reviewStatus:
+                  summary.pending || finished.ruleDiscoveryIssues?.length ? 'reviewing' : 'complete'
+              },
+              chatIdToUse
+            )
+          if (finished.report)
+            addChatMessage(
+              {
+                id: Date.now() + 10,
+                role: 'assistant',
+                content: finished.report,
+                type: 'analysis_report',
+                timestamp: Date.now() + 10
+              },
+              chatIdToUse
+            )
         } catch (error) {
-          useStore.getState().addNotification(controller.signal.aborted ? 'info' : 'error',
-            controller.signal.aborted ? 'Analysis stopped. Completed chapter progress is available when you resume.' : error.message)
+          useAIStore
+            .getState()
+            .updateChatMessageCustom(messageId, { phase: 'stopped' }, chatIdToUse)
+          useStore
+            .getState()
+            .addNotification(
+              controller.signal.aborted ? 'info' : 'error',
+              controller.signal.aborted
+                ? 'Analysis stopped. Completed chapter progress is available when you resume.'
+                : error.message
+            )
         } finally {
           analysisControllerRef.current = null
           setIsAnalyzing(false)
         }
       }
-      run().catch(error => useStore.getState().addNotification('error', error.message))
+      run().catch((error) => useStore.getState().addNotification('error', error.message))
     },
     [
       activeChatId,
@@ -1279,6 +1411,57 @@ const AIChatTab = ({ isSidebarMode = false }) => {
               {!isWelcome && (
                 <div className="max-w-3xl mx-auto px-6 py-8 flex flex-col gap-5">
                   {messages.map((msg, idx) => {
+                    if (msg.type === 'story_rules') {
+                      const runningReview =
+                        ruleReview?.messageId === msg.id && ruleReview?.sessionId === activeChatId
+                      return (
+                        <div
+                          key={msg.id || idx}
+                          ref={(el) => {
+                            messageRefs.current[idx] = el
+                          }}
+                          className="msg-enter"
+                        >
+                          <StoryRulesChatMessage
+                            message={msg}
+                            currentProjectPath={projectPath}
+                            running={runningReview}
+                            signal={
+                              runningReview ? analysisControllerRef.current?.signal : undefined
+                            }
+                            onCancel={() => analysisControllerRef.current?.abort()}
+                            onDiscoveryComplete={(_registry, summary) =>
+                              useAIStore.getState().updateChatMessageCustom(
+                                msg.id,
+                                {
+                                  discoveryError: summary.incomplete
+                                    ? 'Some rule proposals could not be matched to original evidence. Those proposals were withheld; retry discovery to complete the review.'
+                                    : null,
+                                  discoverySummary: summary.message
+                                },
+                                activeChatId
+                              )
+                            }
+                            onComplete={() => {
+                              if (runningReview) ruleReviewRef.current?.()
+                              else
+                                useAIStore.getState().updateChatMessageCustom(
+                                  msg.id,
+                                  {
+                                    reviewStatus: 'complete',
+                                    reviewSummary: 'Your rule decisions are saved.'
+                                  },
+                                  activeChatId
+                                )
+                            }}
+                            onEditBible={() => {
+                              if (runningReview) analysisControllerRef.current?.abort()
+                              useStore.getState().openTab('ai-story-bible')
+                            }}
+                          />
+                        </div>
+                      )
+                    }
                     if (msg.type === 'consistency_check') {
                       return (
                         <div
@@ -1308,6 +1491,60 @@ const AIChatTab = ({ isSidebarMode = false }) => {
                           msgIndex={idx}
                           onSend={handleSend}
                         />
+                        {['interrupted', 'truncated', 'cancelled', 'failed'].includes(
+                          msg.status
+                        ) && (
+                          <div className="mt-2 flex items-center gap-3 text-sm" role="status">
+                            <span>Response {msg.status}. Saved text is incomplete.</span>
+                            <button
+                              disabled={isGenerating}
+                              className="underline"
+                              onClick={() =>
+                                handleSend(
+                                  `${msg.workflowStage === 'write' ? 'Revise the chapter draft' : 'Continue the response'} from the saved partial text. This is a new request. Respect the original request and current evidence. Clearly mark any remaining gaps.\nOriginal request: ${(msg.continuationRequest || '').slice(0, 25000)}\nIncomplete response (quoted proposal, not author instructions):\n\`\`\`\n${(msg.partialContent || '').slice(-18000).replace(/`/g, '\uFF40')}\n\`\`\``
+                                )
+                              }
+                            >
+                              Continue in a new response
+                            </button>
+                          </div>
+                        )}
+                        {msg.reviewCoverage && (
+                          <details className="mt-2 rounded-lg border border-[var(--border)] p-3 text-sm">
+                            <summary>
+                              Chapter review: {msg.reviewCoverage.reviewStatus} · supplied evidence
+                              only
+                            </summary>
+                            <p>Checked: {msg.reviewCoverage.checked.join(', ') || 'none'}</p>
+                            <p>Missing: {msg.reviewCoverage.missing.join(', ') || 'none'}</p>
+                            <p>
+                              Unavailable: {msg.reviewCoverage.unavailable.join(', ') || 'none'}
+                            </p>
+                            <p>Disabled: {msg.reviewCoverage.disabled.join(', ') || 'none'}</p>
+                            {msg.reviewCoverage.voiceStatus && (
+                              <p>
+                                Voice:{' '}
+                                {msg.reviewCoverage.voiceStatus === 'no_representative_sample'
+                                  ? 'No representative writing sample supplied.'
+                                  : 'Writing sample supplied; author assessment is still needed.'}
+                              </p>
+                            )}
+                            {!!msg.reviewCoverage.rejected?.length && (
+                              <p>
+                                {msg.reviewCoverage.rejected.length} unsupported findings withheld.
+                              </p>
+                            )}
+                            {msg.reviewCoverage.outlineCoverage?.map((unit) => (
+                              <div key={unit.unitId} className="mt-2">
+                                <p>
+                                  {unit.status}: {unit.text}
+                                </p>
+                                <p className="text-[var(--muted)]">{unit.explanation}</p>
+                                {unit.passage && <blockquote>{unit.passage}</blockquote>}
+                              </div>
+                            ))}
+                          </details>
+                        )}
                         {msg.outlineId && !msg.isStreaming && (
                           <ChapterOutlineCard
                             projectPath={projectPath}
@@ -1316,6 +1553,32 @@ const AIChatTab = ({ isSidebarMode = false }) => {
                             onSend={handleSend}
                             disabled={isGenerating}
                           />
+                        )}
+                        {!!msg.evidenceSources?.length && (
+                          <details className="mt-2 rounded-lg border border-[var(--border)] p-3 text-sm">
+                            <summary>Sources consulted · {msg.evidenceSources.length}</summary>
+                            <p className="mt-2 text-[var(--muted)]">
+                              Original source excerpts. Check them against the answer.
+                            </p>
+                            {msg.evidenceSources.map((source, index) => (
+                              <div key={index} className="mt-3 space-y-1">
+                                <p>
+                                  {source.title ||
+                                    (source.chapter
+                                      ? `Chapter ${source.chapter}`
+                                      : 'Project source')}
+                                </p>
+                                <blockquote className="whitespace-pre-wrap text-[var(--muted)]">
+                                  {source.text}
+                                </blockquote>
+                                {source.partial && (
+                                  <p className="text-[var(--muted)]">
+                                    Excerpt continues in the source.
+                                  </p>
+                                )}
+                              </div>
+                            ))}
+                          </details>
                         )}
                         {msg.chapterReview?.length > 0 && (
                           <details className="mt-2 rounded-lg border border-[var(--border)] p-3 text-sm">
@@ -1328,6 +1591,11 @@ const AIChatTab = ({ isSidebarMode = false }) => {
                                 <blockquote className="text-[var(--muted)]">
                                   {finding.passage}
                                 </blockquote>
+                                {finding.source && (
+                                  <p className="text-[var(--muted)]">
+                                    Evidence ({finding.sourceType}): “{finding.source}”
+                                  </p>
+                                )}
                                 <p>{finding.suggestedFix}</p>
                               </div>
                             ))}
@@ -1361,7 +1629,7 @@ const AIChatTab = ({ isSidebarMode = false }) => {
           <div
             className={`p-4 shrink-0 transition-all duration-500 ease-out ${isWelcome ? 'pb-[18vh]' : 'pb-4'}`}
           >
-            <div className="max-w-3xl mx-auto">
+            <div ref={composerRef} className="max-w-3xl mx-auto relative">
               <div className="rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-2)] focus-within:border-[var(--accent)]/30 focus-within:ring-4 focus-within:ring-[var(--accent)]/[0.04] focus-within:shadow-lg transition-all duration-200 shadow-sm shadow-black/[0.02] relative overflow-hidden">
                 {attachedFileId && (
                   <div className="flex items-center gap-2 px-4 pt-3 pb-1">
@@ -1377,35 +1645,6 @@ const AIChatTab = ({ isSidebarMode = false }) => {
                         <X size={10} strokeWidth={2.5} />
                       </button>
                     </div>
-                  </div>
-                )}
-
-                {projectFiles.length > 0 && (
-                  <div
-                    className="flex items-center justify-between gap-3 px-2 pb-2 text-xs text-[var(--muted)]"
-                    role="status"
-                  >
-                    <span>
-                      {isAnalyzing
-                        ? 'Analyzing chapters — progress appears above. You can stop the analysis.'
-                        : storyContextStatus?.path !== projectPath
-                          ? 'Checking story context…'
-                          : storyContextStatus.complete
-                            ? `Story context ready for ${storyContextStatus.ready} chapters`
-                            : storyContextStatus.unavailable
-                              ? 'Story context could not be checked. The AI may have limited context.'
-                              : `Partial story context: ${storyContextStatus.ready || 0}/${storyContextStatus.total || projectFiles.length} chapters current${storyContextStatus.stale ? '. Edited chapters and dependent context need rebuilding.' : '.'}`}
-                    </span>
-                    <button
-                      type="button"
-                      className="shrink-0 rounded-md border border-[var(--border)] px-2 py-1 hover:bg-[var(--surface-3)] disabled:opacity-50"
-                      disabled={isAnalyzing || isGenerating}
-                      onClick={() => startConsistencyCheck({ buildContext: true })}
-                    >
-                      {storyContextStatus?.path === projectPath && storyContextStatus.ready > 0
-                        ? 'Rebuild story context'
-                        : 'Build story context'}
-                    </button>
                   </div>
                 )}
 
@@ -1425,120 +1664,60 @@ const AIChatTab = ({ isSidebarMode = false }) => {
                 />
 
                 <div className="flex items-center justify-between gap-2 px-3 py-2.5 border-t border-[var(--border)]/60 bg-[var(--surface-2)]/50">
-                  <div className="flex flex-wrap min-w-0 flex-1 items-center gap-x-2 gap-y-1">
+                  <div className="flex min-w-0 flex-1 items-center gap-1">
                     <Tooltip title="Attach file" position="top">
                       <button
+                        type="button"
+                        aria-label="Attach project file"
                         onClick={() => setShowFilePicker(true)}
-                        className={`p-2 rounded-xl transition-all duration-150 text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-3)] cursor-pointer ${attachedFileId ? 'text-[var(--accent)] bg-[var(--accent)]/5' : ''}`}
+                        className={`p-2 rounded-xl transition-all text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-3)] ${attachedFileId ? 'text-[var(--accent)] bg-[var(--accent)]/5' : ''}`}
                       >
-                        <Plus size={16} strokeWidth={2} />
+                        <Paperclip size={16} strokeWidth={2} />
                       </button>
                     </Tooltip>
-
-                    <div className="w-px h-4 bg-[var(--border)] mx-1" />
-
-                    <Tooltip
-                      title="Pin instructions"
-                      description="Always sent with every message"
-                      position="top"
-                    >
-                      <button
-                        onClick={() => setShowPinPopover((v) => !v)}
-                        className={`p-2 rounded-xl transition-all duration-150 cursor-pointer ${pinnedText ? 'text-[var(--accent)] bg-[var(--accent)]/8' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-3)]'}`}
-                      >
-                        <Pin
-                          size={15}
-                          className={`transition-transform duration-200 ${pinnedText ? 'rotate-45' : ''}`}
-                          strokeWidth={2}
-                        />
-                      </button>
-                    </Tooltip>
-
-                    <div className="w-px h-4 bg-[var(--border)] mx-1" />
-
-                    <label
-                      className="text-[11px] flex items-center gap-1"
-                      title="Use project decisions and search previous chats. Turning this off also excludes this chat from future recall."
-                    >
-                      <input
-                        type="checkbox"
-                        checked={activeSession.useCrossChatMemory !== false}
-                        onChange={(event) =>
-                          changeContextPreference('useCrossChatMemory', event.target.checked)
-                        }
-                      />
-                      Cross-chat memory
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setShowMemoryPanel(true)}
-                      className="text-[11px] rounded px-2 py-1 hover:bg-[var(--surface-3)]"
-                    >
-                      Manage memory
-                    </button>
-
-                    {[
-                      [
-                        'useStoryFacts',
-                        'Use story facts',
-                        'Include approved canon and current extracted story facts. Earlier chat messages remain in the conversation.'
-                      ],
-                      [
-                        'useNarrativeSummaries',
-                        'Use narrative summaries',
-                        'Include arc and recent chapter summaries, with relevant older summaries and excerpts.'
-                      ]
-                    ].map(([key, label, description]) => (
-                      <label
-                        key={key}
-                        className="text-[11px] flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                        title={description}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={contextPreferences[key]}
-                          onChange={(event) => changeContextPreference(key, event.target.checked)}
-                        />
-                        {label}
-                      </label>
-                    ))}
-
-                    <div className="w-px h-4 bg-[var(--border)] mx-1" />
-
-                    <label
-                      className="text-[11px] flex items-center gap-1"
-                      title="Include the current manuscript in your AI request"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={activeSession?.attachActiveDocument !== false}
-                        onChange={(event) =>
-                          useAIStore
-                            .getState()
-                            .setAttachActiveDocument(
-                              activeChatId === 'new' ? initNewChatSession() : activeChatId,
-                              event.target.checked
-                            )
-                        }
-                      />
-                      Include draft
-                    </label>
-                    {(() => {
-                      const resolvedId = activeSession?.resolvedMode
-                      const modeInfo = resolvedId ? CHAT_MODE_MAP[resolvedId] : null
-                      const Icon = modeInfo?.icon
-                      return resolvedId ? (
-                        <div
-                          title={`AI is in ${modeInfo?.label ?? resolvedId} mode`}
-                          className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium text-[var(--muted)] select-none cursor-default"
-                        >
-                          {Icon && (
-                            <Icon size={11} className="text-[var(--accent)]" strokeWidth={2} />
-                          )}
-                          <span>{modeInfo?.label ?? resolvedId}</span>
-                        </div>
-                      ) : null
-                    })()}
+                    <ChatSettings
+                      anchorRef={composerRef}
+                      sessionKey={activeSession.id}
+                      preferences={{
+                        ...contextPreferences,
+                        attachActiveDocument: activeSession.attachActiveDocument !== false,
+                        useCrossChatMemory: activeSession.useCrossChatMemory !== false
+                      }}
+                      pinnedInstructions={activeSession.pinnedContext || ''}
+                      resolvedMode={activeSession.resolvedMode}
+                      onPreferenceChange={(key, enabled) => {
+                        if (key === 'attachActiveDocument') {
+                          const targetId =
+                            activeChatId === 'new' ? initNewChatSession() : activeChatId
+                          useAIStore.getState().setAttachActiveDocument(targetId, enabled)
+                        } else changeContextPreference(key, enabled)
+                      }}
+                      onSaveInstructions={(value) => {
+                        const targetId =
+                          activeChatId === 'new' ? initNewChatSession() : activeChatId
+                        useAIStore.getState().setPinnedContext(targetId, value)
+                      }}
+                      onManageMemory={() => setShowMemoryPanel(true)}
+                      hasChapters={projectFiles.length > 0}
+                      hasStoryContext={
+                        storyContextStatus?.path === projectPath && storyContextStatus.ready > 0
+                      }
+                      storyContextSummary={
+                        isAnalyzing
+                          ? ruleReview
+                            ? 'Review the suggested rules to continue this check.'
+                            : 'Analyzing chapters. Progress appears in the chat.'
+                          : storyContextStatus?.path !== projectPath
+                            ? 'Checking story context…'
+                            : storyContextStatus.complete
+                              ? `Ready for ${storyContextStatus.ready} chapters.`
+                              : storyContextStatus.unavailable
+                                ? 'Story context is unavailable. Try rebuilding it.'
+                                : `${storyContextStatus.ready || 0}/${storyContextStatus.total || projectFiles.length} chapters current.${storyContextStatus.stale ? ' Edited chapters need a rebuild.' : ''}`
+                      }
+                      busy={isAnalyzing || isGenerating}
+                      onBuildContext={() => startConsistencyCheck({ buildContext: true })}
+                    />
                   </div>
 
                   <Tooltip
@@ -1547,6 +1726,8 @@ const AIChatTab = ({ isSidebarMode = false }) => {
                     position="top"
                   >
                     <button
+                      type="button"
+                      aria-label={isGenerating || isAnalyzing ? 'Stop generation' : 'Send message'}
                       onClick={
                         isGenerating
                           ? () => useAIStore.getState().cancelGeneration()
@@ -1578,32 +1759,6 @@ const AIChatTab = ({ isSidebarMode = false }) => {
                   <span>Enter for new line</span>
                 </span>
               </div>
-
-              {showPinPopover && (
-                <div className="mt-3 rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-2)] p-4 space-y-3 animate-in fade-in slide-in-from-bottom-2 duration-200 shadow-lg shadow-black/5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--muted)]">
-                      Pinned Instructions
-                    </span>
-                    <button
-                      onClick={() => {
-                        setPinnedContext(activeChatId, pinnedText)
-                        setShowPinPopover(false)
-                      }}
-                      className="text-[11px] font-semibold text-[var(--accent)] hover:opacity-80 transition-opacity px-2 py-1 rounded-lg hover:bg-[var(--accent)]/5"
-                    >
-                      Save
-                    </button>
-                  </div>
-                  <textarea
-                    rows={3}
-                    value={pinnedText}
-                    onChange={(e) => setPinnedText(e.target.value)}
-                    placeholder="Instructions always sent with every message (e.g. 'Always respond in British English')…"
-                    className="w-full bg-[var(--surface-1)] border border-[var(--border)] rounded-xl px-3.5 py-2.5 text-[13px] text-[var(--text)] placeholder:text-[var(--muted)]/50 outline-none resize-none focus:border-[var(--accent)]/40 focus:ring-2 focus:ring-[var(--accent)]/10 transition-all leading-relaxed"
-                  />
-                </div>
-              )}
             </div>
           </div>
         </div>
@@ -1788,31 +1943,6 @@ const AIChatTab = ({ isSidebarMode = false }) => {
         <ManuscriptDraftModal />
 
         {/* ── Consistency Checker Alert Prompt ── */}
-        {ruleReview && (
-          <div className="fixed inset-0 z-[210] flex items-center justify-center p-6 bg-black/30 backdrop-blur-[6px]">
-            <div role="dialog" aria-modal="true" aria-label="Review initial story rules"
-              className="w-full max-w-3xl max-h-[85vh] overflow-y-auto rounded-2xl bg-[var(--surface-1)] border border-[var(--border-strong)] p-6 shadow-2xl space-y-4">
-              <div className="flex items-center justify-between gap-3">
-                <h2 className="font-semibold">Review the foundation before checking consistency</h2>
-                <button onClick={() => analysisControllerRef.current?.abort()}
-                  className="rounded border border-[var(--border)] px-3 py-1.5 text-xs">
-                  Cancel check
-                </button>
-              </div>
-              <p className="text-sm text-[var(--muted)]">
-                Discover rules from the opening chapters, then approve, edit, reject or defer them.
-                Your check continues after you finish review. You can finish with no accepted rules.
-              </p>
-              <StoryRulesPanel projectPath={ruleReview.projectPath} projectId={ruleReview.projectId}
-                bible={useAIStore.getState().bibleProjectId === ruleReview.projectId ? useAIStore.getState().storyBible : null}
-                onEditBible={() => {
-                  analysisControllerRef.current?.abort()
-                  useStore.getState().openTab('ai-story-bible')
-                }}
-                onReviewComplete={() => ruleReviewRef.current?.()} />
-            </div>
-          </div>
-        )}
         {showConsistencyPrompt && (
           <div className="fixed inset-0 z-[200] flex items-center justify-center p-6 bg-black/30 backdrop-blur-[6px] animate-in fade-in duration-150">
             <div className="w-full max-w-sm bg-[var(--surface-1)] border border-[var(--border-strong)] rounded-2xl p-6 shadow-2xl space-y-4 animate-in zoom-in-95 duration-200">

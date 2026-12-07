@@ -1,3 +1,5 @@
+import JSZip from 'jszip'
+import { XMLParser } from 'fast-xml-parser'
 import {
   Document,
   Packer,
@@ -11,138 +13,152 @@ import {
   WidthType,
   ImageRun,
   PageBreak,
-  AlignmentType
+  AlignmentType,
+  ExternalHyperlink,
+  CommentRangeStart,
+  CommentRangeEnd,
+  CommentReference,
+  LevelFormat
 } from 'docx'
 import mammoth from 'mammoth'
 import { readFileSync, existsSync } from 'fs'
-import { join } from 'path'
+import { extname } from 'path'
+import { fileURLToPath } from 'url'
+import { resolveWithin } from './projectPaths.js'
+import { normalizeManuscript } from './manuscriptHtml.js'
 import sizeOf from 'image-size'
-
-import JSZip from 'jszip'
 
 /**
  * Convert DOCX buffer to HTML (Custom Parser for Style Fidelity)
  * Extracts font size/family from document.xml manually.
  */
 export const docxToHtml = async (buffer) => {
-  try {
-    const zip = await JSZip.loadAsync(buffer)
-    const xmlFile = zip.file('word/document.xml')
-    if (!xmlFile) {
-      throw new Error('Invalid DOCX: missing word/document.xml')
-    }
-
-    const xmlContent = await xmlFile.async('string')
-
-    // Minimalist Custom Parser
-    // 1. Extract Body
-    const bodyMatch = xmlContent.match(/<w:body>([\s\S]*?)<\/w:body>/)
-    if (!bodyMatch) return ''
-
-    const body = bodyMatch[1]
-
-    // 2. Split into Paragraphs (<w:p>)
-    // Regex global match for <w:p> blocks is tricky without a real parser
-    // We'll split by <w:p but text can contain it? No, raw text is simple.
-    // Safe enough for standard docx validation.
-    const paragraphs = body.split('<w:p')
-
-    let html = ''
-
-    for (const pRaw of paragraphs) {
-      if (!pRaw.includes('</w:p>')) continue // Skip empty/malformed parts
-
-      const p = '<w:p' + pRaw // Re-add split token
-
-      // Alignment
-      let align = 'left'
-      const alignMatch = p.match(/<w:jc\s+[^>]*w:val=["'](\w+)["']/)
-      if (alignMatch) align = alignMatch[1] // center, right, both
-
-      // Runs (<w:r>)
-      const runs = p.split('<w:r')
-      let innerHtml = ''
-
-      for (const rRaw of runs) {
-        if (!rRaw.includes('</w:r>')) continue
-
-        const r = '<w:r' + rRaw
-
-        // Extract Text (<w:t>)
-        // Handle w:t with spaces? <w:t xml:space="preserve">
-        const textMatch = r.match(/<w:t[^>]*>([\s\S]*?)<\/w:t>/)
-        if (!textMatch) continue
-
-        let text = textMatch[1]
-
-        // Styles
-        let styles = []
-
-        // Helper to check toggle property (w:b, w:i, w:u)
-        // Default if tag exists is TRUE, unless w:val="0" or "false"
-        const checkToggle = (tag) => {
-          const tagMatch = r.match(new RegExp(`<${tag}[^>]*>`))
-          if (!tagMatch) return false
-          const tagContent = tagMatch[0]
-          if (tagContent.match(/w:val=["'](0|false)["']/)) return false
-          return true
+  // Mammoth parses OOXML elements and relationships; it preserves all text runs,
+  // lists, headings, tables, breaks and embedded images without regex splitting.
+  const styleMap = ['u => u', "p[style-name='Quote'] => blockquote > p:fresh"]
+  const styles = []
+  const result = await mammoth.convertToHtml(
+    { buffer },
+    {
+      includeEmbeddedStyleMap: false,
+      ignoreEmptyParagraphs: false,
+      styleMap,
+      transformDocument: (document) => {
+        const visit = (element) => {
+          if (element.children) element.children = element.children.map(visit)
+          if (element.type === 'run' && (element.font || element.fontSize)) {
+            const id = `ZenFont${styles.length}`
+            styles.push([
+              id,
+              [
+                element.font
+                  ? `font-family: '${String(element.font).replace(/["'<>;]/g, '')}'`
+                  : '',
+                Number.isFinite(element.fontSize) ? `font-size: ${element.fontSize}pt` : ''
+              ]
+                .filter(Boolean)
+                .join('; ')
+            ])
+            styleMap.push(`r.${id} => span.${id}`)
+            element.styleId = id
+          }
+          if (element.type === 'paragraph' && element.alignment && !element.numbering) {
+            const id = `ZenParagraph${styles.length}`
+            const heading = String(element.styleId || element.styleName || '').match(
+              /^heading\s*([1-6])$/i
+            )
+            const quote = /quote/i.test(element.styleName || element.styleId || '')
+            styles.push([
+              id,
+              `text-align: ${['left', 'right', 'center', 'justify'].includes(element.alignment) ? element.alignment : 'left'}`
+            ])
+            styleMap.push(
+              `p.${id} => ${quote ? 'blockquote > ' : ''}${heading ? 'h' + heading[1] : 'p'}.${id}:fresh`
+            )
+            element.styleId = id
+          }
+          return element
         }
-
-        // Bold
-        if (checkToggle('w:b')) styles.push('font-weight: bold')
-
-        // Italic
-        if (checkToggle('w:i')) styles.push('font-style: italic')
-
-        // Underline
-        if (checkToggle('w:u')) styles.push('text-decoration: underline')
-
-        // Font Size (Half-points)
-        const szMatch = r.match(/<w:sz\s+[^>]*w:val=["'](\d+)["']/)
-        if (szMatch) {
-          const hp = parseInt(szMatch[1], 10)
-          styles.push(`font-size: ${hp / 2}pt`)
-        }
-
-        // Font Family
-        // <w:rFonts w:ascii="Times New Roman" .../>
-        const fontMatch = r.match(/<w:rFonts\s+[^>]*w:ascii=["']([^"']+)["']/)
-        if (fontMatch) {
-          // Use single quotes for inner CSS string
-          styles.push(`font-family: '${fontMatch[1]}'`)
-        }
-
-        let styleStr = styles.length ? ` style="${styles.join('; ')}"` : ''
-
-        // Simple Bold/Italic wrapping (Tiptap prefers tags over styles sometimes, but marks handle styles too)
-        // Let's use span with style for font/size, and tags for b/i/u if needed,
-        // BUT standard Tiptap 'textStyle' works best with spans.
-        // 'Bold' mark handles <strong>, but our styles here are explicit.
-        // Let's output clean HTML span.
-
-        innerHtml += `<span${styleStr}>${text}</span>`
-      }
-
-      // Skip empty paragraphs usually, unless just spacing
-      // But we wrap in <p>
-      if (innerHtml) {
-        html += `<p style="text-align: ${align}">${innerHtml}</p>`
-      } else {
-        html += '<p></p>'
+        return visit(document)
       }
     }
+  )
+  let html = result.value
+  for (const [id, css] of styles) html = html.replaceAll(`class="${id}"`, `style="${css}"`)
+  return restoreListStarts(buffer, html)
+}
 
-    return html
-  } catch (error) {
-    console.error('[DocxService] Custom Convert error:', error)
-    // Fallback to mammoth if custom fails?
-    try {
-      const result = await mammoth.convertToHtml({ buffer })
-      return result.value
-    } catch {
-      throw error
-    }
+async function restoreListStarts(buffer, html) {
+  const zip = await JSZip.loadAsync(buffer)
+  if (!zip.file('word/numbering.xml')) return html
+  const parser = new XMLParser({ preserveOrder: true, ignoreAttributes: false })
+  const name = (node) => Object.keys(node).find((key) => key !== ':@')
+  const walk = (nodes) =>
+    nodes.flatMap((node) => [
+      node,
+      ...(Array.isArray(node[name(node)]) ? walk(node[name(node)]) : [])
+    ])
+  const attr = (node, key) => node?.[':@']?.[`@_w:${key}`]
+  const children = (node) => (Array.isArray(node?.[name(node || {})]) ? node[name(node)] : [])
+  const all = walk(parser.parse(await zip.file('word/numbering.xml').async('string')))
+  const abstracts = new Map(
+    all
+      .filter((node) => name(node) === 'w:abstractNum')
+      .map((node) => [attr(node, 'abstractNumId'), node])
+  )
+  const concrete = new Map(
+    all.filter((node) => name(node) === 'w:num').map((node) => [attr(node, 'numId'), node])
+  )
+  const paragraphs = walk(parser.parse(await zip.file('word/document.xml').async('string'))).filter(
+    (node) => name(node) === 'w:p'
+  )
+  const starts = [],
+    seen = new Set()
+  for (const paragraph of paragraphs) {
+    const props = walk(children(paragraph)).find((node) => name(node) === 'w:numPr')
+    if (!props) continue
+    const values = children(props),
+      id = attr(
+        values.find((node) => name(node) === 'w:numId'),
+        'val'
+      )
+    const level =
+      attr(
+        values.find((node) => name(node) === 'w:ilvl'),
+        'val'
+      ) || '0'
+    if (seen.has(id + ':' + level)) continue
+    seen.add(id + ':' + level)
+    const num = concrete.get(id),
+      abstractId = attr(
+        children(num).find((node) => name(node) === 'w:abstractNumId'),
+        'val'
+      )
+    const definition = children(abstracts.get(abstractId)).find(
+      (node) => name(node) === 'w:lvl' && attr(node, 'ilvl') === level
+    )
+    if (
+      attr(
+        children(definition).find((node) => name(node) === 'w:numFmt'),
+        'val'
+      ) === 'bullet'
+    )
+      continue
+    const override = walk(children(num)).find((node) => name(node) === 'w:startOverride')
+    starts.push(
+      Number(
+        attr(override, 'val') ||
+          attr(
+            children(definition).find((node) => name(node) === 'w:start'),
+            'val'
+          )
+      ) || 1
+    )
   }
+  return html.replace(/<ol>/g, () => {
+    const start = starts.shift() || 1
+    return start === 1 ? '<ol>' : `<ol start="${start}">`
+  })
 }
 
 /**
@@ -152,10 +168,13 @@ export const jsonToDocx = async (jsonContent, projectPath) => {
   try {
     // Determine content array
     // Tiptap doc structure: { type: 'doc', content: [...] }
-    const content = jsonContent.content || []
+    const content = normalizeManuscript(jsonContent).content
+    const context = { numbering: [], comments: [], commentIds: new Map() }
 
     // Transform nodes (use flatMap to allow lists to return multiple paragraphs)
-    const children = content.flatMap((node) => transformNode(node, projectPath)).filter(Boolean)
+    const children = content
+      .flatMap((node) => transformNode(node, projectPath, context))
+      .filter(Boolean)
 
     // Prepend Title if present (for Word compatibility)
     if (jsonContent.title) {
@@ -176,8 +195,11 @@ export const jsonToDocx = async (jsonContent, projectPath) => {
 
     // Create Document
     const doc = new Document({
+      numbering: { config: context.numbering },
+      comments: { children: context.comments },
       styles: {
         paragraphStyles: [
+          { id: 'Quote', name: 'Quote', basedOn: 'Normal', paragraph: { indent: { left: 720 } } },
           {
             id: 'Normal',
             name: 'Normal',
@@ -220,6 +242,7 @@ export const jsonToDocx = async (jsonContent, projectPath) => {
 export const exportFilesToDocx = async (filesData, options, projectPath) => {
   try {
     const allChildren = []
+    const context = { numbering: [], comments: [], commentIds: new Map() }
 
     for (const [index, file] of filesData.entries()) {
       const isLastChapter = index === filesData.length - 1
@@ -243,14 +266,9 @@ export const exportFilesToDocx = async (filesData, options, projectPath) => {
       }
 
       // 2. Transform Content
-      if (file.content && file.content.content) {
-        const nodes = file.content.content
-          .flatMap((node) => transformNode(node, projectPath))
-          .filter(Boolean)
-        allChildren.push(...nodes)
-      } else if (Array.isArray(file.content)) {
-        const nodes = file.content
-          .flatMap((node) => transformNode(node, projectPath))
+      {
+        const nodes = normalizeManuscript(file.content)
+          .content.flatMap((node) => transformNode(node, projectPath, context))
           .filter(Boolean)
         allChildren.push(...nodes)
       }
@@ -284,8 +302,11 @@ export const exportFilesToDocx = async (filesData, options, projectPath) => {
 
     // Create Document
     const doc = new Document({
+      numbering: { config: context.numbering },
+      comments: { children: context.comments },
       styles: {
         paragraphStyles: [
+          { id: 'Quote', name: 'Quote', basedOn: 'Normal', paragraph: { indent: { left: 720 } } },
           {
             id: 'Normal',
             name: 'Normal',
@@ -318,246 +339,173 @@ export const exportFilesToDocx = async (filesData, options, projectPath) => {
   }
 }
 
-// Helper: Transform Tiptap Node to Docx Node(s)
-const transformNode = (node, projectPath) => {
+// All content-bearing nodes are handled explicitly. Unknown nodes fail visibly.
+const transformNode = (node, projectPath, context, inherited = {}) => {
+  const children = () =>
+    (node.content || [])
+      .flatMap((child) => transformNode(child, projectPath, context, inherited))
+      .filter(Boolean)
   switch (node.type) {
-    case 'image':
-      if (node.attrs && node.attrs.src && projectPath) {
-        try {
-          // Resolve src. It might be 'assets/foo.png' or 'file:///...' or even base64 (though fileManager extracts it first)
-          let imagePath = node.attrs.src
-
-          // 1. Normalize Protocol
-          if (imagePath.startsWith('media://')) {
-            imagePath = decodeURI(imagePath.replace(/^media:\/\//, ''))
-          }
-
-          if (imagePath.startsWith('file://')) {
-            imagePath = imagePath.replace(/^file:\/\/\/?/, '')
-          }
-
-          // 2. Resolve Relative Path (e.g. 'assets/foo.png')
-          if (imagePath.startsWith('assets/') && projectPath) {
-            imagePath = join(projectPath, imagePath)
-          }
-
-          if (existsSync(imagePath)) {
-            const buffer = readFileSync(imagePath)
-
-            // Get Dimensions
-            let width = 600 // Default fallback
-            let height = 400
-
-            try {
-              const dimensions = sizeOf(buffer)
-              if (dimensions) {
-                width = dimensions.width
-                height = dimensions.height
-
-                // Constrain to Page Width (approx 600px for standard margins)
-                const MAX_WIDTH = 600
-                if (width > MAX_WIDTH) {
-                  const ratio = MAX_WIDTH / width
-                  width = MAX_WIDTH
-                  height = Math.round(height * ratio)
-                }
-              }
-            } catch (dimError) {
-              console.warn('[DocxService] Failed to get image dimensions:', dimError)
+    case 'image': {
+      let source = node.attrs?.src || '',
+        buffer
+      if (/^data:image\/(png|jpe?g|gif);base64,/i.test(source))
+        buffer = Buffer.from(source.split(',')[1], 'base64')
+      else {
+        if (source.startsWith('file:')) source = fileURLToPath(source)
+        if (source.startsWith('media://')) source = decodeURIComponent(source.slice(8))
+        const imagePath = resolveWithin(projectPath, source)
+        if (!existsSync(imagePath)) throw new Error('An image is missing. Export was stopped.')
+        buffer = readFileSync(imagePath)
+      }
+      const dimensions = sizeOf(buffer),
+        width = Math.min(600, Number(node.attrs?.width) || dimensions.width)
+      const type = dimensions.type === 'jpg' ? 'jpg' : dimensions.type
+      if (!['png', 'jpg', 'gif', 'bmp'].includes(type))
+        throw new Error(`Unsupported Word image format: ${type || extname(source)}`)
+      return new Paragraph({
+        children: [
+          new ImageRun({
+            type,
+            data: buffer,
+            transformation: {
+              width,
+              height: Math.round((width * dimensions.height) / dimensions.width)
             }
-
-            return new Paragraph({
-              children: [
-                new ImageRun({
-                  data: buffer,
-                  transformation: {
-                    width,
-                    height
-                  }
-                })
-              ]
-            })
-          }
-        } catch (e) {
-          console.error('[DocxService] Failed to embed image:', e)
-        }
-      }
-      return null
-
+          })
+        ]
+      })
+    }
     case 'heading':
-      return new Paragraph({
-        text: getNodeText(node),
-        heading: getHeadingLevel(node.attrs?.level),
-        children: transformChildText(node.content),
-        spacing: { before: 240, after: 120 }
-      })
-
     case 'paragraph':
+    case 'codeBlock':
       return new Paragraph({
-        children: transformChildText(node.content),
-        alignment: node.attrs?.textAlign
+        ...inherited,
+        ...(node.type === 'heading' ? { heading: getHeadingLevel(node.attrs?.level) } : {}),
+        children: transformChildText(node.content, context, node.type === 'codeBlock'),
+        alignment: node.attrs?.textAlign || inherited.alignment,
+        ...(node.type === 'heading' ? { spacing: { before: 240, after: 120 } } : {})
       })
-
-    case 'bulletList':
-    case 'orderedList':
-      // Flatten list items into paragraphs with bullet/numbering
-      if (node.content) {
-        return node.content.flatMap((li) => transformNode(li, projectPath))
-      }
-      return []
-
-    case 'listItem':
-      // List Item contains paragraphs.
-      // We need to apply 'bullet' prop to them.
-      if (node.content) {
-        return node.content.flatMap((child) => {
-          // If the child is a paragraph, we want its text content (runs)
-          // but wrapped in a NEW Paragraph that has the bullet property.
-          if (child.type === 'paragraph') {
-            return new Paragraph({
-              children: transformChildText(child.content),
-              bullet: { level: 0 }, // Basic bullet level
-              alignment: child.attrs?.textAlign
-            })
-          }
-
-          // If it's a nested list, recurse?
-          // For now, just try to transform it (might return empty if not handled)
-          return transformNode(child, projectPath)
-        })
-      }
-      return []
-
     case 'blockquote':
-      return new Paragraph({
-        indent: { left: 720 },
-        children: transformChildText(node.content),
-        border: { left: { color: '#cccccc', space: 1, value: 'single', size: 6 } }
+      return (node.content || []).flatMap((child) =>
+        transformNode(child, projectPath, context, {
+          ...inherited,
+          indent: { left: 720 },
+          style: 'Quote'
+        })
+      )
+    case 'bulletList':
+    case 'orderedList': {
+      const reference = `list-${context.numbering.length}`,
+        level = Math.min(inherited.listLevel || 0, 8)
+      context.numbering.push({
+        reference,
+        levels: Array.from({ length: 9 }, (_, index) => ({
+          level: index,
+          format: node.type === 'orderedList' ? LevelFormat.DECIMAL : LevelFormat.BULLET,
+          text: node.type === 'orderedList' ? `%${index + 1}.` : '•',
+          start: Number(node.attrs?.start) || 1,
+          alignment: AlignmentType.LEFT,
+          style: { paragraph: { indent: { left: 720 * (index + 1), hanging: 260 } } }
+        }))
       })
-
+      return (node.content || []).flatMap((item) => {
+        let numbered = false
+        return (item.content || []).flatMap((child) => {
+          const nested = ['orderedList', 'bulletList'].includes(child.type)
+          const options = nested
+            ? { ...inherited, listLevel: level + 1 }
+            : { ...inherited, ...(numbered ? {} : { numbering: { reference, level } }) }
+          if (!nested) numbered = true
+          return transformNode(child, projectPath, context, options)
+        })
+      })
+    }
+    case 'listItem':
+      return children()
     case 'horizontalRule':
       return new Paragraph({
         border: { bottom: { color: 'auto', space: 1, value: 'single', size: 6 } }
       })
-
-    // Basic Table Support
     case 'table':
-      if (node.content) {
-        const rows = node.content
-          .map((row) => {
-            if (row.type === 'tableRow' && row.content) {
-              const cells = row.content.map((cell) => {
-                // cell.content is usually paragraph(s)
-                const cellChildren = cell.content
-                  ? cell.content.flatMap((c) => transformNode(c, projectPath)).filter(Boolean)
-                  : []
-                return new TableCell({
-                  children: cellChildren,
-                  width: { size: 3000, type: WidthType.DXA }, // Auto width fallback
-                  borders: {
-                    top: { style: BorderStyle.SINGLE, size: 1 },
-                    bottom: { style: BorderStyle.SINGLE, size: 1 },
-                    left: { style: BorderStyle.SINGLE, size: 1 },
-                    right: { style: BorderStyle.SINGLE, size: 1 }
-                  }
-                })
-              })
-              return new TableRow({ children: cells })
-            }
-            return null
-          })
-          .filter(Boolean)
-
-        return new Table({ rows: rows })
-      }
-      return null
-
-    // TODO: List support (bulletList, orderedList)
-    // For now, treat lists as paragraphs with bullets?
-    // Implementing proper abstract numbering is complex.
-    // Fallback: simple paragraphs.
-
+      return new Table({
+        rows: (node.content || []).map(
+          (row) =>
+            new TableRow({
+              children: (row.content || []).map(
+                (cell) =>
+                  new TableCell({
+                    children: (cell.content || []).flatMap((child) =>
+                      transformNode(child, projectPath, context)
+                    ),
+                    columnSpan: cell.attrs?.colspan || 1,
+                    rowSpan: cell.attrs?.rowspan || 1,
+                    width: { size: 3000, type: WidthType.DXA },
+                    borders: Object.fromEntries(
+                      ['top', 'bottom', 'left', 'right'].map((side) => [
+                        side,
+                        { style: BorderStyle.SINGLE, size: 1 }
+                      ])
+                    )
+                  })
+              )
+            })
+        )
+      })
     default:
-      // Fallback for unknown nodes
-      return null
+      throw new Error(
+        `Unsupported manuscript node “${node.type}”. Export was stopped to avoid losing content.`
+      )
   }
 }
-
-// Helper: Transform text content (runs)
-const transformChildText = (content) => {
-  if (!content) return []
-
-  return content
-    .map((node) => {
-      if (node.type === 'text') {
-        const fontSizePx = getMarkAttribute(node, 'textStyle', 'fontSize')
-        const fontFamily = getMarkAttribute(node, 'textStyle', 'fontFamily')
-
-        // Input is now in POINTS (pt) from editor
-        // Word uses Half-Points (1/144 inch) -> 1pt = 2hp
-        let size = undefined
-        if (fontSizePx) {
-          const val = parseInt(fontSizePx, 10)
-          if (!isNaN(val)) {
-            size = val * 2 // Simple multiplication
-          }
-        }
-
-        // Clean font family string (remove quotes)
-        // Map common web fonts to Windows Safe fonts if needed
-        let font = fontFamily ? fontFamily.replace(/['"]/g, '') : undefined
-
-        // If explicitly Inter (default tailwind sans), map to Calibri or Arial
-        if (font === 'Inter') font = 'Calibri'
-
-        return new TextRun({
-          text: node.text,
-          bold: hasMark(node, 'bold'),
-          italics: hasMark(node, 'italic'),
-          strike: hasMark(node, 'strike'),
-          underline: hasMark(node, 'underline') ? {} : undefined,
-          size: size, // If undefined, inherits Normal (12pt)
-          font: font // If undefined, inherits Normal (Calibri)
+const getHeadingLevel = (level) =>
+  HeadingLevel[`HEADING_${Math.min(6, Math.max(1, Number(level) || 1))}`]
+const transformChildText = (content = [], context, code = false) =>
+  content.flatMap((node) => {
+    if (node.type === 'hardBreak') return [new TextRun({ break: 1 })]
+    if (node.type !== 'text') throw new Error(`Unsupported inline manuscript node: ${node.type}`)
+    const marks = node.marks || [],
+      has = (type) => marks.some((mark) => mark.type === type)
+    const style = Object.assign(
+      {},
+      ...marks.filter((mark) => mark.type === 'textStyle').map((mark) => mark.attrs)
+    )
+    const fontSize = parseFloat(style.fontSize)
+    const run = new TextRun({
+      text: node.text,
+      bold: has('bold'),
+      italics: has('italic'),
+      strike: has('strike'),
+      underline: has('underline') ? {} : undefined,
+      font: code || has('code') ? 'Consolas' : style.fontFamily?.replace(/["']/g, ''),
+      size: Number.isFinite(fontSize)
+        ? fontSize * (/px$/.test(style.fontSize) ? 1.5 : 2)
+        : undefined,
+      color: /^#[a-f0-9]{6}$/i.test(style.color || '') ? style.color.slice(1) : undefined
+    })
+    const link = marks.find((mark) => mark.type === 'link')
+    let result =
+      link && /^(https?:|mailto:)/i.test(link.attrs?.href || '')
+        ? new ExternalHyperlink({ link: link.attrs.href, children: [run] })
+        : run
+    for (const comment of marks.filter((mark) => mark.type === 'comment')) {
+      const key = comment.attrs?.id || JSON.stringify(comment.attrs)
+      if (!context.commentIds.has(key)) {
+        const id = context.comments.length
+        context.commentIds.set(key, id)
+        context.comments.push({
+          id,
+          author: 'Author',
+          children: [new Paragraph({ text: comment.attrs?.text || '' })]
         })
       }
-      return null
-    })
-    .filter(Boolean)
-}
-
-// Helper: Get raw text from node (for simple cases)
-const getNodeText = (node) => {
-  if (!node.content) return ''
-  return node.content.map((c) => c.text).join('')
-}
-
-const getHeadingLevel = (level) => {
-  switch (level) {
-    case 1:
-      return HeadingLevel.HEADING_1
-    case 2:
-      return HeadingLevel.HEADING_2
-    case 3:
-      return HeadingLevel.HEADING_3
-    case 4:
-      return HeadingLevel.HEADING_4
-    case 5:
-      return HeadingLevel.HEADING_5
-    case 6:
-      return HeadingLevel.HEADING_6
-    default:
-      return HeadingLevel.HEADING_1
-  }
-}
-
-const hasMark = (node, type) => {
-  return node.marks?.some((m) => m.type === type)
-}
-
-const getMarkAttribute = (node, type, attribute) => {
-  const mark = node.marks?.find((m) => m.type === type)
-  if (mark && mark.attrs) {
-    return mark.attrs[attribute]
-  }
-  return null
-}
+      const id = context.commentIds.get(key)
+      result = [
+        new CommentRangeStart(id),
+        ...(Array.isArray(result) ? result : [result]),
+        new CommentRangeEnd(id),
+        new CommentReference(id)
+      ]
+    }
+    return result
+  })

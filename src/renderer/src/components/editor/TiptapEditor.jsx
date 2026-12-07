@@ -1,3 +1,4 @@
+import { createRecoveryCheckpoint } from '../../utils/recoveryCheckpoint'
 import PropTypes from 'prop-types'
 import React, {
   useEffect,
@@ -11,13 +12,22 @@ import React, {
 } from 'react'
 import { useEditor, EditorContent } from '@tiptap/react'
 import { useStore } from '../../store/store'
+import { isDocumentLocked, flushPendingSaves } from '../../utils/pendingSaves'
+import { applySavedManuscript } from '../../utils/applySavedManuscript'
+import {
+  restoreRecoveryCopy,
+  readRecoveryCopy,
+  acknowledgeRecoveryCopy,
+  clearSavedRecoveryCopy
+} from '../../utils/crashRecovery'
+import { useProjectStore } from '../../store/projectStore'
 const EditorContextMenu = lazy(() => import('./EditorContextMenu'))
 import { getEditorExtensions } from './editorConfig'
 import spellCheckService from '../../services/SpellCheckService'
 import useGrammarCheck from '../../hooks/useGrammarCheck'
 import LoadingSkeleton from '../ui/LoadingSkeleton'
-import { grammarPluginKey } from '../../extensions/GrammarHighlight'
 import { buildOffsetMap } from '../../utils/pmOffsetMap'
+import { proofreadingEdit } from '../../utils/proofreading'
 import { useSessionReentry } from '../../hooks/useSessionReentry'
 import { useComments } from '../../hooks/useComments'
 import { CommentTooltip } from '../layout/CommentsSidebar'
@@ -38,8 +48,22 @@ const CrashRecoveryCard = ({ backupInfo, onRestore, onDismiss }) => {
         <div>
           <h4 className="text-sm font-semibold">Unsaved Edits Recovered</h4>
           <p className="text-xs opacity-80">
-            We found unsaved work from a previous session crash at {formattedTime}.
+            {backupInfo.legacy
+              ? 'This older recovery copy has no confirmed project identity. Check that it belongs here before restoring.'
+              : `We found unsaved work from a previous session crash at ${formattedTime}.`}
           </p>
+          {backupInfo.legacy && (
+            <details className="mt-2 text-xs max-w-xl">
+              <summary className="cursor-pointer">Preview recovered writing</summary>
+              <p className="mt-2 whitespace-pre-wrap break-words">
+                {(typeof backupInfo.content === 'string'
+                  ? backupInfo.content
+                  : extractTextFromContent(backupInfo.content)
+                ).slice(0, 600) ||
+                  'This copy contains formatting or other content without a text preview.'}
+              </p>
+            </details>
+          )}
         </div>
       </div>
       <div className="flex items-center gap-2 shrink-0">
@@ -68,7 +92,6 @@ CrashRecoveryCard.propTypes = {
 // Fast text extraction from ProseMirror JSON (same pattern as Grammar sidebar)
 // Uses Array.map+join which is well-optimized in V8
 const SPELL_TEXTBLOCKS = new Set(['paragraph', 'heading', 'codeBlock', 'title', 'subheading'])
-const EMPTY_ARRAY = []
 function extractTextFromContent(node) {
   if (!node) return ''
   if (node.text) return node.text
@@ -76,24 +99,6 @@ function extractTextFromContent(node) {
   if (!node.content || !Array.isArray(node.content) || node.content.length === 0) return ''
   const children = node.content.map(extractTextFromContent).filter(Boolean)
   return SPELL_TEXTBLOCKS.has(node.type) ? children.join('') : children.join('\n')
-}
-
-// Fast calculation of plain text length without building massive strings
-function getPlainTextLength(doc, blockSeparatorLength = 1) {
-  let length = 0
-  let isFirstBlock = true
-  doc.descendants((node) => {
-    if (node.isBlock && node.isTextblock) {
-      if (!isFirstBlock) length += blockSeparatorLength
-      isFirstBlock = false
-    } else if (node.isText) {
-      length += node.text.length
-    } else if (node.type.name === 'hardBreak') {
-      length += 1
-    }
-    return node.isBlock && !node.isTextblock
-  })
-  return length
 }
 
 // Fast calculation of meaningful character count without building massive strings
@@ -121,6 +126,7 @@ const TiptapEditor = ({
   scrollContainerRef,
   shouldAutoFocus = true // ← NEW: accept the prop
 }) => {
+  const projectPath = useProjectStore((state) => state.currentProject?.path)
   const updateItemContent = useStore((state) => state.updateItemContent)
   const setWordCount = useStore((state) => state.setWordCount)
   const setSessionWordCount = useStore((state) => state.setSessionWordCount)
@@ -133,6 +139,9 @@ const TiptapEditor = ({
   const lastSavedContent = useRef('')
   const isLoadedRef = useRef(false)
   const isDirtyRef = useRef(false)
+  const recoveryCheckpoint = useRef(null)
+  const [externalWord, setExternalWord] = useState(null)
+  const [importingWord, setImportingWord] = useState(false)
   const loadedFileIdRef = useRef(fileId)
   useLayoutEffect(() => {
     loadedFileIdRef.current = fileId
@@ -190,12 +199,20 @@ const TiptapEditor = ({
     [extensions]
   )
   useEffect(() => {
-    if (editor && onEditorReady) {
-      onEditorReady(editor)
+    if (!editor || !onEditorReady) return
+    const ready = () => {
+      if (!editor.isDestroyed) onEditorReady(editor)
+    }
+    editor.on('mount', ready)
+    editor.on('create', ready)
+    ready()
+    return () => {
+      editor.off('mount', ready)
+      editor.off('create', ready)
     }
   }, [editor, onEditorReady])
   useEffect(() => {
-    if (editor) {
+    if (editor && !editor.isDestroyed) {
       editor.setOptions({
         editorProps: {
           attributes: {
@@ -226,15 +243,14 @@ const TiptapEditor = ({
     !isDismissed
   )
   const handleResume = useCallback(() => {
-    if (editor && sessionData?.cursorPos) {
+    if (editor && !editor.isDestroyed && sessionData?.cursorPos) {
       editor.commands.focus()
       editor.commands.setTextSelection(sessionData.cursorPos)
     }
-    clearSessionBackend()
+    void clearSessionBackend().catch((error) =>
+      useStore.getState().addNotification('error', error.message)
+    )
   }, [editor, sessionData, clearSessionBackend])
-  const ignoredGrammarIssues = useStore(
-    useCallback((s) => s.ignoredGrammarIssues[fileId] || EMPTY_ARRAY, [fileId])
-  )
 
   // ── Comments: extract & sync, hover tooltip, actions ──
   const comments = useComments(editor)
@@ -287,6 +303,7 @@ const TiptapEditor = ({
   useEffect(() => {
     if (!editor) return
     const handleCommentAction = (e) => {
+      if (editor.isDestroyed) return
       const { action, id, text, from, to } = e.detail
       if (action === 'delete') {
         editor.chain().focus().removeComment(id).run()
@@ -336,22 +353,94 @@ const TiptapEditor = ({
     return () => window.removeEventListener('comments:action', handleCommentAction)
   }, [editor, openCommentsSidebar])
 
+  useEffect(() => {
+    if (!fileId || !editor) return
+    const checkpoint = createRecoveryCheckpoint({
+      fileId,
+      projectPath,
+      read: () => editor.getJSON(),
+      storage: localStorage,
+      onError: (message) => useStore.getState().addNotification('error', message)
+    })
+    recoveryCheckpoint.current = checkpoint
+    const flush = () => checkpoint.flush()
+    window.addEventListener('pagehide', flush)
+    window.addEventListener('blur', flush)
+    window.addEventListener('emergency-save', flush)
+    return () => {
+      checkpoint.dispose()
+      if (recoveryCheckpoint.current === checkpoint) recoveryCheckpoint.current = null
+      window.removeEventListener('pagehide', flush)
+      window.removeEventListener('blur', flush)
+      window.removeEventListener('emergency-save', flush)
+    }
+  }, [fileId, editor, projectPath])
+
+  useEffect(() => {
+    const off = window.electron?.ipcRenderer?.on('project:externalWord', (...args) => {
+      const change = args.at(-1)
+      if (change?.fileId === fileId) setExternalWord(change)
+    })
+    return () => off?.()
+  }, [fileId])
+  const resolveWordChange = async (importCopy) => {
+    setImportingWord(true)
+    try {
+      await flushPendingSaves()
+      const result = await window.api.file[importCopy ? 'importWord' : 'keepWord'](
+        fileId,
+        externalWord.hash
+      )
+      if (!result?.success) throw new Error(result?.error || 'The Word copy could not be processed')
+      if (importCopy) {
+        const current = await window.api.project.getManifest()
+        useStore.getState().loadItemsFromManifest(current.manifest)
+        useStore.getState().addOpenTab(result.id)
+      }
+      if (result.warning) useStore.getState().addNotification('warning', result.warning)
+      else setExternalWord(null)
+    } catch (error) {
+      useStore.getState().addNotification('error', error.message)
+    } finally {
+      setImportingWord(false)
+    }
+  }
+
   // Handle external AI rewrite / content application
   useEffect(() => {
     if (!editor) return
     const handleExternalApply = (e) => {
-      if (e.detail?.fileId === fileId && e.detail?.content) {
-        if (editor.commands?.setContentBypass) {
-          editor.commands.setContentBypass(e.detail.content)
-        } else {
-          editor.commands.setContent(e.detail.content)
-        }
+      if (e.detail?.fileId === fileId && applySavedManuscript(editor, e.detail)) {
+        recoveryCheckpoint.current?.saved()
         lastSavedContent.current = e.detail.content
         isDirtyRef.current = false
+        try {
+          clearSavedRecoveryCopy(localStorage, { projectPath, fileId }, editor.getJSON())
+        } catch {
+          // A leftover recovery entry is safe to retain.
+        }
       }
     }
     window.addEventListener('editor:applyContent', handleExternalApply)
     return () => window.removeEventListener('editor:applyContent', handleExternalApply)
+  }, [editor, fileId, projectPath])
+
+  useEffect(() => {
+    if (!editor) return
+    let wasEditable = editor.isEditable
+    const handleLock = (event) => {
+      if (event.detail?.id !== fileId || editor.isDestroyed) return
+      if (event.detail.locked) {
+        if (isLoadedRef.current) event.detail.capture?.(editor, editor.getJSON())
+        wasEditable = editor.isEditable
+        editor.setEditable(false)
+      } else {
+        editor.setEditable(wasEditable)
+      }
+    }
+    if (isDocumentLocked(fileId)) editor.setEditable(false)
+    window.addEventListener('writing:lock', handleLock)
+    return () => window.removeEventListener('writing:lock', handleLock)
   }, [editor, fileId])
 
   const flushSave = useCallback(
@@ -361,6 +450,8 @@ const TiptapEditor = ({
         saveTimeoutRef.current = null
       }
       if (!fileId || !editor || editor.isDestroyed) return
+      if (useProjectStore.getState().currentProject?.path !== projectPath)
+        return { success: false, error: 'Project changed before the save' }
 
       // CRITICAL DATA INTEGRITY GUARDS:
       // 1. Never save if document has not finished loading!
@@ -373,6 +464,7 @@ const TiptapEditor = ({
         return
       }
       try {
+        recoveryCheckpoint.current?.flush()
         const content = editor.getJSON()
         if (content) {
           // 3. Fallback protection against blanking:
@@ -412,7 +504,12 @@ const TiptapEditor = ({
                   success: false
                 }
               )
-            if (loadedFileIdRef.current !== fileId || editor.isDestroyed) return result
+            if (
+              loadedFileIdRef.current !== fileId ||
+              editor.isDestroyed ||
+              useProjectStore.getState().currentProject?.path !== projectPath
+            )
+              return result
             lastSavedContent.current = newContent
             // Typing continues while IPC writes are in flight. Only acknowledge
             // the exact editor version that reached disk.
@@ -428,9 +525,10 @@ const TiptapEditor = ({
             isDirtyRef.current = false
           }
 
+          recoveryCheckpoint.current?.saved()
           // Clear crash backup once flushed to disk
           try {
-            localStorage.removeItem(`writing_app_crash_backup_${fileId}`)
+            clearSavedRecoveryCopy(localStorage, { projectPath, fileId }, editor.getJSON())
           } catch {
             /* Optional operation; failure leaves the current state unchanged. */
           }
@@ -438,16 +536,20 @@ const TiptapEditor = ({
           // Save session state
           try {
             const blockNode = editor.state.selection.$from.parent
-            window.api.session.save({
-              docId: fileId,
-              cursorPos: editor.state.selection.from,
-              lastParagraphText: blockNode.isTextblock ? blockNode.textContent : '',
-              timestamp: new Date().toISOString(),
-              sessionWordCount: useStore.getState().sessionWordCount
-            })
-          } catch {
-            // ignore session save error
+            await window.api.session.save(
+              {
+                docId: fileId,
+                cursorPos: editor.state.selection.from,
+                lastParagraphText: blockNode.isTextblock ? blockNode.textContent : '',
+                timestamp: new Date().toISOString(),
+                sessionWordCount: useStore.getState().sessionWordCount
+              },
+              projectPath
+            )
+          } catch (error) {
+            console.warn('Reading position was not saved:', error.message)
           }
+          return { success: true }
         }
       } catch (e) {
         console.error('[Editor] flushSave error:', e)
@@ -457,7 +559,7 @@ const TiptapEditor = ({
         }
       }
     },
-    [fileId, editor, updateItemContent]
+    [fileId, editor, updateItemContent, projectPath]
   )
   useEffect(() => {
     const flush = (event) => event.detail.waitUntil(flushSave())
@@ -495,7 +597,7 @@ const TiptapEditor = ({
   }, [fileId, editor, flushSave])
   const updateWordCount = useCallback(
     ({ skipStats = false } = {}) => {
-      if (!editor || !fileId) return
+      if (!editor || editor.isDestroyed || !fileId) return
       let words = 0
       editor.state.doc.descendants((node) => {
         if (node.isText) {
@@ -558,131 +660,13 @@ const TiptapEditor = ({
     if (wordCountTimeoutRef.current) clearTimeout(wordCountTimeoutRef.current)
     wordCountTimeoutRef.current = setTimeout(updateWordCount, 1000)
   }, [updateWordCount])
-  const spellCheckTimeoutRef = useRef(null)
-
-  // Full document spell check — used ONLY on initial load / file switch
+  // Send one complete snapshot after typing pauses. A single changed paragraph
+  // cannot describe edits across paragraphs, pastes, splits, joins, or undo.
   const debouncedSpellCheck = useCallback(() => {
-    if (!editor || !fileId || !isActive) return
-    if (spellCheckTimeoutRef.current) clearTimeout(spellCheckTimeoutRef.current)
-    spellCheckTimeoutRef.current = setTimeout(() => {
-      // Use buildOffsetMap to extract text — the SAME traversal used when placing
-      // decorations, so offsets are guaranteed to match byte-for-byte.
-      const doc = editor.state.doc
-      const { text } = buildOffsetMap(doc, '\n')
-      spellCheckService.updateDocument(fileId, text)
-    }, 1500)
+    if (!editor || editor.isDestroyed || !fileId || !isActive) return
+    const doc = editor.state.doc
+    spellCheckService.updateDocument(fileId, () => buildOffsetMap(doc, '\n').text)
   }, [editor, fileId, isActive])
-
-  // ── Spell check on edit — paragraph-level incremental ──────────────
-  // Instead of re-scanning the whole document each time, we detect which
-  // textblock the cursor is in, extract just that paragraph, and send only
-  // it to the worker via updateParagraph().
-  //
-  // Position math mirrors buildOffsetMap — textblocks are joined with '\n',
-  // so paragraphOffset = number of characters before this node (counting
-  // one '\n' per preceding textblock boundary).
-  const incrementalSpellCheckRef = useRef(null)
-  const incrementalSpellCheck = useCallback(
-    (transaction) => {
-      if (!fileId || !isActive || !editor) return
-      if (incrementalSpellCheckRef.current) clearTimeout(incrementalSpellCheckRef.current)
-      let changedPos = null
-      if (transaction && transaction.steps) {
-        transaction.steps.forEach((step) => {
-          const map = step.getMap()
-          if (map && typeof map.forEach === 'function') {
-            map.forEach((oldStart, oldEnd, newStart, _newEnd) => {
-              if (changedPos === null) changedPos = newStart
-            })
-          }
-        })
-      }
-      incrementalSpellCheckRef.current = setTimeout(() => {
-        if (editor.isDestroyed) return
-        const state = editor.state
-        const doc = state.doc
-
-        // If the service has no prior state for this doc, fall back to a
-        // full-document scan (this path only runs once per file load).
-        if (!spellCheckService.documents.has(fileId)) {
-          const { text } = buildOffsetMap(doc, '\n')
-          if (text) spellCheckService.updateDocument(fileId, text)
-          return
-        }
-        let changedNode = null
-        if (changedPos !== null && changedPos <= doc.content.size) {
-          try {
-            const resolved = doc.resolve(changedPos)
-            for (let d = resolved.depth; d >= 0; d--) {
-              const parentNode = resolved.node(d)
-              if (parentNode.isTextblock) {
-                changedNode = parentNode
-                break
-              }
-            }
-          } catch (e) {
-            console.warn('[SpellCheck] Failed to resolve changed pos:', e)
-          }
-        }
-
-        // Fallback to current selection anchor
-        if (!changedNode) {
-          const $anchor = state.selection.$anchor
-          changedNode = $anchor.parent
-        }
-        if (!changedNode || !changedNode.isTextblock) return
-
-        // Walk the document to compute the plain-text offset of this node.
-        // Matches buildOffsetMap's traversal logic exactly character-for-character
-        // to ensure paragraphOffset aligns perfectly with the worker's document state.
-        let paragraphOffset = 0
-        let found = false
-        let isFirstBlock = true
-        doc.descendants((node, _pmPos) => {
-          if (found) return false
-          if (node.isBlock && node.isTextblock) {
-            if (node === changedNode) {
-              found = true
-              return false
-            }
-            if (!isFirstBlock) {
-              paragraphOffset += 1 // for '\n'
-            }
-            isFirstBlock = false
-            return true
-          }
-          if (node.isText) {
-            paragraphOffset += node.text.length
-            return false
-          }
-          if (node.type.name === 'hardBreak') {
-            paragraphOffset += 1
-            return false
-          }
-          if (node.isBlock && !node.isTextblock) {
-            return true
-          }
-          return false
-        })
-        const paragraphTextParts = []
-        changedNode.descendants((child) => {
-          if (child.isText) {
-            paragraphTextParts.push(child.text)
-          } else if (child.type.name === 'hardBreak') {
-            paragraphTextParts.push('\n')
-          }
-        })
-        const paragraphText = paragraphTextParts.join('')
-        spellCheckService.updateParagraph(
-          fileId,
-          paragraphText,
-          paragraphOffset,
-          getPlainTextLength(doc, 1)
-        )
-      }, 600) // shorter than full-doc debounce — only one paragraph to process
-    },
-    [fileId, isActive, editor]
-  )
   const lastSnapshotRef = useRef({
     time: Date.now(),
     charCount: 0
@@ -693,44 +677,43 @@ const TiptapEditor = ({
   useEffect(() => {
     if (!fileId || !editor) return
     try {
-      const backupRaw = localStorage.getItem(`writing_app_crash_backup_${fileId}`)
-      if (backupRaw) {
-        const parsed = JSON.parse(backupRaw)
-        if (parsed && parsed.content && parsed.fileId === fileId) {
-          setCrashBackup(parsed)
-        } else {
-          setCrashBackup(null)
-        }
-      } else {
-        setCrashBackup(null)
-      }
+      setCrashBackup(readRecoveryCopy(localStorage, { projectPath, fileId }))
     } catch {
       setCrashBackup(null)
     }
-  }, [fileId, editor])
-  const handleRestoreCrashBackup = useCallback(() => {
+  }, [fileId, editor, projectPath])
+  const handleRestoreCrashBackup = useCallback(async () => {
     if (crashBackup && crashBackup.content && editor && !editor.isDestroyed) {
-      if (editor.commands?.setContentBypass) {
-        editor.commands.setContentBypass(crashBackup.content)
-      }
-      flushSave()
       try {
-        localStorage.removeItem(`writing_app_crash_backup_${fileId}`)
-      } catch {
-        /* Optional operation; failure leaves the current state unchanged. */
+        await restoreRecoveryCopy({
+          apply: () => {
+            if (editor.isDestroyed)
+              throw new Error('The editor was closed before restoring this copy')
+            if (!editor.commands?.setContentBypass)
+              throw new Error('The editor is not ready to restore this copy')
+            editor.commands.setContentBypass(crashBackup.content)
+            isDirtyRef.current = true
+          },
+          save: flushSave,
+          acknowledge: () => {
+            acknowledgeRecoveryCopy(localStorage, crashBackup)
+            setCrashBackup(null)
+          }
+        })
+        useStore.getState().addNotification('success', 'Recovered writing saved successfully.')
+      } catch (error) {
+        useStore.getState().addNotification('error', error.message)
       }
-      setCrashBackup(null)
-      useStore.getState().addNotification('success', 'Unsaved work successfully restored!')
     }
-  }, [crashBackup, editor, fileId, flushSave])
+  }, [crashBackup, editor, flushSave])
   const handleDismissCrashBackup = useCallback(() => {
     try {
-      localStorage.removeItem(`writing_app_crash_backup_${fileId}`)
+      if (crashBackup) acknowledgeRecoveryCopy(localStorage, crashBackup)
     } catch {
       /* Optional operation; failure leaves the current state unchanged. */
     }
     setCrashBackup(null)
-  }, [fileId])
+  }, [crashBackup])
   useLayoutEffect(() => {
     isLoadedRef.current = false
     isDirtyRef.current = false
@@ -742,6 +725,7 @@ const TiptapEditor = ({
     if (!editor || !fileId) return
     let cancelled = false
     const loadContent = async (retryCount = 0) => {
+      if (cancelled || editor.isDestroyed) return
       // Show persisted store content immediately (avoids blank editor on startup)
       if (retryCount === 0) {
         const storeContent =
@@ -750,9 +734,10 @@ const TiptapEditor = ({
         if (storeContent && typeof storeContent === 'object' && storeContent.content) {
           lastWordCountRef.current = null // Reset for new file
           editor.commands.setContentBypass(storeContent)
-          lastSavedContent.current = storeContent
+          const unsaved = useStore.getState().unsavedDocuments?.[fileId] === true
+          lastSavedContent.current = unsaved ? null : storeContent
           isLoadedRef.current = true
-          isDirtyRef.current = false
+          isDirtyRef.current = unsaved
 
           // Trigger updates for store content
           updateWordCount({
@@ -763,7 +748,7 @@ const TiptapEditor = ({
           // Sync active file ID with access for SpellHighlight extension
           editor.commands.setSpellCheckFileId(fileId)
           requestAnimationFrame(() => {
-            if (cancelled) return
+            if (cancelled || editor.isDestroyed) return
             const savedPos = useStore.getState().tabScrollPositions[fileId] || 0
             if (effectiveScrollRef.current) {
               effectiveScrollRef.current.scrollTop = savedPos
@@ -774,9 +759,10 @@ const TiptapEditor = ({
       }
       try {
         const result = await window.api.file.read(fileId)
-        if (cancelled) return
+        if (cancelled || editor.isDestroyed) return
         if (result?.success) {
-          if (isDirtyRef.current) return
+          setExternalWord(result.externalWord || null)
+          if (isDirtyRef.current || useStore.getState().unsavedDocuments?.[fileId]) return
           let content = result.content || ''
 
           // Preserve Title from Store if present
@@ -820,13 +806,13 @@ const TiptapEditor = ({
               editor.commands.focus()
             }
             requestAnimationFrame(() => {
-              if (cancelled) return
+              if (cancelled || editor.isDestroyed) return
               const savedPos = useStore.getState().tabScrollPositions[fileId] || 0
               if (effectiveScrollRef.current) {
                 effectiveScrollRef.current.scrollTop = savedPos
               }
               requestAnimationFrame(() => {
-                if (!cancelled) setIsSwitching(false)
+                if (!cancelled && !editor.isDestroyed) setIsSwitching(false)
               })
             })
           } else {
@@ -849,7 +835,7 @@ const TiptapEditor = ({
             console.warn(`[Editor] file.read failed (attempt ${retryCount + 1}), retrying...`)
             setTimeout(
               () => {
-                if (!cancelled) loadContent(retryCount + 1)
+                if (!cancelled && !editor.isDestroyed) loadContent(retryCount + 1)
               },
               500 * (retryCount + 1)
             )
@@ -859,7 +845,7 @@ const TiptapEditor = ({
           setIsSwitching(false)
         }
       } catch (error) {
-        if (cancelled) return
+        if (cancelled || editor.isDestroyed) return
         console.error('[Editor] Failed to load file content:', error)
         useStore.getState().addNotification('error', `Failed to load: ${error.message}`)
         const fallback =
@@ -875,9 +861,19 @@ const TiptapEditor = ({
         setIsSwitching(false)
       }
     }
-    loadContent()
+    let started = false
+    const startLoad = () => {
+      if (started || cancelled || editor.isDestroyed) return
+      started = true
+      void loadContent()
+    }
+    editor.on('mount', startLoad)
+    editor.on('create', startLoad)
+    startLoad()
     return () => {
       cancelled = true
+      editor.off('mount', startLoad)
+      editor.off('create', startLoad)
       flushWordCount()
     }
   }, [editor, fileId, flushWordCount, debouncedSpellCheck, effectiveScrollRef, updateWordCount])
@@ -929,25 +925,13 @@ const TiptapEditor = ({
     (editor, transaction) => {
       if (!fileId) return
       if (!transaction.docChanged) return
+      if (isDocumentLocked(fileId)) return
       if (!isLoadedRef.current) return
       isDirtyRef.current = true
       saveContent()
-      incrementalSpellCheck(transaction)
+      debouncedSpellCheck()
 
-      // Instant crash recovery backup to localStorage on every edit
-      try {
-        const json = editor.getJSON()
-        localStorage.setItem(
-          `writing_app_crash_backup_${fileId}`,
-          JSON.stringify({
-            fileId,
-            content: json,
-            timestamp: Date.now()
-          })
-        )
-      } catch {
-        /* Optional operation; failure leaves the current state unchanged. */
-      }
+      recoveryCheckpoint.current?.schedule()
       const currentSize = transaction.doc.content.size
       if (!lastSnapshotRef.current.docSize) {
         lastSnapshotRef.current.docSize = currentSize
@@ -986,6 +970,7 @@ const TiptapEditor = ({
       }
       if (idleTimeoutRef.current) clearTimeout(idleTimeoutRef.current)
       idleTimeoutRef.current = setTimeout(() => {
+        if (editor.isDestroyed) return
         const { charCount } = getDocumentMetrics(editor.state.doc)
         const charDiff =
           lastSnapshotRef.current.charCount > 0
@@ -1003,7 +988,7 @@ const TiptapEditor = ({
       fileId,
       saveContent,
       debouncedUpdateWordCount,
-      incrementalSpellCheck,
+      debouncedSpellCheck,
       createSnapshotWrapper,
       updateWordCount
     ]
@@ -1018,8 +1003,6 @@ const TiptapEditor = ({
       editor.off('update', handleUpdate)
       flushSave()
       if (idleTimeoutRef.current) clearTimeout(idleTimeoutRef.current)
-      if (spellCheckTimeoutRef.current) clearTimeout(spellCheckTimeoutRef.current)
-      if (incrementalSpellCheckRef.current) clearTimeout(incrementalSpellCheckRef.current)
       if (wordCountTimeoutRef.current) clearTimeout(wordCountTimeoutRef.current)
     }
   }, [editor, handleContentChange, flushSave])
@@ -1033,6 +1016,7 @@ const TiptapEditor = ({
       const now = Date.now()
       if (now - lastScrollTime < SCROLL_THROTTLE) return
       rafId = requestAnimationFrame(() => {
+        if (editor.isDestroyed) return
         lastScrollTime = Date.now()
         const { view } = editor
         if (!view || !view.dom) return
@@ -1063,20 +1047,50 @@ const TiptapEditor = ({
     }
   }, [editor, isTypewriterMode, effectiveScrollRef])
   useEffect(() => {
-    if (fileId && isActive) {
-      spellCheckService.setActiveDocument(fileId)
+    if (!editor || !fileId) return
+    const bindSpellCheck = () => {
+      // TipTap clears its command manager on destroy. React may replay this
+      // effect with that old instance before useEditor publishes its replacement.
+      if (editor.isDestroyed) return
+      editor.commands.setSpellCheckFileId(fileId)
+      if (isActive) {
+        spellCheckService.setActiveDocument(fileId)
+        debouncedSpellCheck()
+      }
     }
-  }, [fileId, isActive])
+    editor.on('mount', bindSpellCheck)
+    editor.on('create', bindSpellCheck)
+    bindSpellCheck()
+    return () => {
+      editor.off('mount', bindSpellCheck)
+      editor.off('create', bindSpellCheck)
+    }
+  }, [editor, fileId, isActive, debouncedSpellCheck])
   useEffect(() => {
     if (!editor || !isActive) return
     const handleReplace = (event) => {
-      const { globalStart, globalEnd, replacement } = event.detail || {}
-      if (globalStart === undefined || globalEnd === undefined || !replacement) return
+      if (editor.isDestroyed) return
+      const { globalStart, globalEnd, replacement, word, fileId: targetFileId } = event.detail || {}
+      if (targetFileId && targetFileId !== fileId) return
+      if (
+        !Number.isInteger(globalStart) ||
+        !Number.isInteger(globalEnd) ||
+        typeof replacement !== 'string' ||
+        typeof word !== 'string' ||
+        globalEnd <= globalStart
+      )
+        return
       try {
         const doc = editor.state.doc
         const offsetMap = buildOffsetMap(doc, '\n')
+        if (
+          globalStart < 0 ||
+          globalEnd > offsetMap.length ||
+          offsetMap.text.slice(globalStart, globalEnd) !== word
+        )
+          return
         const from = offsetMap.map[globalStart]
-        const to = offsetMap.map[globalEnd]
+        const to = offsetMap.map[globalEnd - 1] + 1
         if (from != null && to != null && from < to && to <= doc.content.size) {
           editor
             .chain()
@@ -1086,7 +1100,7 @@ const TiptapEditor = ({
                 from,
                 to
               },
-              replacement
+              replacement ? { type: 'text', text: replacement } : []
             )
             .run()
         }
@@ -1096,19 +1110,32 @@ const TiptapEditor = ({
     }
     window.addEventListener('spellcheck:replace', handleReplace)
     return () => window.removeEventListener('spellcheck:replace', handleReplace)
-  }, [editor, isActive, effectiveScrollRef])
+  }, [editor, isActive, effectiveScrollRef, fileId])
 
   // Spellcheck sidebar: scroll to position and highlight when an error card is clicked
   useEffect(() => {
     if (!editor || !isActive) return
     const handleSpellScroll = (event) => {
-      const { globalStart, globalEnd } = event.detail || {}
-      if (globalStart === undefined || globalEnd === undefined) return
+      if (editor.isDestroyed) return
+      const { globalStart, globalEnd, word, fileId: targetFileId } = event.detail || {}
+      if (targetFileId && targetFileId !== fileId) return
+      if (
+        !Number.isInteger(globalStart) ||
+        !Number.isInteger(globalEnd) ||
+        globalEnd <= globalStart
+      )
+        return
       try {
         const doc = editor.state.doc
         const offsetMap = buildOffsetMap(doc, '\n')
+        if (
+          globalStart < 0 ||
+          globalEnd > offsetMap.length ||
+          offsetMap.text.slice(globalStart, globalEnd) !== word
+        )
+          return
         const startPos = offsetMap.map[globalStart]
-        const endPos = offsetMap.map[globalEnd]
+        const endPos = offsetMap.map[globalEnd - 1] + 1
         if (startPos != null && endPos != null && startPos < endPos) {
           editor
             .chain()
@@ -1134,103 +1161,42 @@ const TiptapEditor = ({
     }
     window.addEventListener('spellcheck:scrollTo', handleSpellScroll)
     return () => window.removeEventListener('spellcheck:scrollTo', handleSpellScroll)
-  }, [editor, isActive, effectiveScrollRef])
+  }, [editor, isActive, effectiveScrollRef, fileId])
 
   // ── Grammar check integration ──
   const isWritingAssistantOpen = useStore(useCallback((s) => s.isWritingAssistantOpen, []))
   const writingAssistantTab = useStore(useCallback((s) => s.writingAssistantTab, []))
-  const [grammarFullText, setGrammarFullText] = useState('')
-  const [isGrammarExtracting, setIsGrammarExtracting] = useState(false)
-  const grammarExtractRef = useRef(null)
-  useEffect(() => {
-    if (!editor || !isActive || !fileId) return
-    // Extract text whenever doc changes or grammar sidebar opens
-    const extractGrammarText = () => {
-      setIsGrammarExtracting(true) // Signal "loading" immediately on doc change
-      if (grammarExtractRef.current) clearTimeout(grammarExtractRef.current)
-      grammarExtractRef.current = setTimeout(() => {
-        if (editor.isDestroyed) {
-          setIsGrammarExtracting(false)
-          return
-        }
-        // Use buildOffsetMap's text — same traversal as the decoration pass,
-        // so the grammar checker's offsets align perfectly with squiggle positions.
-        const doc = editor.state.doc
-        const { text } = buildOffsetMap(doc, '\n')
-        setGrammarFullText(text)
-        setIsGrammarExtracting(false)
-      }, 500)
-    }
-    const handleGrammarUpdate = ({ transaction }) => {
-      if (transaction.docChanged) extractGrammarText()
-    }
-    extractGrammarText()
-    editor.on('update', handleGrammarUpdate)
-    window.addEventListener('grammar:forceExtract', extractGrammarText)
-    return () => {
-      editor.off('update', handleGrammarUpdate)
-      window.removeEventListener('grammar:forceExtract', extractGrammarText)
-      if (grammarExtractRef.current) clearTimeout(grammarExtractRef.current)
-    }
-  }, [editor, isActive, isWritingAssistantOpen, writingAssistantTab, fileId])
-  const { issues: grammarIssues, isLoading: grammarLoading } = useGrammarCheck(
-    grammarFullText,
-    fileId,
-    editor
-  )
+  const {
+    issues: grammarIssues,
+    isLoading: grammarLoading,
+    fullText: grammarFullText
+  } = useGrammarCheck(fileId, editor, isActive)
 
-  // Dispatch grammar issues to the ProseMirror decoration plugin
+  // Emit results only for the active document.
   useEffect(() => {
-    if (!editor || editor.isDestroyed || !grammarIssues) return
-    try {
-      editor.view.dispatch(
-        editor.state.tr.setMeta(grammarPluginKey, {
-          ignoredIssues: ignoredGrammarIssues
-        })
-      )
-    } catch {
-      // Editor may be destroyed between check
-    }
-  }, [grammarIssues, editor, ignoredGrammarIssues])
-
-  // Refresh decorations when the "Ignore" list changes
-  useEffect(() => {
-    if (!editor || editor.isDestroyed) return
-    try {
-      editor.view.dispatch(
-        editor.state.tr.setMeta(grammarPluginKey, {
-          forceRefresh: true,
-          ignoredIssues: ignoredGrammarIssues
-        })
-      )
-    } catch {
-      // ignore
-    }
-  }, [ignoredGrammarIssues, editor])
-
-  // Emit grammar results for GrammarSidebar to consume
-  useEffect(() => {
+    if (!isActive) return
     window.dispatchEvent(
       new CustomEvent('grammar:results', {
         detail: {
           issues: grammarIssues || [],
-          // Include isGrammarExtracting so sidebar knows we are waiting for fresh text
-          isLoading: grammarLoading || isGrammarExtracting,
+          fileId,
+          isLoading: grammarLoading,
           fullText: grammarFullText
         }
       })
     )
-  }, [grammarIssues, grammarLoading, grammarFullText, isGrammarExtracting])
+  }, [grammarIssues, grammarLoading, grammarFullText, fileId, isActive])
 
   // Re-emit grammar results when sidebar opens so newly mounted sidebar receives current data
   useEffect(() => {
-    if (isWritingAssistantOpen && writingAssistantTab === 'grammar') {
+    if (isActive && isWritingAssistantOpen && writingAssistantTab === 'grammar') {
       // Small delay ensures GrammarSidebar has mounted and registered its event listener
       const timer = setTimeout(() => {
         window.dispatchEvent(
           new CustomEvent('grammar:results', {
             detail: {
               issues: grammarIssues || [],
+              fileId,
               isLoading: grammarLoading,
               fullText: grammarFullText
             }
@@ -1239,12 +1205,21 @@ const TiptapEditor = ({
       }, 100)
       return () => clearTimeout(timer)
     }
-  }, [isWritingAssistantOpen, writingAssistantTab, grammarIssues, grammarLoading, grammarFullText])
+  }, [
+    isWritingAssistantOpen,
+    writingAssistantTab,
+    grammarIssues,
+    grammarLoading,
+    grammarFullText,
+    fileId,
+    isActive
+  ])
 
   // Grammar sidebar: scroll to position and highlight when an issue is clicked
   useEffect(() => {
     if (!editor || !isActive) return
     const handleGrammarScroll = (event) => {
+      if (editor.isDestroyed) return
       const { start, end } = event.detail || {}
       if (start === undefined || end === undefined) return
       try {
@@ -1252,7 +1227,7 @@ const TiptapEditor = ({
         const doc = editor.state.doc
         const offsetMap = buildOffsetMap(doc, '\n')
         const startPos = offsetMap.map[start]
-        const endPos = offsetMap.map[end]
+        const endPos = offsetMap.map[end - 1] + 1
         if (startPos != null && endPos != null && startPos < endPos) {
           editor
             .chain()
@@ -1282,24 +1257,34 @@ const TiptapEditor = ({
   useEffect(() => {
     if (!editor || !isActive) return
     const handleGrammarApply = (event) => {
-      const { start, end, replacement } = event.detail || {}
-      if (start === undefined || end === undefined || !replacement) return
+      if (editor.isDestroyed) return
+      const { start, end, replacement, actual, fileId: targetFileId } = event.detail || {}
+      if (targetFileId && targetFileId !== fileId) return
+      if (
+        !Number.isInteger(start) ||
+        !Number.isInteger(end) ||
+        typeof replacement !== 'string' ||
+        typeof actual !== 'string'
+      )
+        return
       try {
         const doc = editor.state.doc
         const offsetMap = buildOffsetMap(doc, '\n')
+        if (start < 0 || end > offsetMap.length || offsetMap.text.slice(start, end) !== actual)
+          return
         const startPos = offsetMap.map[start]
-        const endPos = offsetMap.map[end]
+        const endPos = offsetMap.map[end - 1] + 1
         if (startPos != null && endPos != null && startPos < endPos) {
-          // Replace the range and focus
+          const edit = proofreadingEdit(actual, replacement, startPos)
           editor
             .chain()
             .focus()
             .insertContentAt(
               {
-                from: startPos,
-                to: endPos
+                from: edit.from,
+                to: edit.to
               },
-              replacement
+              edit.text ? { type: 'text', text: edit.text } : []
             )
             .run()
         }
@@ -1309,7 +1294,7 @@ const TiptapEditor = ({
     }
     window.addEventListener('grammar:applySuggestion', handleGrammarApply)
     return () => window.removeEventListener('grammar:applySuggestion', handleGrammarApply)
-  }, [editor, isActive, effectiveScrollRef])
+  }, [editor, isActive, effectiveScrollRef, fileId])
 
   // NEW EFFECT HERE
   const searchTarget = useStore((state) => state.searchTarget)
@@ -1429,7 +1414,7 @@ const TiptapEditor = ({
   const handleContextMenu = useCallback(
     async (e) => {
       e.preventDefault()
-      if (!editor) return
+      if (!editor || editor.isDestroyed) return
       const { clientX, clientY } = e
       const pos = editor.view.posAtCoords({
         left: clientX,
@@ -1475,65 +1460,36 @@ const TiptapEditor = ({
             }
           }
 
-          // Check for Spell Check
-          const resolvedPos = editor.view.state.doc.resolve(pos.pos)
-          const parent = resolvedPos.parent
-          const parentOffset = resolvedPos.parentOffset
-          const parentText = parent.textContent
-          const isWordChar = (char) => /[\w'-]/.test(char)
-          let from = parentOffset
-          if (
-            from > 0 &&
-            from < parentText.length &&
-            !isWordChar(parentText[from]) &&
-            isWordChar(parentText[from - 1])
-          ) {
-            from--
-          }
-          while (from > 0 && isWordChar(parentText[from - 1])) from--
-          let to = parentOffset
-          if (to < from) to = from
-          while (to < parentText.length && isWordChar(parentText[to])) to++
-          const word = parentText.slice(from, to)
-          const cleanWord = word.replace(/^['-]+|['-]+$/g, '')
-          const trimLeft = word.indexOf(cleanWord)
-          const trueFrom = from + (trimLeft >= 0 ? trimLeft : 0)
-          if (cleanWord && cleanWord.length > 0) {
-            const absFrom = resolvedPos.start() + trueFrom
-            const absTo = resolvedPos.start() + trueFrom + cleanWord.length
-            const { from: selFrom, to: selTo } = editor.state.selection
-            const isClickInSelection = pos.pos >= selFrom && pos.pos <= selTo && selTo > selFrom
-
-            // Only update selection if not already in a (possibly larger grammar) selection
-            if (!isClickInSelection) {
-              editor
-                .chain()
-                .setTextSelection({
-                  from: absFrom,
-                  to: absTo
-                })
-                .run()
-            }
-
-            // Only show suggestions for misspelled words
-            const errors = spellCheckService.getErrors(fileId)
-            const isMisspelled = errors.some(
-              (err) => err.word.toLowerCase() === cleanWord.toLowerCase()
+          // Match the clicked occurrence using the same offsets as its underline.
+          const checkedDoc = editor.state.doc
+          const spellingMap = buildOffsetMap(checkedDoc, '\n')
+          const errorAtPos = spellCheckService.getErrors(fileId).find((error) => {
+            const from = spellingMap.map[error.globalStart]
+            const to = spellingMap.map[error.globalEnd - 1] + 1
+            return (
+              pos.pos >= from &&
+              pos.pos <= to &&
+              spellingMap.text.slice(error.globalStart, error.globalEnd) === error.word
             )
-            if (isMisspelled) {
-              const suggestions = await spellCheckService.getSuggestions(cleanWord)
-              const errorAtPos =
-                errors.find((err) => {
-                  return pos.pos >= err.globalStart && pos.pos <= err.globalEnd
-                }) || errors.find((err) => err.word.toLowerCase() === cleanWord.toLowerCase())
+          })
+          if (errorAtPos) {
+            const from = spellingMap.map[errorAtPos.globalStart]
+            const to = spellingMap.map[errorAtPos.globalEnd - 1] + 1
+            editor.chain().setTextSelection({ from, to }).run()
+            const suggestions = await spellCheckService.getSuggestions(errorAtPos.word)
+            if (!editor.isDestroyed && editor.state.doc === checkedDoc) {
               spellCheckData = {
-                originalWord: cleanWord,
+                originalWord: errorAtPos.word,
                 suggestions: suggestions || [],
-                onAddToDictionary: () => spellCheckService.addWordToDictionary(cleanWord),
-                onIgnoreOnce: () => {
-                  if (errorAtPos) ignoreSpellIssueOnce(fileId, errorAtPos)
-                },
-                onIgnoreAll: () => ignoreSpellIssueAll(fileId, cleanWord)
+                onApply: (replacement) =>
+                  window.dispatchEvent(
+                    new CustomEvent('spellcheck:replace', {
+                      detail: { ...errorAtPos, replacement, fileId }
+                    })
+                  ),
+                onAddToDictionary: () => spellCheckService.addWordToDictionary(errorAtPos.word),
+                onIgnoreOnce: () => ignoreSpellIssueOnce(fileId, errorAtPos),
+                onIgnoreAll: () => ignoreSpellIssueAll(fileId, errorAtPos.word)
               }
             }
           }
@@ -1630,6 +1586,25 @@ const TiptapEditor = ({
           <LoadingSkeleton />
         ) : (
           <>
+            {externalWord && (
+              <div role="status" className="mb-4 rounded border border-amber-500 p-3 text-sm">
+                <p>{externalWord.message}</p>
+                <button
+                  disabled={importingWord}
+                  className="mr-4 underline"
+                  onClick={() => resolveWordChange(true)}
+                >
+                  Import Word as a new chapter
+                </button>
+                <button
+                  disabled={importingWord}
+                  className="underline"
+                  onClick={() => resolveWordChange(false)}
+                >
+                  Keep editor version
+                </button>
+              </div>
+            )}
             {crashBackup && (
               <CrashRecoveryCard
                 backupInfo={crashBackup}
